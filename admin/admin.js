@@ -101,9 +101,46 @@
       '<div class="stat ok"><b>' + (d.approved || 0) + '</b><span>onaylı</span></div>' +
       '<div class="stat"><b>' + (d.online || 0) + '</b><span>çevrimiçi</span></div>';
     var r = await sb.rpc("admin_list_users");
-    if (r.error) { fail(r.error); return; }
-    users = r.data || [];
+    users = (r.data && r.data.length) ? r.data : [];
+    if (r.error || (!users.length && (d.total || 0) > 0)) {
+      var fb = await sb.from("profiles")
+        .select("id,username,full_name,status,role,is_online,last_seen,created_at")
+        .order("created_at", { ascending: false }).limit(500);
+      if (!fb.error && fb.data && fb.data.length) {
+        users = fb.data;
+        note("Liste yedek yoldan okundu (profiles). E-posta sütunu boş görünür — supabase_admin.sql dosyasını yeniden çalıştırınca düzelir.");
+      } else {
+        note("Kullanıcı listesi alınamadı: " + String((r.error && (r.error.message || r.error.code)) || (fb.error && fb.error.message) || "bilinmeyen hata"));
+        users = [];
+      }
+    } else { note(""); }
     drawUsers();
+  }
+
+  function note(msg) {
+    var n = $("uNote");
+    if (!n) {
+      n = document.createElement("div");
+      n.id = "uNote";
+      n.style.cssText = "margin:10px 0;padding:10px 12px;border-radius:10px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.35);color:#ffd48a;font-size:12.5px;line-height:1.5";
+      var t = $("uTable");
+      if (t && t.parentNode) t.parentNode.insertBefore(n, t);
+    }
+    if (msg) { n.textContent = msg; n.style.display = "block"; }
+    else { n.textContent = ""; n.style.display = "none"; }
+  }
+
+  async function setStatus(id, st) {
+    var r = await sb.rpc("admin_set_status", { p_id: id, p_status: st });
+    if (!r.error) return;
+    var fb = await sb.from("profiles").update({ status: st }).eq("id", id);
+    if (fb.error) throw r.error;
+  }
+  async function setRole(id, ro) {
+    var r = await sb.rpc("admin_set_role", { p_id: id, p_role: ro });
+    if (!r.error) return;
+    var fb = await sb.from("profiles").update({ role: ro }).eq("id", id);
+    if (fb.error) throw r.error;
   }
 
   function drawUsers() {
@@ -122,6 +159,7 @@
       var acts = '';
       if (u.status !== "approved") acts += '<button class="btn xs ok" data-act="approve" data-id="' + u.id + '">Onayla</button>';
       if (u.status !== "rejected") acts += '<button class="btn xs bad" data-act="reject" data-id="' + u.id + '">Reddet</button>';
+      if (u.email) acts += '<button class="btn xs" data-act="pw" data-id="' + u.id + '" data-mail="' + esc(u.email) + '" title="Şifre sıfırlama bağlantısı gönder">🔑 Şifre</button>';
       if (u.id !== (me && me.id)) {
         acts += u.role === "admin"
           ? '<button class="btn xs" data-act="user" data-id="' + u.id + '">Admini al</button>'
@@ -141,10 +179,18 @@
     var id = b.dataset.id, act = b.dataset.act;
     b.disabled = true;
     try {
-      if (act === "approve") { var r1 = await sb.rpc("admin_set_status", { p_id: id, p_status: "approved" }); if (r1.error) throw r1.error; toast("Kullanıcı onaylandı"); }
-      else if (act === "reject") { var r2 = await sb.rpc("admin_set_status", { p_id: id, p_status: "rejected" }); if (r2.error) throw r2.error; toast("Kullanıcı reddedildi"); }
-      else if (act === "admin") { var r3 = await sb.rpc("admin_set_role", { p_id: id, p_role: "admin" }); if (r3.error) throw r3.error; toast("Admin yapıldı"); }
-      else if (act === "user") { var r4 = await sb.rpc("admin_set_role", { p_id: id, p_role: "user" }); if (r4.error) throw r4.error; toast("Admin yetkisi alındı"); }
+      if (act === "approve") { await setStatus(id, "approved"); toast("Kullanıcı onaylandı"); }
+      else if (act === "reject") { await setStatus(id, "rejected"); toast("Kullanıcı reddedildi"); }
+      else if (act === "admin") { await setRole(id, "admin"); toast("Admin yapıldı"); }
+      else if (act === "user") { await setRole(id, "user"); toast("Admin yetkisi alındı"); }
+      else if (act === "pw") {
+        var mail = b.dataset.mail || "";
+        if (!mail) throw new Error("Bu kullanıcının e-postası listede yok.");
+        var base = location.href.replace(/admin\/[^/]*$/, "");
+        var rr = await sb.auth.resetPasswordForEmail(mail, { redirectTo: base });
+        if (rr.error) throw rr.error;
+        toast("Şifre sıfırlama bağlantısı gönderildi: " + mail);
+      }
       await loadUsers();
     } catch (err) { fail(err); b.disabled = false; }
   });

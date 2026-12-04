@@ -256,6 +256,17 @@
     const showPane = id => ["providerPane","emailPane","tgPane","pwdPane","forgotPane","newPassPane","completePane"].forEach(x => { const e=$(x); if (e) e.classList.toggle("hidden", x !== id); });
     const pErr = m => { const e=$("pwdErr"); if(!e) return; e.textContent=m||""; e.classList.toggle("hidden", !m); };
     $("btnPwd").onclick = () => { cErr(""); pErr(""); showPane("pwdPane"); $("pwdEmail").focus(); };
+    window.__p2pShowNewPass = function (title) {
+      cErr(""); showPane("newPassPane");
+      const paneEl = $("newPassPane");
+      if (paneEl) {
+        const sub = paneEl.querySelector(".auth-sub");
+        if (sub && title) sub.textContent = title;
+        const hint = paneEl.querySelector(".hint");
+        if (hint) hint.textContent = "Hesabınız onaylandı. Aynı zamanda e-posta + şifre ile de giriş yapabilmeniz için lütfen bir şifre belirleyin.";
+      }
+      setTimeout(function () { try { const e = $("npwPass"); if (e) e.focus(); } catch (e) {} }, 150);
+    };
     window.__p2pShowPwd = function (loginMode) {
       if (loginMode === false) {
         PWD_REG = false;
@@ -443,6 +454,7 @@
   function persistCloudProfile(cp) {
     const prof = cp ? cloudProfileToLocal(cp) : null;
     if (!prof) return;
+    try { if (prof.email) localStorage.setItem("p2p_last_email", prof.email); } catch (e) {}
     LS.set(PROF_KEY, prof);
     LS.set(ACC_KEY, { id: prof.id, name: prof.nick, email: prof.email, username: prof.username, at: Date.now() });
   }
@@ -1082,6 +1094,13 @@
         var t = T[lang()] || T.tr;
         if (b) b.textContent = t.a;
         clearInterval(tick); tick = null;
+        if (window.__p2pShowNewPass) {
+          var po = el("pendingOverlay"); if (po) po.remove();
+          var ao = el("authOverlay"); if (ao) ao.classList.remove("hidden");
+          ["langScreen", "onboardScreen", "appScreen"].forEach(function (id) { var e = el(id); if (e) e.classList.add("hidden"); });
+          window.__p2pShowNewPass("🎉 Hesabınız onaylandı");
+          return;
+        }
         location.reload();
         return;
       }
