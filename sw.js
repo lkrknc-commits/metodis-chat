@@ -1,4 +1,4 @@
-const CACHE = "p2p-smart-chat-v3";
+const CACHE = "p2p-smart-chat-v5";
 const CORE = ["./", "./index.html", "./manifest.json", "./style.css"];
 
 self.addEventListener("install", e => {
@@ -26,16 +26,13 @@ self.addEventListener("fetch", e => {
     return;
   }
 
-  /* Diger dosyalar: onbellekten ver, arka planda guncelle */
+  /* Diger dosyalar: once ag (guncel kod hemen gelsin), ag yoksa onbellek */
   e.respondWith(
-    caches.match(req).then(hit => {
-      const net = fetch(req).then(res => {
-        const cp = res.clone();
-        caches.open(CACHE).then(c => c.put(req, cp)).catch(() => {});
-        return res;
-      }).catch(() => hit);
-      return hit || net;
-    })
+    fetch(req).then(res => {
+      const cp = res.clone();
+      caches.open(CACHE).then(c => c.put(req, cp)).catch(() => {});
+      return res;
+    }).catch(() => caches.match(req))
   );
 });
 
