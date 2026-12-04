@@ -5,93 +5,165 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Metodis B2B Chat — İndir</title>
 <link rel="icon" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/icon-192.png">
 <style>
 :root{--bg:#0b1018;--card:#141d2b;--line:rgba(120,150,200,.18);--tx:#e9eef7;--tx2:#93a4bd;--accent:#5ab0ff;--ok:#34d399;--warn:#fbbf24}
 *{box-sizing:border-box}html,body{margin:0}
 body{min-height:100dvh;background:radial-gradient(1000px 500px at 50% -10%,#16233a,#0b1018 60%);color:var(--tx);
- font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:grid;place-items:center;padding:20px}
-.card{width:min(440px,100%);background:rgba(20,29,43,.9);border:1px solid var(--line);border-radius:20px;
- padding:28px 24px;text-align:center;backdrop-filter:blur(14px);box-shadow:0 20px 60px rgba(0,0,0,.5)}
-img.logo{width:72px;height:72px;border-radius:18px;margin-bottom:12px}
-h1{margin:0 0 4px;font-size:21px}p.sub{margin:0 0 20px;color:var(--tx2);font-size:13px}
-.big{display:block;background:linear-gradient(180deg,#2f8fe0,#1f6fbd);color:#fff;text-decoration:none;
- padding:15px;border-radius:13px;font-weight:700;font-size:15.5px;margin-bottom:10px}
-.big.alt{background:#1a2536;border:1px solid var(--line);font-weight:600}
-.btn{display:block;background:#1a2536;border:1px solid var(--line);color:var(--tx);text-decoration:none;
- padding:12px;border-radius:12px;font-weight:600;font-size:14px;margin-bottom:9px}
-.meta{color:var(--tx2);font-size:12.5px;margin:14px 0 0}
+ font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;align-items:center;padding:26px 16px 40px}
+.head{text-align:center;margin-bottom:20px}
+img.logo{width:70px;height:70px;border-radius:18px;margin-bottom:10px}
+h1{margin:0 0 4px;font-size:21px}
+p.sub{margin:0;color:var(--tx2);font-size:13px}
+.wrap{width:min(520px,100%);display:flex;flex-direction:column;gap:12px}
+.pcard{background:rgba(20,29,43,.9);border:1px solid var(--line);border-radius:18px;padding:18px 18px 16px;
+ backdrop-filter:blur(12px);box-shadow:0 14px 40px rgba(0,0,0,.35);transition:border-color .25s,box-shadow .25s}
+.pcard.on{border-color:rgba(90,176,255,.75);box-shadow:0 0 0 3px rgba(90,176,255,.14),0 14px 40px rgba(0,0,0,.35)}
+.ph{display:flex;align-items:center;gap:11px;margin-bottom:12px}
+.ph .ic{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:20px;background:#1a2536;border:1px solid var(--line);flex:none}
+.ph h2{margin:0;font-size:15.5px}
+.ph .sm{color:var(--tx2);font-size:12px;margin-top:1px}
+.big{display:block;width:100%;text-align:center;background:linear-gradient(180deg,#2f8fe0,#1f6fbd);color:#fff;text-decoration:none;
+ padding:13px;border-radius:12px;font-weight:700;font-size:14.5px;border:0;cursor:pointer;font-family:inherit}
+.big.dis{background:#1a2536;border:1px solid var(--line);color:#8fa3bf;cursor:not-allowed}
+.alt{display:block;width:100%;text-align:center;background:#1a2536;border:1px solid var(--line);color:var(--tx);text-decoration:none;
+ padding:11px;border-radius:12px;font-weight:600;font-size:13.5px;cursor:pointer;font-family:inherit;margin-top:8px}
+ol{color:var(--tx2);font-size:12.8px;padding-left:19px;margin:11px 0 0}
+ol li{margin:5px 0}
 .pill{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11.5px;border:1px solid var(--line);color:var(--tx2)}
 .pill.ok{color:#7ee7c0;border-color:rgba(52,211,153,.45)}
 .pill.warn{color:#ffd48a;border-color:rgba(251,191,36,.45)}
 .note{background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.35);color:#ffd48a;
- border-radius:12px;padding:12px 14px;font-size:12.5px;line-height:1.5;text-align:left;margin:14px 0 0}
-ol{text-align:left;color:var(--tx2);font-size:13px;padding-left:20px;margin:10px 0 0}
-ol li{margin:6px 0}
+ border-radius:11px;padding:11px 13px;font-size:12.3px;line-height:1.5;margin:11px 0 0}
+.bot{width:min(520px,100%);margin-top:18px;text-align:center}
+.bot a{color:var(--accent);font-size:13px;text-decoration:none}
+.meta{color:var(--tx2);font-size:12px;margin-top:10px;line-height:1.5}
 .hidden{display:none!important}
-hr{border:0;border-top:1px solid var(--line);margin:20px 0}
+details summary{cursor:pointer;color:var(--tx2);font-size:12.5px;margin-top:10px;outline:none}
 </style>
 </head>
 <body>
-<div class="card">
+
+<div class="head">
   <img src="../icons/icon-192.png" alt="" class="logo">
   <h1>Metodis B2B Chat</h1>
-  <p class="sub">Uygulamayı indir</p>
+  <p class="sub">Cihazınıza uygun olanı seçin</p>
+</div>
 
-  <div id="apkBlock" class="hidden">
-    <a id="apkBtn" class="big" href="#">APK indir</a>
-    <div id="verMeta" class="meta"></div>
-    <div id="forceNote" class="note hidden">Bu sürüm <b>zorunlu güncelleme</b>. Devam etmek için yüklemeniz gerekir.</div>
-  </div>
+<div class="wrap">
 
-  <div id="noApk" class="hidden">
-    <span class="pill warn">APK henüz yayınlanmadı</span>
-    <div class="note">
-      Şu anda indirilecek bir APK dosyası yok. Uygulamayı <b>tarayıcıdan</b> kullanabilirsiniz:
-      açtıktan sonra menüden <b>“Ana ekrana ekle”</b> derseniz telefonunuzda uygulama gibi açılır.
-      APK yayınlandığında bu sayfada indirme düğmesi görünecek.
+  <!-- ANDROID -->
+  <section class="pcard" id="android">
+    <div class="ph">
+      <div class="ic">🤖</div>
+      <div><h2>Android</h2><div class="sm">APK ile kurulum</div></div>
     </div>
-  </div>
+    <div id="apkReady" class="hidden">
+      <a id="apkBtn" class="big" href="#">APK indir</a>
+      <div id="verMeta" class="meta"></div>
+      <div id="forceNote" class="note hidden">Bu sürüm <b>zorunlu güncelleme</b>. Devam etmek için yüklemeniz gerekir.</div>
+    </div>
+    <div id="apkWait" class="hidden">
+      <span class="pill warn">APK henüz yayınlanmadı</span>
+      <div class="note">Şu anda indirilecek APK yok. Android'de bugün de kullanabilirsiniz: Chrome menüsü → <b>“Ana ekrana ekle”</b>.</div>
+    </div>
+    <ol>
+      <li>Dosyayı indirip açın.</li>
+      <li>Chrome “Bu tür dosyalara izin verilsin mi?” derse <b>izin verin</b>.</li>
+      <li>Kurulum bitince uygulamayı açıp giriş yapın.</li>
+    </ol>
+    <div id="loading" class="meta">Sürüm bilgisi alınıyor…</div>
+  </section>
 
-  <a class="big alt" href="../index.html">Tarayıcıda aç</a>
-  <a class="btn" href="https://github.com" id="repoLink" target="_blank" rel="noopener">Sürüm notları</a>
+  <!-- BILGISAYAR -->
+  <section class="pcard" id="desktop">
+    <div class="ph">
+      <div class="ic">💻</div>
+      <div><h2>Bilgisayar</h2><div class="sm">Windows · macOS · Linux</div></div>
+    </div>
+    <button class="big" id="pcBtn" type="button">Nasıl kurulur?</button>
+    <ol id="pcSteps" class="hidden">
+      <li>Siteyi <b>Chrome</b> veya <b>Edge</b> ile açın.</li>
+      <li>Adres çubuğunun sağındaki <b>⊕</b> (“Yükle” / “Install”) simgesine basın.</li>
+      <li>Kısayol masaüstüne eklenir; uygulama kendi penceresinde açılır.</li>
+    </ol>
+    <div class="note hidden" id="pcNote">macOS'ta Safari kullanıyorsanız: <b>Dosya → Dock'a Ekle</b>.</div>
+    <div class="meta">Ayrı kurulum dosyası gerekmez — site güncellenince kısayolunuz da güncellenir.</div>
+  </section>
 
-  <div id="loading" class="meta">Sürüm bilgisi alınıyor…</div>
+  <!-- IPHONE -->
+  <section class="pcard" id="ios">
+    <div class="ph">
+      <div class="ic">🍎</div>
+      <div><h2>iPhone / iPad</h2><div class="sm">Safari · Ana Ekrana Ekle</div></div>
+    </div>
+    <button class="big" id="iosBtn" type="button">Nasıl eklenir?</button>
+    <ol id="iosSteps" class="hidden">
+      <li>Bu sayfayı <b>Safari</b> ile açın (Chrome değil).</li>
+      <li>Alttaki <b>Paylaş</b> simgesine dokunun.</li>
+      <li><b>“Ana Ekrana Ekle”</b> → <b>“Ekle”</b>.</li>
+    </ol>
+    <div class="note">iPhone'a APK kurulamaz; Apple buna izin vermez. Bu yöntem uygulamayı ana ekrana simge olarak ekler.</div>
+  </section>
 
-  <hr>
-  <p class="meta" style="text-align:left">APK yüklemesi: telefonunuzda <b>“Bilinmeyen kaynaklara izin ver”</b> açık olmalıdır. Dosya yalnızca bu sayfadan indirilmelidir.</p>
+</div>
+
+<div class="bot">
+  <a href="../index.html">← Tarayıcıda aç</a>
+  <div class="meta">Dosyayı yalnızca bu sayfadan indirin.</div>
 </div>
 
 <script>
 (function () {
-  var SB_URL = "https://uvzopmkttkcrtdlrkhmw.supabase.co", SB_KEY = "sb_publishable_1v5ZT00uGpJ7j444aDWkBw_PlMfAThF";
+  var SB_URL = "https://uvzopmkttkcrtdlrkhmw.supabase.co";
+  var SB_KEY = "sb_publishable_1v5ZT00uGpJ7j444aDWkBw_PlMfAThF";
   function $(id) { return document.getElementById(id); }
-  function show(id) { $(id).classList.remove("hidden"); }
+  function show(id) { var e = $(id); if (e) e.classList.remove("hidden"); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
     return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]; }); }
 
+  /* --- hash ile kart vurgulama --- */
+  function focusCard() {
+    var h = (location.hash || "").replace("#", "").toLowerCase();
+    if (!h) return;
+    var map = { android: "android", apk: "android", pc: "desktop", desktop: "desktop", bilgisayar: "desktop", ios: "ios", iphone: "ios" };
+    var id = map[h]; if (!id) return;
+    var card = $(id); if (!card) return;
+    card.classList.add("on");
+    setTimeout(function () { try { card.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) { card.scrollIntoView(); } }, 120);
+    if (id === "desktop") { show("pcSteps"); show("pcNote"); }
+    if (id === "ios") { show("iosSteps"); }
+  }
+
+  /* --- adım aç/kapa --- */
+  if ($("pcBtn")) $("pcBtn").onclick = function () { show("pcSteps"); show("pcNote"); };
+  if ($("iosBtn")) $("iosBtn").onclick = function () { show("iosSteps"); };
+
+  /* --- APK sürümü --- */
   fetch(SB_URL + "/rest/v1/app_versions?select=version,url,notes,force_update,created_at&is_current=eq.true&limit=1", {
     headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY }
-  }).then(function (r) {
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    return r.json();
-  }).then(function (rows) {
-    $("loading").classList.add("hidden");
-    var v = rows && rows[0];
-    if (v && v.url) {
-      $("apkBtn").href = v.url;
-      $("apkBtn").textContent = "APK indir — v" + esc(v.version);
-      $("verMeta").innerHTML = 'Sürüm <b>v' + esc(v.version) + '</b>' +
-        (v.force_update ? ' <span class="pill warn">zorunlu</span>' : '') +
-        (v.notes ? '<div style="margin-top:8px;text-align:left">' + esc(v.notes) + '</div>' : '');
-      if (v.force_update) show("forceNote");
-      show("apkBlock");
-    } else {
-      show("noApk");
-    }
-  }).catch(function () {
-    $("loading").classList.add("hidden");
-    show("noApk");
-  });
+  }).then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (rows) {
+      var l = $("loading"); if (l) l.remove();
+      var row = rows && rows[0];
+      if (!row || !row.url) { show("apkWait"); return; }
+      var b = $("apkBtn");
+      if (b) { b.href = row.url; b.textContent = "APK indir — v" + esc(row.version || ""); }
+      show("apkReady");
+      var m = $("verMeta");
+      if (m) {
+        var t = [];
+        if (row.version) t.push("Sürüm " + esc(row.version));
+        if (row.created_at) { try { t.push(new Date(row.created_at).toLocaleDateString("tr-TR")); } catch (e) {} }
+        if (row.notes) t.push(esc(row.notes));
+        m.innerHTML = t.join(" · ");
+      }
+      if (row.force_update) show("forceNote");
+    })
+    .catch(function () { var l = $("loading"); if (l) l.remove(); show("apkWait"); });
+
+  focusCard();
+  window.addEventListener("hashchange", focusCard);
 })();
 </script>
 </body>

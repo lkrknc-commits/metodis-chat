@@ -94,7 +94,9 @@
       };
     }
   }
+  var BOTTOM_UI = false; /* giris ekranindaki 3 simge kullaniliyor; alttaki sabit buton kapali */
   function tick() {
+    if (!BOTTOM_UI) { hide(); return; }
     if (!isAndroid() || isStandalone()) { hide(); return; }
     if (visibleApp()) show(); else hide();
   }
