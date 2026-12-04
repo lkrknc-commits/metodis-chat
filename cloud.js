@@ -1,0 +1,575 @@
+/* ==========================================================
+   Modül: Supabase bulut katmanı
+   - kimlik (e-posta/şifre), profil, telefon tekilliği (biber sunucuda)
+   - global arama, kalıcı arkadaşlık teklifleri
+   - çevrimdışı mesaj kuyruğu, okundu bilgisi
+   - 24 saatlik durum (Storage + tablo), izleyen/reaksiyon
+   Bağımlılık: supabase-js v2 (index.html'de CDN ile yüklenir)
+   ========================================================== */
+(function () {
+  "use strict";
+  const CFG = window.P2P_CONFIG || {};
+  let sb = null, readyPromise = null;
+
+  function configured() { return !!(CFG.url && CFG.anonKey && window.supabase); }
+  function client() {
+    if (!configured()) return null;
+    if (!sb) {
+      sb = window.supabase.createClient(CFG.url, CFG.anonKey, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+      });
+      try {
+        sb.auth.onAuthStateChange((ev) => { if (ev === "PASSWORD_RECOVERY") window.__p2pPwRecovery = true; });
+      } catch (e) {}
+    }
+    return sb;
+  }
+  function ready() {
+    if (readyPromise) return readyPromise;
+    readyPromise = new Promise(res => {
+      let tries = 0;
+      const t = setInterval(() => {
+        tries++;
+        if (configured() || tries > 40) { clearInterval(t); res(configured()); }
+      }, 150);
+    });
+    return readyPromise;
+  }
+
+  /* -------- OAuth geri dönüş (?code= / #access_token=) -------- */
+  function cleanAuthUrl() {
+    try { history.replaceState({}, document.title, location.origin + location.pathname); } catch (e) {}
+  }
+  function hasAuthRedirect() {
+    return /[?&]code=/.test(location.search) || /[?&]token_hash=/.test(location.search)
+        || /(?:\?|&)(error|error_description)=/.test(location.search)
+        || /(?:#|&)access_token=/.test(location.hash) || /(?:#|&)error_description=/.test(location.hash)
+        || /type=recovery/.test(location.href);
+  }
+  function isRecovery() {
+    const q = new URLSearchParams(location.search);
+    const h = new URLSearchParams(location.hash.replace(/^#/, ""));
+    return window.__p2pPwRecovery === true || (q.get("type") === "recovery" || h.get("type") === "recovery") || /type=recovery/.test(location.href);
+  }
+  function recoveryType() {
+    const q = new URLSearchParams(location.search);
+    const h = new URLSearchParams(location.hash.replace(/^#/, ""));
+    const ty = (q.get("type") || h.get("type") || "").toLowerCase();
+    if (ty === "recovery") return "recovery";
+    if (ty === "invite") return "invite";
+    if (ty === "email_change") return "email_change";
+    if (ty === "signup") return "signup";
+    if (ty === "magiclink") return "magiclink";
+    return "email";        // e-posta onay / giriş bağlantısı varsayılanı
+  }
+  /* token_hash doğrulaması: token tipi şablonla birebir eşleşmeyebilir.
+     Sırayla dene, ilk başarılı olanı kullan. */
+  async function verifyTokenHash(cl, th) {
+    const first = recoveryType();
+    const order = [first, "email", "magiclink", "signup", "recovery"];
+    const seen = {};
+    let lastErr = null;
+    for (const ty of order) {
+      if (seen[ty]) continue;
+      seen[ty] = 1;
+      const { data, error } = await cl.auth.verifyOtp({ token_hash: th, type: ty });
+      if (!error && data) return { data, error: null, type: ty };
+      lastErr = error || lastErr;
+    }
+    return { data: null, error: lastErr, type: first };
+  }
+  function redirectError() {
+    const q = new URLSearchParams(location.search);
+    const h = new URLSearchParams(location.hash.replace(/^#/, ""));
+    return q.get("error_description") || h.get("error_description") || q.get("error") || h.get("error") || null;
+  }
+  async function handleRedirect() {
+    const cl = client();
+    if (!cl || !hasAuthRedirect()) return { handled: false };
+    const err0 = redirectError();
+    if (err0) { cleanAuthUrl(); return { handled: true, error: decodeURIComponent(err0).replace(/\+/g, " ") }; }
+    let session = null;
+    if (/[?&]token_hash=/.test(location.search)) {
+      try {
+        const th = new URLSearchParams(location.search).get("token_hash");
+        const r = await verifyTokenHash(cl, th);
+        if (r.error || !r.data) { cleanAuthUrl(); return { handled: true, error: (r.error && r.error.message) || "Bağlantı doğrulanamadı" }; }
+        session = r.data.session || null;
+        if (session) window.__p2pPwRecovery = (r.type === "recovery");
+      } catch (e) { /* aşağıda getSession */ }
+    }
+    if (!session && /[?&]code=/.test(location.search)) {
+      try {
+        const { data, error } = await cl.auth.exchangeCodeForSession(location.href);
+        if (error) {
+          const m = error.message || "exchange_failed";
+          if (/already|verifier|auth code/i.test(m)) {
+            // kod tüketilmiş olabilir: oturum zaten varsa devam et
+            const { data: gs } = await cl.auth.getSession();
+            session = gs ? gs.session : null;
+          }
+          if (!session) { cleanAuthUrl(); return { handled: true, error: m }; }
+        } else {
+          session = data ? data.session : null;
+        }
+      } catch (e) { /* aşağıda getSession ile tekrar denenir */ }
+    }
+    if (!session) {
+      session = await new Promise(res => {
+        let done = false, sub = null;
+        const finish = s => { if (done) return; done = true; clearTimeout(to); try { sub && sub.unsubscribe && sub.unsubscribe(); } catch (e) {} res(s || null); };
+        const to = setTimeout(() => finish(null), 5000);
+        try {
+          const r = cl.auth.onAuthStateChange((ev, s) => { if (s && (ev === "SIGNED_IN" || ev === "INITIAL_SESSION" || ev === "TOKEN_REFRESHED")) finish(s); });
+          sub = r ? r.data : null;
+        } catch (e) {}
+        cl.auth.getSession().then(({ data }) => { if (data && data.session) finish(data.session); }).catch(() => {});
+      });
+    }
+    const rec = isRecovery();
+    cleanAuthUrl();
+    return { handled: true, session: session || null, recovery: rec };
+  }
+
+  /* ---------------- kimlik ---------------- */
+  async function currentUser() {
+    const c = client(); if (!c) return null;
+    const { data } = await c.auth.getUser();
+    return data ? data.user : null;
+  }
+  /* Alt dizin guvenli taban adres (GitHub Pages /repo/ gibi) */
+  function siteBase() {
+    try { return location.origin + location.pathname.replace(/[^/]*$/, ""); }
+    catch (e) { return location.origin + "/"; }
+  }
+  try { window.P2P_SITE_BASE = siteBase(); } catch (e) {}
+
+  async function signUp({ email, password, username, fullName, phone }) {
+    const c = client(); if (!c) throw new Error("Bulut yapılandırılmadı");
+    const { data, error } = await c.auth.signUp({
+      email, password,
+      options: { data: { username, full_name: fullName } }
+    });
+    if (error) throw error;
+    const uid = data.user && data.user.id;
+    if (!uid) throw new Error("Kayıt oluşturulamadı");
+    // oturum yoksa (e-posta onayı açık) burada durur
+    if (!data.session) {
+      try { window.__lastSignupEmail = email; } catch (e) {}
+      return { needsEmailConfirm: true, userId: uid };
+    }
+    await c.from("profiles").update({ full_name: fullName, username }).eq("id", uid);
+    if (phone) {
+      const { error: phErr } = await c.rpc("claim_phone", { p_phone: phone });
+      if (phErr) {
+        if (/PHONE_TAKEN/.test(phErr.message)) { const e = new Error("PHONE_TAKEN"); e.code = "PHONE_TAKEN"; throw e; }
+        throw phErr;
+      }
+    }
+    return { needsEmailConfirm: false, userId: uid };
+  }
+  async function signIn(email, password) {
+    const c = client(); if (!c) throw new Error("Bulut yapılandırılmadı");
+    const { data, error } = await c.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    return data.user;
+  }
+  async function signOut() {
+    const c = client(); if (!c) return;
+    try { await c.auth.signOut(); } catch (e) {}
+  }
+  /* ---------------- uygulama ayarlari (admin panelden) ---------------- */
+  let _settingsCache = null, _settingsAt = 0;
+  async function getSettings(force) {
+    const c = client(); if (!c) return {};
+    if (!force && _settingsCache && Date.now() - _settingsAt < 60000) return _settingsCache;
+    try {
+      const { data, error } = await c.from("app_settings").select("key,value");
+      if (error) throw error;
+      const o = {};
+      (data || []).forEach(r => { o[r.key] = r.value || {}; });
+      _settingsCache = o; _settingsAt = Date.now();
+      return o;
+    } catch (e) {
+      return _settingsCache || {};
+    }
+  }
+  async function myProfile() {
+    const c = client(); if (!c) return null;
+    const u = await currentUser(); if (!u) return null;
+    let { data, error } = await c.from("profiles").select("id,username,full_name,avatar_url,phone_masked,telegram_id,auth_provider,is_discoverable,show_email,show_phone,allow_video_rec,allow_screenshot,allow_audio_rec,is_online,last_seen,status,role").eq("id", u.id).maybeSingle();
+    if (error) {
+      /* status/role kolonlari yoksa (admin SQL calistirilmadiysa) eski listeye don.
+         Bu durumda onay kapisi da yok; kimse kilitlenmesin. */
+      const r2 = await c.from("profiles").select("id,username,full_name,avatar_url,phone_masked,telegram_id,auth_provider,is_discoverable,show_email,show_phone,allow_video_rec,allow_screenshot,allow_audio_rec,is_online,last_seen").eq("id", u.id).maybeSingle();
+      data = r2.data;
+      if (data) { data.status = "approved"; data.role = "user"; data.__noGate = true; }
+    }
+    if (data) data.email = (u && u.email) || null;
+    return data || null;
+  }
+
+  /* ---------------- arama & rehber ---------------- */
+  async function search(q) {
+    const c = client(); if (!c) return [];
+    const { data, error } = await c.rpc("search_profiles", { q: q });
+    if (error) { console.warn("search", error.message); return []; }
+    return (data || []).map(r => ({ id: r.user_id, username: r.username, name: r.full_name, avatar: r.avatar_url, email: r.email, cloud: true }));
+  }
+  async function matchContacts(phones) {
+    const c = client(); if (!c) return [];
+    const { data, error } = await c.rpc("match_contacts", { p_phones: phones });
+    if (error) { console.warn("match", error.message); return []; }
+    return (data || []).map(r => ({ id: r.user_id, username: r.username, name: r.full_name, avatar: r.avatar_url, cloud: true }));
+  }
+
+  /* ---------------- arkadaşlık ---------------- */
+  async function profilesByIds(ids) {
+    const c = client(); if (!c || !ids.length) return {};
+    const { data } = await c.from("profiles").select("id,username,full_name,avatar_url,presence,last_seen").in("id", ids);
+    const map = {}; (data || []).forEach(p => map[p.id] = p); return map;
+  }
+  async function listFriendships() {
+    const c = client(); if (!c) return { incoming: [], outgoing: [], friends: [] };
+    const u = await currentUser(); if (!u) return { incoming: [], outgoing: [], friends: [] };
+    const { data, error } = await c.from("friendships").select("*").or(`requester.eq.${u.id},addressee.eq.${u.id}`);
+    if (error) { console.warn("friendships", error.message); return { incoming: [], outgoing: [], friends: [] }; }
+    const otherIds = (data || []).map(f => f.requester === u.id ? f.addressee : f.requester);
+    const profs = await profilesByIds(otherIds);
+    const out = { incoming: [], outgoing: [], friends: [] };
+    (data || []).forEach(f => {
+      const other = f.requester === u.id ? f.addressee : f.requester;
+      const p = profs[other] || {};
+      const item = { id: other, username: p.username || "", name: p.full_name || p.username || "", avatar: p.avatar_url || "", ts: new Date(f.created_at).getTime(), fid: f.id };
+      if (f.status === "accepted") out.friends.push(item);
+      else if (f.status === "pending" && f.addressee === u.id) out.incoming.push(item);
+      else if (f.status === "pending" && f.requester === u.id) out.outgoing.push(item);
+    });
+    return out;
+  }
+  async function sendFriendRequest(userId) {
+    const c = client(); if (!c) throw new Error("Bulut yapılandırılmadı");
+    const u = await currentUser(); if (!u) throw new Error("Oturum yok");
+    const { error } = await c.from("friendships").insert({ requester: u.id, addressee: userId, status: "pending" });
+    if (error) {
+      if (error.code === "23505") return { already: true };
+      throw error;
+    }
+    return { ok: true };
+  }
+  async function acceptRequest(friendId) {
+    const c = client(); if (!c) return;
+    const u = await currentUser(); if (!u) return;
+    await c.from("friendships").update({ status: "accepted", updated_at: new Date().toISOString() })
+      .or(`and(requester.eq.${friendId},addressee.eq.${u.id}),and(requester.eq.${u.id},addressee.eq.${friendId})`);
+  }
+  async function removeFriendship(friendId) {
+    const c = client(); if (!c) return;
+    const u = await currentUser(); if (!u) return;
+    await c.from("friendships").delete()
+      .or(`and(requester.eq.${friendId},addressee.eq.${u.id}),and(requester.eq.${u.id},addressee.eq.${friendId})`);
+  }
+
+  /* ---------------- mesaj kuyruğu ---------------- */
+  /* ---------------- varlik (online/offline) ---------------- */
+    async function touchPresence() {
+      const c = client(); if (!c) return;
+      const u = await currentUser(); if (!u) return;
+      const now = new Date().toISOString();
+      try { await c.from("profiles").update({ is_online: true, last_seen: now }).eq("id", u.id); } catch (e) {}
+    }
+    async function leavePresence() {
+      const c = client(); if (!c) return;
+      const u = await currentUser(); if (!u) return;
+      try { await c.from("profiles").update({ is_online: false, last_seen: new Date().toISOString() }).eq("id", u.id); } catch (e) {}
+    }
+    async function presenceMap(ids) {
+      const c = client(); if (!c) return {};
+      if (!ids || !ids.length) return {};
+      const { data, error } = await c.from("profiles").select("id,is_online,last_seen").in("id", ids);
+      if (error) return {};
+      const map = {};
+      (data || []).forEach(p => {
+        const seen = p.last_seen ? new Date(p.last_seen).getTime() : 0;
+        map[p.id] = !!p.is_online || (Date.now() - seen < 90000);
+      });
+      return map;
+    }
+
+    async function pushMessage({ recipientId, kind, body, meta, clientMsgId }) {
+    const c = client(); if (!c) return null;
+    const u = await currentUser(); if (!u) return null;
+    const { data, error } = await c.from("messages").insert({
+      sender_id: u.id, recipient_id: recipientId, kind: kind || "text",
+      body: body || "", meta: meta || {}, client_msg_id: clientMsgId || null
+    }).select().maybeSingle();
+    if (error) { console.warn("pushMessage", error.message); return null; }
+    return data;
+  }
+  async function pullQueue(sinceIso) {
+    const c = client(); if (!c) return [];
+    const u = await currentUser(); if (!u) return [];
+    let q = c.from("messages").select("*").eq("recipient_id", u.id).order("created_at", { ascending: true }).limit(500);
+    if (sinceIso) q = q.gt("created_at", sinceIso);
+    const { data, error } = await q;
+    if (error) { console.warn("pullQueue", error.message); return []; }
+    return data || [];
+  }
+  async function markRead(ids) {
+    const c = client(); if (!c || !ids.length) return;
+    await c.from("messages").update({ read_at: new Date().toISOString() }).in("id", ids);
+  }
+  async function deleteForAll(id) {
+    const c = client(); if (!c) return;
+    await c.from("messages").update({ deleted_for_all: true, body: "" }).eq("id", id);
+  }
+
+  /* ---------------- durumlar (24 saat) ---------------- */
+  async function uploadStatus({ blob, type, durationSec, musicUrl, caption }) {
+    const c = client(); if (!c) throw new Error("Bulut yapılandırılmadı");
+    const u = await currentUser(); if (!u) throw new Error("Oturum yok");
+    const id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2));
+    const ext = type === "video" ? "webm" : "jpg";
+    const path = u.id + "/" + id + "." + ext;
+    const up = await c.storage.from("status-media").upload(path, blob, { contentType: blob.type || (type === "video" ? "video/webm" : "image/jpeg"), upsert: false });
+    if (up.error) throw up.error;
+    const { data, error } = await c.from("statuses").insert({
+      id, owner_id: u.id, media_path: path, media_type: type,
+      duration_sec: durationSec || 0, music_url: musicUrl || "", caption: caption || ""
+    }).select().maybeSingle();
+    if (error) throw error;
+    return data;
+  }
+  async function friendStatuses() {
+    const c = client(); if (!c) return [];
+    const { data, error } = await c.from("statuses")
+      .select("*").gt("expires_at", new Date().toISOString())
+      .order("created_at", { ascending: true });
+    if (error) { console.warn("statuses", error.message); return []; }
+    const rows = data || [];
+    const owners = [...new Set(rows.map(r => r.owner_id))];
+    const profs = await profilesByIds(owners);
+    return rows.map(r => ({ ...r, owner: profs[r.owner_id] || {} }));
+  }
+  async function signedUrl(path) {
+    const c = client(); if (!c) return null;
+    try {
+      const { data } = await c.storage.from("status-media").createSignedUrl(path, 3600);
+      if (data && data.signedUrl) return data.signedUrl;
+    } catch (e) {}
+    try {
+      const pub = c.storage.from("status-media").getPublicUrl(path);
+      if (pub && pub.data && pub.data.publicUrl) return pub.data.publicUrl;
+    } catch (e) {}
+    return null;
+  }
+  async function markViewed(statusId) {
+    const c = client(); if (!c) return;
+    const u = await currentUser(); if (!u) return;
+    await c.from("status_views").upsert({ status_id: statusId, viewer_id: u.id }, { onConflict: "status_id,viewer_id" });
+  }
+  async function react(statusId, { emoji, comment }) {
+    const c = client(); if (!c) return;
+    const u = await currentUser(); if (!u) return;
+    await c.from("status_reactions").insert({ status_id: statusId, user_id: u.id, emoji: emoji || "", comment: comment || "" });
+  }
+  async function statusInsights(statusId) {
+    const c = client(); if (!c) return { views: [], reactions: [] };
+    const [v, r] = await Promise.all([
+      c.from("status_views").select("viewer_id,viewed_at").eq("status_id", statusId),
+      c.from("status_reactions").select("user_id,emoji,comment,created_at").eq("status_id", statusId)
+    ]);
+    const ids = [...new Set([...(v.data || []).map(x => x.viewer_id), ...(r.data || []).map(x => x.user_id)])];
+    const profs = await profilesByIds(ids);
+    return {
+      views: (v.data || []).map(x => ({ ...x, profile: profs[x.viewer_id] || {} })),
+      reactions: (r.data || []).map(x => ({ ...x, profile: profs[x.user_id] || {} }))
+    };
+  }
+
+  /* ---------------- realtime ---------------- */
+  let chan = null;
+  async function subscribe({ onMessage, onFriendship, onStatus, onStatusDelete } = {}) {
+    const c = client(); if (!c) return;
+    const u = await currentUser(); if (!u) return;
+    if (chan) { try { c.removeChannel(chan); } catch (e) {} }
+    chan = c.channel("p2p-sync")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "recipient_id=eq." + u.id },
+        p => onMessage && onMessage(p.new))
+      .on("postgres_changes", { event: "*", schema: "public", table: "friendships" },
+        p => onFriendship && onFriendship(p))
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "statuses" },
+        p => onStatus && onStatus(p.new))
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "statuses" },
+        p => onStatusDelete && onStatusDelete(p.old))
+      .subscribe();
+  }
+
+
+  /* ---------------- OAuth / OTP / Telegram ---------------- */
+  async function signInWithOAuth(provider) {
+    const cl = client(); if (!cl) throw new Error("Bulut yapılandırılmadı");
+    const { data, error } = await cl.auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: location.origin + location.pathname, skipBrowserRedirect: true }
+    });
+    if (error) throw error;
+    if (data && data.url) { location.href = data.url; return { redirected: true }; }
+    return { redirected: false };
+  }
+  /* ============ E-POSTA BEKCISI (kod yolu kaldirildi) ============
+     email-otp fonksiyonu artik oturum ACMAZ; yalnizca adresin
+     kullanilabilir oldugunu denetler (format + disposable + MX).
+     Oturum, Supabase'in kendi onay e-postasi ile acilir. */
+  function fnMissing(e) {
+    const m = String((e && (e.message || e.name)) || e || "");
+    return /404|not found|Failed to send|FunctionsFetchError|NetworkError|Edge Function/i.test(m);
+  }
+  const DISP_LOCAL = ["mailinator.com","guerrillamail.com","10minutemail.com","temp-mail.org",
+    "yopmail.com","trashmail.com","maildrop.cc","getnada.com","sharklasers.com","tempmail.com",
+    "throwawaymail.com","dispostable.com","mailnesia.com","1secmail.com","moakt.com","tempr.email"];
+  function localCheck(email) {
+    const e = String(email || "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) {
+      return { ok: false, code: "BAD_FORMAT", error: "Geçerli bir e-posta adresi girin." };
+    }
+    const d = e.split("@")[1] || "";
+    if (DISP_LOCAL.indexOf(d) >= 0) {
+      return { ok: false, code: "DISPOSABLE", error: "Tek kullanımlık e-posta adresleri kabul edilmiyor." };
+    }
+    return { ok: true, deliverable: true, offline: true };
+  }
+  async function checkEmail(email) {
+    const cl = client();
+    if (!cl) return localCheck(email);
+    try {
+      const { data, error } = await cl.functions.invoke("email-otp", { body: { action: "check", email } });
+      if (error) throw error;
+      if (data && data.ok === false) {
+        return { ok: false, code: data.code || "", error: data.error || "Bu e-posta adresi kullanılamıyor." };
+      }
+      return { ok: true, deliverable: true, mxCount: (data && data.mx_count) || 0 };
+    } catch (e) {
+      if (!fnMissing(e)) {
+        return { ok: true, deliverable: true, warn: String((e && e.message) || e) };
+      }
+      return localCheck(email);
+    }
+  }
+  /* Supabase'in kendi onay e-postasini tekrar gonder */
+  async function resendConfirm(email) {
+    const cl = client(); if (!cl) throw new Error("Bulut yapılandırılmadı");
+    const { error } = await cl.auth.resend({ type: "signup", email, options: { emailRedirectTo: siteBase() } });
+    if (error) throw error;
+    return { ok: true };
+  }
+  /* Bu iki isim yalnizca geriye uyum icin duruyor; arayuzde kapali. */
+  async function sendEmailOtp() {
+    const e = new Error("E-posta kodu yöntemi kaldırıldı. Google veya e-posta + şifre ile giriş yapın.");
+    e.remote = true; throw e;
+  }
+  async function signInEmailOtp() { return sendEmailOtp(); }
+  async function verifyEmailOtp() { return sendEmailOtp(); }
+  async function telegramVerify(code) {
+    const cl = client(); if (!cl) throw new Error("Bulut yapılandırılmadı");
+    const { data, error } = await cl.functions.invoke("telegram-otp", { body: { action: "verify", code } });
+    if (error) throw error;
+    if (!data || !data.ok) throw new Error((data && data.error) || "Kod doğrulanamadı");
+    const { error: e2 } = await cl.auth.signInWithPassword({ email: data.email, password: data.password });
+    if (e2) throw e2;
+    return { needsProfile: !!data.needsProfile };
+  }
+  async function resetPassword(email) {
+    const cl = client(); if (!cl) throw new Error("Bulut yapılandırılmadı");
+    const redirectTo = siteBase();
+    const { error } = await cl.auth.resetPasswordForEmail(email, { redirectTo: redirectTo });
+    if (error) throw error;
+    return { ok: true };
+  }
+  async function updatePassword(newPassword) {
+    const cl = client(); if (!cl) throw new Error("Bulut yapılandırılmadı");
+    const { data, error } = await cl.auth.updateUser({ password: newPassword });
+    if (error) throw error;
+    return data ? data.user : null;
+  }
+  async function telegramBotName() {
+    const local = (window.P2P_CONFIG && window.P2P_CONFIG.telegramBot) || null;
+    if (local) return local;
+    const cl = client(); if (!cl) return null;
+    try {
+      const { data } = await cl.functions.invoke("telegram-otp", { body: { action: "status" } });
+      return data && data.bot ? data.bot : null;
+    } catch (e) { return null; }
+  }
+  async function completeProfile({ username, fullName, phone }) {
+    const cl = client(); if (!cl) throw new Error("Bulut yapılandırılmadı");
+    const u = await currentUser(); if (!u) throw new Error("Oturum yok");
+    const { error } = await cl.from("profiles").update({
+      username: username, full_name: fullName || ""
+    }).eq("id", u.id);
+    if (error) {
+      if (error.code === "23505" || /duplicate/i.test(error.message)) {
+        const e = new Error("USERNAME_TAKEN"); e.code = "USERNAME_TAKEN"; throw e;
+      }
+      throw error;
+    }
+    if (phone) {
+      const { error: ph } = await cl.rpc("claim_phone", { p_phone: phone });
+      if (ph) {
+        if (/PHONE_TAKEN/.test(ph.message)) { const e = new Error("PHONE_TAKEN"); e.code = "PHONE_TAKEN"; throw e; }
+        throw ph;
+      }
+    }
+    return await myProfile();
+  }
+  function needsProfile(p) { return !p || !p.username; }
+
+  window.P2PCloud = {
+    checkEmail, resendConfirm, getSettings,
+    configured, ready, client,
+    currentUser, signUp, signIn, signOut, myProfile,
+    search, matchContacts,
+    signInWithOAuth, signInEmailOtp, sendEmailOtp, verifyEmailOtp, telegramVerify, telegramBotName,
+    handleRedirect, hasAuthRedirect, cleanAuthUrl, isRecovery,
+    resetPassword, updatePassword,
+    completeProfile, needsProfile,
+    listFriendships, sendFriendRequest, acceptRequest, removeFriendship,
+    touchPresence, leavePresence, presenceMap,
+    pushMessage, pullQueue, markRead, deleteForAll,
+    uploadStatus, friendStatuses, signedUrl, markViewed, react, statusInsights,
+    subscribe
+  };
+})();
+
+/* ===== Bagimsiz yedek: e-posta bekcisi cagrilari =====
+   P2PCloud nesnesine checkEmail/resendConfirm eklenemediyse
+   dogrudan Edge Function'a gider. */
+(function () {
+  var SB_URL = "https://uvzopmkttkcrtdlrkhmw.supabase.co", SB_KEY = "sb_publishable_1v5ZT00uGpJ7j444aDWkBw_PlMfAThF";
+  function call(fn, body) {
+    return fetch(SB_URL + "/functions/v1/" + fn, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: SB_KEY, Authorization: "Bearer " + SB_KEY },
+      body: JSON.stringify(body)
+    }).then(function (r) { return r.json().catch(function () { return {}; }); });
+  }
+  window.P2PCheckLocal = function (email) {
+    var e = String(email || "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) return { ok: false, code: "BAD_FORMAT", error: "Geçerli bir e-posta adresi girin." };
+    var d = e.split("@")[1] || "";
+    var bad = ["mailinator.com","guerrillamail.com","10minutemail.com","temp-mail.org","yopmail.com","trashmail.com","maildrop.cc","getnada.com"];
+    if (bad.indexOf(d) >= 0) return { ok: false, code: "DISPOSABLE", error: "Tek kullanımlık e-posta adresleri kabul edilmiyor." };
+    return { ok: true, deliverable: true };
+  };
+  function pickCheck() {
+    if (window.P2PCloud && typeof window.P2PCloud.checkEmail === "function") return window.P2PCloud.checkEmail;
+    return function (email) {
+      return call("email-otp", { action: "check", email: email }).then(function (d) {
+        if (d && d.ok === false) return { ok: false, code: d.code || "", error: d.error || "Bu e-posta kullanılamıyor." };
+        if (d && d.ok === true) return { ok: true, deliverable: true };
+        return window.P2PCheckLocal(email);
+      }).catch(function () { return window.P2PCheckLocal(email); });
+    };
+  }
+  window.p2pCheckEmail = function (email) { return pickCheck()(email); };
+})();

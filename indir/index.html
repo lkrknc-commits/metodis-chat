@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Metodis B2B Chat — İndir</title>
+<link rel="icon" href="../icons/icon-192.png">
+<style>
+:root{--bg:#0b1018;--card:#141d2b;--line:rgba(120,150,200,.18);--tx:#e9eef7;--tx2:#93a4bd;--accent:#5ab0ff;--ok:#34d399;--warn:#fbbf24}
+*{box-sizing:border-box}html,body{margin:0}
+body{min-height:100dvh;background:radial-gradient(1000px 500px at 50% -10%,#16233a,#0b1018 60%);color:var(--tx);
+ font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:grid;place-items:center;padding:20px}
+.card{width:min(440px,100%);background:rgba(20,29,43,.9);border:1px solid var(--line);border-radius:20px;
+ padding:28px 24px;text-align:center;backdrop-filter:blur(14px);box-shadow:0 20px 60px rgba(0,0,0,.5)}
+img.logo{width:72px;height:72px;border-radius:18px;margin-bottom:12px}
+h1{margin:0 0 4px;font-size:21px}p.sub{margin:0 0 20px;color:var(--tx2);font-size:13px}
+.big{display:block;background:linear-gradient(180deg,#2f8fe0,#1f6fbd);color:#fff;text-decoration:none;
+ padding:15px;border-radius:13px;font-weight:700;font-size:15.5px;margin-bottom:10px}
+.big.alt{background:#1a2536;border:1px solid var(--line);font-weight:600}
+.btn{display:block;background:#1a2536;border:1px solid var(--line);color:var(--tx);text-decoration:none;
+ padding:12px;border-radius:12px;font-weight:600;font-size:14px;margin-bottom:9px}
+.meta{color:var(--tx2);font-size:12.5px;margin:14px 0 0}
+.pill{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11.5px;border:1px solid var(--line);color:var(--tx2)}
+.pill.ok{color:#7ee7c0;border-color:rgba(52,211,153,.45)}
+.pill.warn{color:#ffd48a;border-color:rgba(251,191,36,.45)}
+.note{background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.35);color:#ffd48a;
+ border-radius:12px;padding:12px 14px;font-size:12.5px;line-height:1.5;text-align:left;margin:14px 0 0}
+ol{text-align:left;color:var(--tx2);font-size:13px;padding-left:20px;margin:10px 0 0}
+ol li{margin:6px 0}
+.hidden{display:none!important}
+hr{border:0;border-top:1px solid var(--line);margin:20px 0}
+</style>
+</head>
+<body>
+<div class="card">
+  <img src="../icons/icon-192.png" alt="" class="logo">
+  <h1>Metodis B2B Chat</h1>
+  <p class="sub">Uygulamayı indir</p>
+
+  <div id="apkBlock" class="hidden">
+    <a id="apkBtn" class="big" href="#">APK indir</a>
+    <div id="verMeta" class="meta"></div>
+    <div id="forceNote" class="note hidden">Bu sürüm <b>zorunlu güncelleme</b>. Devam etmek için yüklemeniz gerekir.</div>
+  </div>
+
+  <div id="noApk" class="hidden">
+    <span class="pill warn">APK henüz yayınlanmadı</span>
+    <div class="note">
+      Şu anda indirilecek bir APK dosyası yok. Uygulamayı <b>tarayıcıdan</b> kullanabilirsiniz:
+      açtıktan sonra menüden <b>“Ana ekrana ekle”</b> derseniz telefonunuzda uygulama gibi açılır.
+      APK yayınlandığında bu sayfada indirme düğmesi görünecek.
+    </div>
+  </div>
+
+  <a class="big alt" href="../index.html">Tarayıcıda aç</a>
+  <a class="btn" href="https://github.com" id="repoLink" target="_blank" rel="noopener">Sürüm notları</a>
+
+  <div id="loading" class="meta">Sürüm bilgisi alınıyor…</div>
+
+  <hr>
+  <p class="meta" style="text-align:left">APK yüklemesi: telefonunuzda <b>“Bilinmeyen kaynaklara izin ver”</b> açık olmalıdır. Dosya yalnızca bu sayfadan indirilmelidir.</p>
+</div>
+
+<script>
+(function () {
+  var SB_URL = "https://uvzopmkttkcrtdlrkhmw.supabase.co", SB_KEY = "sb_publishable_1v5ZT00uGpJ7j444aDWkBw_PlMfAThF";
+  function $(id) { return document.getElementById(id); }
+  function show(id) { $(id).classList.remove("hidden"); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+    return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]; }); }
+
+  fetch(SB_URL + "/rest/v1/app_versions?select=version,url,notes,force_update,created_at&is_current=eq.true&limit=1", {
+    headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY }
+  }).then(function (r) {
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }).then(function (rows) {
+    $("loading").classList.add("hidden");
+    var v = rows && rows[0];
+    if (v && v.url) {
+      $("apkBtn").href = v.url;
+      $("apkBtn").textContent = "APK indir — v" + esc(v.version);
+      $("verMeta").innerHTML = 'Sürüm <b>v' + esc(v.version) + '</b>' +
+        (v.force_update ? ' <span class="pill warn">zorunlu</span>' : '') +
+        (v.notes ? '<div style="margin-top:8px;text-align:left">' + esc(v.notes) + '</div>' : '');
+      if (v.force_update) show("forceNote");
+      show("apkBlock");
+    } else {
+      show("noApk");
+    }
+  }).catch(function () {
+    $("loading").classList.add("hidden");
+    show("noApk");
+  });
+})();
+</script>
+</body>
+</html>

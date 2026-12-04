@@ -1,0 +1,2985 @@
+
+/* ============================================================
+   P2P Smart Chat — PeerJS / WebRTC çok kullanıcılı istemci
+   (WhatsApp Web sadeliği + Zoom toplantı odası + akıllı mesajlar)
+   ============================================================ */
+(function () {
+  "use strict";
+
+  /* ---------------- sabitler ---------------- */
+  const CHUNK = 64 * 1024;
+  const PREFIX = "p2ptransfer-v1-";
+  const ICE = {
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" }
+      // farklı şehir/NAT için TURN ekleyin:
+      // { urls: "turn:turn.sunucunuz.com:3478", username: "u", credential: "p" }
+    ]
+  };
+  const IDCHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+  /* ---------------- kısayol / yardımcı ---------------- */
+  const $ = id => document.getElementById(id);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
+  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const fmtSize = n => !n ? "0 B" : n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB"
+    : n < 1073741824 ? (n / 1048576).toFixed(1) + " MB" : (n / 1073741824).toFixed(2) + " GB";
+  const pad2 = n => String(n).padStart(2, "0");
+  const hhmm = ts => { const d = new Date(ts); return pad2(d.getHours()) + ":" + pad2(d.getMinutes()); };
+  const dayLabel = ts => {
+    const d = new Date(ts), n = new Date();
+    const sameDay = d.toDateString() === n.toDateString();
+    if (sameDay) return hhmm(ts);
+    const y = new Date(n.getTime() - 864e5);
+    if (d.toDateString() === y.toDateString()) return "Dün";
+    return pad2(d.getDate()) + "." + pad2(d.getMonth() + 1) + "." + String(d.getFullYear()).slice(2);
+  };
+  const fmtDT = ts => {
+    const d = new Date(ts);
+    return pad2(d.getDate()) + "." + pad2(d.getMonth() + 1) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  };
+
+  /* ---------------- ek dil sözlüğü (TR/EN/RU) ---------------- */
+  const EXTRA = {
+    start: ["Başla", "Start", "Начать"],
+    myQr: ["QR Kodum", "My QR", "Мой QR"],
+    searchPh: ["Sohbetlerde ara", "Search chats", "Поиск чатов"],
+    emptyHint: ["Uçtan uca, sunucusuz mesajlaşma. Bir sohbet seçin ya da yeni bir kişi ekleyin.",
+      "Serverless peer-to-peer messaging. Pick a chat or add a new contact.",
+      "Прямой обмен без сервера. Выберите чат или добавьте контакт."],
+    phoneLabel: ["Telefon numarası", "Phone number", "Номер телефона"],
+    phoneHint: ["Numaranız kimseyle paylaşılmaz; yalnızca QR kodunuz ve kimliğiniz üretilir.",
+      "Your number is never shared; only your QR code and identity are derived from it.",
+      "Номер не передаётся никому — из него создаётся только QR и ваш ID."],
+    sloganLabel: ["Durum yazısı / Slogan", "Status / Slogan", "Статус / Слоган"],
+    statusLabel: ["Anlık durum", "Live status", "Текущий статус"],
+    themeLabel: ["Tema", "Theme", "Тема"],
+    liveLoc: ["Canlı Konumumu Paylaş", "Share my live location", "Делиться геопозицией"],
+    liveLocHint: ["Konumunuz 15–20 saniyede bir ekli kişilerle güncellenir.",
+      "Your location updates every 15–20 seconds for your contacts.",
+      "Ваше местоположение обновляется каждые 15–20 секунд."],
+    soundMsg: ["Mesaj Alma Sesi", "Message sound", "Звук сообщения"],
+    soundCall: ["Sesli Arama Zil Sesi", "Voice call ringtone", "Рингтон звонка"],
+    soundVideo: ["Görüntülü Arama Zil Sesi", "Video call ringtone", "Рингтон видеозвонка"],
+    addContact: ["Yeni Kişi Ekle", "Add contact", "Добавить контакт"],
+    newGroup: ["Yeni Grup Kur", "New group", "Новая группа"],
+    online: ["çevrimiçi", "online", "в сети"],
+    offline: ["çevrimdışı", "offline", "не в сети"],
+    sOnline: ["Müsait", "Available", "Доступен"],
+    sBusy: ["Yoğun", "Busy", "Занят"],
+    sOccupied: ["Meşgul", "Occupied", "Не отвлекать"],
+    sDnd: ["Rahatsız Etmeyin", "Do not disturb", "Не беспокоить"],
+    sent: ["Gönderildi", "Sent", "Отправлено"],
+    pending: ["Bağlantı bekleniyor", "Waiting for peer", "Ожидание"],
+    recvFile: ["Dosya alındı", "File received", "Файл получен"],
+    sendFail: ["Kişi çevrimdışı — mesaj iletilemedi", "Contact offline — not delivered", "Контакт не в сети"],
+    downloading: ["Hazırlanıyor…", "Preparing…", "Подготовка…"],
+    reqSent: ["Bağlantı isteği gönderildi", "Connection request sent", "Запрос отправлен"],
+    accepted: ["Bağlantı kabul edildi", "Connection accepted", "Связь установлена"],
+    rejected: ["İstek reddedildi", "Request rejected", "Запрос отклонён"],
+    notFound: ["Kullanıcı bulunamadı", "User not found", "Пользователь не найден"],
+    already: ["Bu kişi zaten listenizde", "Already in your contacts", "Уже в контактах"],
+    selfErr: ["Kendinize istek gönderemezsiniz", "You cannot add yourself", "Нельзя добавить себя"],
+    onlineOnly: ["Kişi çevrimiçi değil", "Contact is offline", "Контакт не в сети"],
+    noChats: ["Henüz sohbet yok.<br>＋ ile yeni kişi ekleyin.", "No chats yet.<br>Add someone with ＋.", "Пока нет чатов.<br>Добавьте контакт через ＋."],
+    grpCreated: ["Grup oluşturuldu", "Group created", "Группа создана"],
+    grpMin: ["En az 2 kişi seçin", "Pick at least 2 people", "Выберите минимум 2 человек"],
+    pinSaved: ["PIN kaydedildi", "PIN saved", "PIN сохранён"],
+    pinBad: ["PIN 4 haneli olmalı", "PIN must be 4 digits", "PIN должен быть 4 цифры"],
+    pinWrong: ["Hatalı PIN", "Wrong PIN", "Неверный PIN"],
+    locOn: ["Konum paylaşımı açık", "Location sharing on", "Геопозиция включена"],
+    locOff: ["Konum paylaşımı kapalı", "Location sharing off", "Геопозиция выключена"],
+    locDenied: ["Konum izni verilmedi", "Location permission denied", "Доступ к геопозиции запрещён"],
+    locConfirm: ["Anlık konumunuzu ekli kişilerle paylaşmak istediğinize emin misiniz? Konumunuz her 15–20 saniyede bir güncellenecektir.",
+      "Do you want to share your live location with your contacts? It will update every 15–20 seconds.",
+      "Делиться геопозицией с контактами? Обновление каждые 15–20 секунд."],
+    schedOk: ["Mesaj zamanlandı", "Message scheduled", "Сообщение запланировано"],
+    schedNone: ["Zamanlanmış mesaj yok", "No scheduled messages", "Нет запланированных"],
+    schedFired: ["Zamanlanmış mesaj gönderildi", "Scheduled message sent", "Запланировано отправлено"],
+    callIn: ["Gelen arama", "Incoming call", "Входящий звонок"],
+    calling: ["Aranıyor…", "Calling…", "Вызов…"],
+    callEnd: ["Görüşme sonlandı", "Call ended", "Звонок завершён"],
+    busy: ["Meşgul", "Busy", "Занято"],
+    camDenied: ["Kamera/mikrofon izni verilmedi", "Camera/mic denied", "Нет доступа к камере/микрофону"],
+    micOff: ["Mikrofon kapalı", "Mic off", "Микрофон выключен"],
+    shareOn: ["Ekran paylaşımı açık", "Screen sharing on", "Демонстрация экрана"],
+    shareOff: ["Ekran paylaşımı kapalı", "Screen sharing off", "Демонстрация остановлена"],
+    recStart: ["Kayıt başladı", "Recording started", "Запись началась"],
+    recDenied: ["Mikrofon erişimi reddedildi", "Microphone denied", "Нет доступа к микрофону"],
+    camErr: ["Kamera erişimi reddedildi", "Camera denied", "Нет доступа к камере"],
+    scanOk: ["QR okundu", "QR scanned", "QR считан"],
+    scanNone: ["QR bulunamadı", "No QR found", "QR не найден"],
+    copied: ["Kopyalandı", "Copied", "Скопировано"],
+    removed: ["Listeden silindi", "Removed", "Удалено"],
+    blocked: ["Engellendi", "Blocked", "Заблокирован"],
+    unblock: ["Engeli kaldır", "Unblock", "Разблокировать"],
+    cleared: ["Sohbet temizlendi", "Chat cleared", "Чат очищен"],
+    wipe: ["Tüm veriler silinecek. Emin misiniz?", "All data will be deleted. Are you sure?", "Все данные будут удалены. Продолжить?"],
+    pinLabel: ["PIN girerek kilidi açın", "Enter PIN to unlock", "Введите PIN"],
+    noName: ["Adsız", "No name", "Без имени"],
+    typeMsg: ["Mesaj yazın…", "Type a message…", "Введите сообщение…"],
+    timeBad: ["Geçmiş bir zaman seçtiniz", "Pick a future time", "Выберите будущее время"],
+    dndOn: ["Rahatsız Etmeyin modu açık", "Do not disturb is on", "Режим «не беспокоить»"],
+    leave: ["Gruptan ayrıl", "Leave group", "Покинуть группу"],
+    addMember: ["Üye ekle", "Add member", "Добавить участника"],
+    mapOpen: ["Haritada göster", "Show map", "Показать карту"],
+    gmap: ["Google Haritalar", "Google Maps", "Google Карты"],
+    ymap: ["Yandex Haritalar", "Yandex Maps", "Яндекс Карты"],
+    locNone: ["Konum paylaşmıyor", "Not sharing location", "Не делится геопозицией"],
+    files: ["Belgeler", "Documents", "Документы"],
+    images: ["Görseller", "Images", "Изображения"],
+    audioT: ["Ses Kayıtları", "Voice", "Аудио"],
+    members: ["Üyeler", "Members", "Участники"],
+    qrNeed: ["QR için telefon numaranızı girin", "Enter a phone number to get your QR", "Введите номер для QR"]
+  };
+  try {
+    Object.keys(EXTRA).forEach(k => {
+      I18N.dict.tr[k] = EXTRA[k][0];
+      I18N.dict.en[k] = EXTRA[k][1];
+      I18N.dict.ru[k] = EXTRA[k][2] || EXTRA[k][1];
+    });
+  } catch (e) {}
+  const T = k => {
+    const lang = (window.I18N && I18N.getLang()) || "tr";
+    const d = I18N.dict;
+    return (d[lang] && d[lang][k]) || (d.en && d.en[k]) || (d.tr && d.tr[k]) || k;
+  };
+  /* eksik anahtarlarda mevcut metni koruyan applyI18n */
+  if (window.I18N) {
+    I18N.applyI18n = function (root) {
+      const scope = root || document;
+      $$("[data-i18n]", scope).forEach(el => { const v = T(el.dataset.i18n); if (v && v !== el.dataset.i18n) el.textContent = v; });
+      $$("[data-i18n-ph]", scope).forEach(el => { const v = T(el.dataset.i18nPh); if (v && v !== el.dataset.i18nPh) el.placeholder = v; });
+      $$("[data-i18n-title]", scope).forEach(el => { const v = T(el.dataset.i18nTitle); if (v && v !== el.dataset.i18nTitle) el.title = v; });
+      document.documentElement.lang = I18N.getLang() || "tr";
+    };
+  }
+
+  /* ---------------- durum ---------------- */
+  let P = load("p2p_profile_v2", null);              // {id,nick,avatar,slogan,status,phone,shareLoc,pin,autoLock,sounds,theme}
+  if (!P && load("p2p_profile_v1", null)) {
+    const old = load("p2p_profile_v1", {});
+    P = { id: old.id, nick: old.nick, avatar: "", slogan: "", status: "available", phone: "",
+      shareLoc: false, pin: "", autoLock: false, sounds: { msg: "crystal", call: "corporate", video: "meeting" } };
+    save("p2p_profile_v2", P);
+  }
+  let contacts = load("p2p_contacts", {});
+  let groups = load("p2p_groups", {});
+  let blocked = load("p2p_blocked", {});
+  let msgs = load("p2p_messages", {});
+  let sched = load("p2p_scheduled", {});
+  let unread = load("p2p_unread", {});
+  let meta = load("p2p_meta", { theme: "dark", muted: {} });
+
+  const S = {
+    peer: null, conns: {}, reqs: [], activeChat: null, replyTo: null, recents: [],
+    inc: {}, locked: false, locTimer: null, search: "", typing: {}, groupPick: new Set(),
+    avatarTemp: null, groupAvatarTemp: null, pendingReq: null, lastAct: Date.now(), pinBuf: ""
+  };
+  const msg = cid => (msgs[cid] = msgs[cid] || []);
+  const saveAll = () => { save("p2p_messages", msgs); save("p2p_contacts", contacts); save("p2p_groups", groups); save("p2p_unread", unread); };
+
+  /* ---------------- bildirim ---------------- */
+  function toast(text, kind) {
+    const el = document.createElement("div");
+    el.className = "toast " + (kind || "");
+    el.textContent = text;
+    $("toasts").appendChild(el);
+    setTimeout(() => { el.style.opacity = "0"; el.style.transition = ".3s"; setTimeout(() => el.remove(), 320); }, 3200);
+  }
+  function copyText(s) {
+    const ok = () => toast(T("copied"), "ok");
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(s).then(ok, () => fb());
+    else fb();
+    function fb() { const ta = document.createElement("textarea"); ta.value = s; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); ok(); } catch (e) {} ta.remove(); }
+  }
+
+  /* ---------------- IndexedDB (dosya kalıcılığı) ---------------- */
+  const DB = {
+    db: null,
+    open() {
+      return new Promise(res => {
+        if (DB.db) return res(DB.db);
+        if (!window.indexedDB) return res(null);
+        let r; try { r = indexedDB.open("p2p_files_v1", 1); } catch (e) { return res(null); }
+        r.onupgradeneeded = e => { const d = e.target.result; if (!d.objectStoreNames.contains("files")) d.createObjectStore("files", { keyPath: "id" }); };
+        r.onsuccess = () => { DB.db = r.result; res(DB.db); };
+        r.onerror = () => res(null);
+      });
+    },
+    async put(rec) { const db = await DB.open(); if (!db) return false; return new Promise(r => { const tx = db.transaction("files", "readwrite"); tx.objectStore("files").put(rec); tx.oncomplete = () => r(true); tx.onerror = () => r(false); }); },
+    async get(id) { const db = await DB.open(); if (!db) return null; return new Promise(r => { const tx = db.transaction("files", "readonly"); const q = tx.objectStore("files").get(id); q.onsuccess = () => r(q.result || null); q.onerror = () => r(null); }); },
+    async del(id) { const db = await DB.open(); if (!db) return; const tx = db.transaction("files", "readwrite"); tx.objectStore("files").delete(id); },
+    async byChat(cid) {
+      const db = await DB.open(); if (!db) return [];
+      return new Promise(r => { const tx = db.transaction("files", "readonly"); const q = tx.objectStore("files").getAll(); q.onsuccess = () => r((q.result || []).filter(f => f.chatId === cid)); q.onerror = () => r([]); });
+    }
+  };
+  const URLS = new Map();
+  async function fileRec(fid, fallback) {
+    if (URLS.has(fid)) return URLS.get(fid);
+    const rec = (await DB.get(fid)) || fallback;
+    if (rec && rec.blob) { const u = URL.createObjectURL(rec.blob); URLS.set(fid, u); return rec; }
+    return null;
+  }
+  async function hydrate(root) {
+    const nodes = $$("[data-fid]", root || document);
+    for (const el of nodes) {
+      const fid = el.dataset.fid;
+      const rec = await fileRec(fid, S.recents.find(r => r.id === fid));
+      if (!rec) continue;
+      const url = URLS.get(fid);
+      if (el.tagName === "A") { el.href = url; el.download = rec.name || "file"; }
+      else if (el.dataset.slot === "1") el.src = url;
+    }
+  }
+  async function storeFile(rec) {
+    S.recents.push(rec); if (S.recents.length > 40) S.recents.shift();
+    URLS.set(rec.id, URL.createObjectURL(rec.blob));
+    await DB.put(rec);
+  }
+
+  /* ---------------- ses motoru ---------------- */
+  const SND = {
+    ctx: null,
+    ac() { if (!SND.ctx) { try { SND.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } } if (SND.ctx.state === "suspended") SND.ctx.resume(); return SND.ctx; },
+    tone(freq, at, dur, type, gain, glideTo) {
+      const ac = SND.ac(); if (!ac) return;
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = type || "sine"; o.frequency.setValueAtTime(freq, ac.currentTime + at);
+      if (glideTo) o.frequency.exponentialRampToValueAtTime(glideTo, ac.currentTime + at + dur);
+      g.gain.setValueAtTime(0.0001, ac.currentTime + at);
+      g.gain.exponentialRampToValueAtTime(gain == null ? 0.18 : gain, ac.currentTime + at + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + at + dur);
+      o.connect(g); g.connect(ac.destination);
+      o.start(ac.currentTime + at); o.stop(ac.currentTime + at + dur + 0.05);
+    },
+    msg(name) {
+      if (P && P.status === "dnd") return;
+      if (name === "silent") return;
+      if (name === "drop") { SND.tone(760, 0, .18, "sine", .16, 420); SND.tone(380, .06, .26, "sine", .09); }
+      else if (name === "ping") { SND.tone(1180, 0, .10, "triangle", .14); SND.tone(1560, .10, .14, "triangle", .10); }
+      else { SND.tone(880, 0, .12, "sine", .13); SND.tone(1174, .09, .14, "sine", .11); SND.tone(1568, .18, .26, "sine", .10); }
+    },
+    ring(kind, on) {
+      clearInterval(SND._t); SND._t = null;
+      if (!on) return;
+      if (P && P.status === "dnd") return;
+      const which = kind === "video" ? (P.sounds && P.sounds.video) : (P.sounds && P.sounds.call);
+      if (which === "silent") return;
+      const beat = () => {
+        if (kind === "video") {
+          if (which === "sapphire") { [880, 1174, 1568, 1174].forEach((f, i) => SND.tone(f, i * .17, .5, "sine", .10)); }
+          else if (which === "dynamic") { [660, 880, 1100, 1320].forEach((f, i) => SND.tone(f, i * .1, .22, "triangle", .11)); }
+          else { [523, 784].forEach((f, i) => SND.tone(f, i * .22, .55, "sine", .11)); SND.tone(1046, .5, .5, "sine", .08); }
+        } else {
+          if (which === "wave") { for (let i = 0; i < 6; i++) SND.tone(i % 2 ? 660 : 880, i * .16, .13, "sawtooth", .06); }
+          else if (which === "minimal") { SND.tone(523, 0, .45, "sine", .13); SND.tone(659, .5, .45, "sine", .11); }
+          else { for (let i = 0; i < 8; i++) { SND.tone(440, i * .12, .1, "sine", .09); SND.tone(480, i * .12, .1, "sine", .09); } }
+        }
+      };
+      beat();
+      SND._t = setInterval(beat, kind === "video" ? 2400 : 2200);
+    }
+  };
+
+  /* ---------------- tema & durum ---------------- */
+  const STATUS = {
+    available: { label: "sOnline", color: "green", dot: "#34d399" },
+    busy: { label: "sBusy", color: "yellow", dot: "#fbbf24" },
+    occupied: { label: "sOccupied", color: "orange", dot: "#fb923c" },
+    dnd: { label: "sDnd", color: "red", dot: "#f87171" }
+  };
+  function applyTheme(th) {
+    meta.theme = th; save("p2p_meta", meta);
+    document.documentElement.dataset.theme = th; document.body.dataset.theme = th;
+    const tm = document.querySelector('meta[name="theme-color"]');
+    if (tm) tm.setAttribute("content", th === "dark" ? "#0b1220" : "#f7f9fc");
+    $$("#themeSeg button").forEach(b => b.classList.toggle("on", b.dataset.themeVal === th));
+  }
+  const st = k => STATUS[k] || STATUS.available;
+
+  function avatarHTML(src, name, cls) {
+    if (src) return '<img src="' + esc(src) + '" alt="">';
+    const init = (name || "?").trim().slice(0, 1).toUpperCase() || "?";
+    return '<div class="avatar-fallback">' + esc(init) + "</div>";
+  }
+  function paintPfp(imgEl, src, name) {
+    if (!imgEl) return;
+    const box = imgEl.parentElement; if (!box) return;
+    let fb = box.querySelector(".avatar-fallback[data-fb]");
+    if (src) { imgEl.src = src; imgEl.style.display = "block"; if (fb) fb.remove(); }
+    else {
+      imgEl.removeAttribute("src"); imgEl.style.display = "none";
+      if (!fb) { fb = document.createElement("div"); fb.className = "avatar-fallback"; fb.setAttribute("data-fb", "1"); box.insertBefore(fb, imgEl); }
+      fb.textContent = (name || "?").trim().slice(0, 1).toUpperCase() || "?";
+    }
+  }
+  function setAvatar(imgEl, src, name) {
+    if (!imgEl) return;
+    if (src) { imgEl.src = src; imgEl.style.display = "block"; }
+    else { imgEl.removeAttribute("src"); imgEl.style.display = "none"; }
+  }
+  function paintAvatar(box, src, name) {
+    if (src) box.innerHTML = '<img src="' + esc(src) + '" alt="">';
+    else box.innerHTML = '<div class="avatar-fallback">' + esc((name || "?").slice(0, 1).toUpperCase()) + "</div>";
+  }
+
+  /* ---------------- kimlik / QR ---------------- */
+  function randId(n) { const a = new Uint8Array(n || 10); crypto.getRandomValues(a); return Array.from(a, b => IDCHARS[b % 32]).join(""); }
+  async function phoneToId(phone) {
+    const norm = String(phone || "").replace(/[^0-9]/g, "");
+    if (norm.length < 6) return null;
+    let bytes = null;
+    try {
+      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("p2psmartchat:v2:" + norm));
+      bytes = new Uint8Array(buf);
+    } catch (e) { bytes = null; }
+    if (!bytes) {
+      let out = "", h = 2166136261 ^ norm.length;
+      for (let i = 0; i < norm.length; i++) { h ^= norm.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+      for (let i = 0; i < 14; i++) { h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0; out += IDCHARS[h % 32]; }
+      return out;
+    }
+    let out = ""; for (let i = 0; i < 14; i++) out += IDCHARS[bytes[i] % 32];
+    return out;
+  }
+  function qrUrl(text, size) {
+    if (!text || !window.QRCode) return "";
+    const tmp = document.createElement("div");
+    try { new QRCode(tmp, { text, width: size, height: size, correctLevel: QRCode.CorrectLevel.M }); } catch (e) { return ""; }
+    const cv = tmp.querySelector("canvas");
+    if (cv) { try { return cv.toDataURL("image/png"); } catch (e) {} }
+    const im = tmp.querySelector("img");
+    return im ? im.src : "";
+  }
+  function renderQR() {
+    const payload = P && P.id ? "P2PS:" + P.id : "";
+    const url = P && P.phone ? qrUrl(payload, 320) : "";
+    const box = $("qrBox"), big = $("qrBoxBig");
+    if (box) box.innerHTML = url ? '<img src="' + url + '" alt="QR">' : '<div class="qr-empty">' + esc(T("qrNeed")) + "</div>";
+    if (big) big.innerHTML = url ? '<img src="' + url + '" alt="QR">' : '<div class="qr-empty">' + esc(T("qrNeed")) + "</div>";
+    if ($("myIdText")) $("myIdText").textContent = P ? P.id : "—";
+    if ($("qrIdText")) $("qrIdText").textContent = P ? P.id : "—";
+  }
+
+  /* ---------------- ağ ---------------- */
+  function startPeer() {
+    if (!P || !P.id) return;
+    if (typeof Peer === "undefined") { setNet(false); toast("PeerJS yüklenemedi (internet/CDN erişimi)", "err"); return; }
+    if (S.peer) { try { S.peer.destroy(); } catch (e) {} S.peer = null; }
+    S.conns = {};
+    const pr = new Peer(PREFIX + P.id, { config: ICE, debug: 1 });
+    S.peer = pr;
+    window.__p2pPeer = pr;
+    pr.on("open", () => { setNet(true); renderAll(); });
+    pr.on("connection", c => attachConn(c));
+    pr.on("call", c => onMediaCall(c));
+    pr.on("error", err => {
+      console.warn("peer error", err);
+      setNet(false);
+      if (err.type === "unavailable-id") { toast("ID çakışması — başka bir sekmede açık olabilir", "err"); }
+      else if (err.type === "peer-unavailable") { /* hedef yok */ }
+      else toast("Bağlantı hatası: " + (err.type || err), "err");
+    });
+    pr.on("disconnected", () => { setNet(false); try { pr.reconnect(); } catch (e) {} });
+  }
+  function setNet(ok) {
+    const d = $("netDot"), s = $("peerState");
+    if (d) d.classList.toggle("on", !!ok);
+    if (s) s.textContent = ok ? "P2P ağına bağlı · " + P.id : "bağlanıyor…";
+    try { paintNetBadge(); } catch (e) {}
+  }
+  const uidOf = key => key.indexOf(PREFIX) === 0 ? key.slice(PREFIX.length) : key;
+  const cloudOn = id => !!(window.__p2pCloudOnline && window.__p2pCloudOnline[id]);
+  const online = id => !!(S.conns[id] && S.conns[id].open) || cloudOn(id);
+  const profOf = id => contacts[id] || { id, nick: (id || "").slice(0, 6), status: "available" };
+
+  function attachConn(conn) {
+    const rid = uidOf(conn.peer);
+    conn.on("open", () => {
+      if (blocked[rid]) { try { conn.send({ t: "blocked" }); } catch (e) {} conn.close(); return; }
+      S.conns[rid] = conn;
+      if (contacts[rid]) {
+        try { conn.send(helloPacket()); } catch (e) {}
+        if (P.shareLoc) sendLoc(rid);
+      }
+      renderAll();
+    });
+    conn.on("data", d => { try { onData(rid, conn, d); } catch (e) { console.warn(e); } });
+    conn.on("close", () => { if (S.conns[rid] === conn) delete S.conns[rid]; renderAll(); });
+    conn.on("error", () => { if (S.conns[rid] === conn) delete S.conns[rid]; renderAll(); });
+  }
+  function connectTo(id) {
+    if (!S.peer || !S.peer.open) return null;
+    if (online(id)) return S.conns[id];
+    const c = S.peer.connect(PREFIX + id, { reliable: true, serialization: "json" });
+    attachConn(c);
+    return c;
+  }
+  // Durum medyası P2P ile bağlı kişilere aktarılır (sunucu yok); alıcı 24 sa IndexedDB önbelleğine yazar.
+  // Durum medyası 64 KB parçalar halinde gönderilir (WebRTC mesaj limitini aşmamak için).
+  async function sha256Plain(t) {
+    try {
+      const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t));
+      return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, "0")).join("");
+    } catch (e) { return ""; }
+  }
+  const STATUS_CHUNK = 16 * 1024;          // 16 KB parça (video dahil)
+  const STATUS_BACKPRESSURE = 256 * 1024;  // bufferedAmount eşiği
+  // fotoğrafı gönderim öncesi sıkıştır (max 1080px, WebP/JPEG 0.72)
+  async function compressStatusImage(blob) {
+    try {
+      if (!blob || !String(blob.type).startsWith("image/")) return blob;
+      const bmp = await createImageBitmap(blob);
+      const max = 1080;
+      const sc = Math.min(1, max / Math.max(bmp.width, bmp.height));
+      const w = Math.max(1, Math.round(bmp.width * sc)), h = Math.max(1, Math.round(bmp.height * sc));
+      const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+      cv.getContext("2d").drawImage(bmp, 0, 0, w, h);
+      const out = await new Promise(res => cv.toBlob(res, "image/webp", 0.72));
+      return (out && out.size < blob.size) ? out : (await new Promise(res => cv.toBlob(res, "image/jpeg", 0.72))) || blob;
+    } catch (e) { return blob; }
+  }
+  function waitDrain(conn, limit) {
+    return new Promise(res => {
+      const check = () => {
+        try { if (!conn || !conn.open) return res(false); if ((conn.dataChannel && conn.dataChannel.bufferedAmount || 0) < limit) return res(true); } catch (e) { return res(true); }
+        setTimeout(check, 60);
+      };
+      check();
+    });
+  }
+  async function sendStatusChunked(id, rec) {
+    const srcBlob = rec.kind === "image" ? await compressStatusImage(rec.blob) : rec.blob;
+    const buf = new Uint8Array(await srcBlob.arrayBuffer());
+    const total = Math.max(1, Math.ceil(buf.length / STATUS_CHUNK));
+    const tid = "st-" + rec.id;
+    const ident = await myIdentity();
+    if (!sendTo(id, Object.assign({ t: "status-start", tid, sid: rec.id, owner: rec.owner || ident.peerId,
+        kind: rec.kind, mime: rec.mime, name: rec.name, ts: rec.ts, expiresAt: rec.expiresAt, total, size: buf.length }, ident))) return false;
+    for (let i = 0; i < total; i++) {
+      const slice = buf.subarray(i * STATUS_CHUNK, Math.min((i + 1) * STATUS_CHUNK, buf.length));
+      // base64: ikili veriyi JSON içinde güvenle taşır
+      let bin = ""; for (let k = 0; k < slice.length; k++) bin += String.fromCharCode(slice[k]);
+      if (!sendTo(id, { t: "status-chunk", tid, i, data: btoa(bin) })) return false;
+      // backpressure: kanal tamponu 256 KB üstüne çıkarsa bekle
+      await waitDrain(S.conns[id], STATUS_BACKPRESSURE);
+    }
+    return sendTo(id, { t: "status-end", tid });
+  }
+  // ---- durum senkronizasyonu: bağlantı kurulunca özet + eksikleri çek ----
+  function myStatusList() {
+    try { return (window.P2PFeat && window.P2PFeat.listMyStatuses) ? window.P2PFeat.listMyStatuses() : []; }
+    catch (e) { return []; }
+  }
+  function haveStatus(id) {
+    try { return (window.P2PFeat && window.P2PFeat.getStatusRec) ? window.P2PFeat.getStatusRec(id) : null; }
+    catch (e) { return null; }
+  }
+  async function onStatusHello(rid, d) {
+    const theirs = d.items || [];
+    const mine = (await myStatusList()) || [];
+    sendTo(rid, { t: "status-hello-ack", items: mine });
+    for (const it of theirs) { if (!(await haveStatus(it.id))) sendTo(rid, { t: "status-get", sid: it.id }); }
+  }
+  async function onStatusHelloAck(rid, d) {
+    const theirs = d.items || [];
+    const mine = (await myStatusList()) || [];
+    const theirIds = theirs.map(x => x.id);
+    // bende olmayanları iste
+    for (const it of theirs) { if (!(await haveStatus(it.id))) sendTo(rid, { t: "status-get", sid: it.id }); }
+    // onlarda olmayan benim durumlarımı gönder
+    for (const it of mine) {
+      if (theirIds.indexOf(it.id) < 0) {
+        const rec = await haveStatus(it.id);
+        if (rec) sendStatusChunked(rid, rec).catch(() => {});
+      }
+    }
+  }
+  const STATUS_HELLO_DONE = {};
+  window.P2PConnect = function (id) { try { requestConnect(id); return true; } catch (e) { return false; } };
+  window.__p2pStatusHello = function (rid) {
+    if (STATUS_HELLO_DONE[rid]) return;
+    STATUS_HELLO_DONE[rid] = true;
+    Promise.resolve(myStatusList()).then(mine => {
+      myIdentity().then(ident => {
+        sendTo(rid, Object.assign({ t: "status-sync", items: mine || [] }, ident));
+        sendTo(rid, Object.assign({ t: "status-hello", items: mine || [] }, ident));
+      });
+    }).catch(() => {});
+  };
+  window.__p2pSendStatus = function (rid, rec) { return sendStatusChunked(rid, rec); };
+  window.__p2pBroadcastStatus = function (rec) {
+    Object.keys(contacts).filter(id => online(id)).forEach(id => { sendStatusChunked(id, rec).catch(() => {}); });
+  };
+  // alıcı: parçaları topla, bitince IndexedDB'ye yaz
+  const STATUS_IN = {};
+  function onStatusChunk(rid, d) {
+    if (d.t === "status-start") { STATUS_IN[d.tid] = Object.assign({ rid, parts: [], got: 0 }, d); return; }
+    const inc = STATUS_IN[d.tid]; if (!inc) return;
+    if (d.t === "status-chunk") {
+      const bin = atob(d.data), u = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
+      inc.parts[d.i] = u; inc.got++;
+      return;
+    }
+    if (d.t === "status-end") {
+      delete STATUS_IN[d.tid];
+      if (inc.got !== inc.total) return;             // eksik parça: kaydetme
+      const blob = new Blob(inc.parts, { type: inc.mime });
+      storeIncomingStatus(inc, blob);
+    }
+  }
+  // gönderen peer kimliğini yerel kişi kimliğine eşle (peerId / emailHash / username)
+  function resolveOwnerId(rid, meta) {
+    const m = (meta || {});
+    // 1) doğrudan bağlantı kimliği
+    if (rid && contacts[rid]) return rid;
+    // 2) 5 kimlik alanının herhangi biri tutarsa eşleştir
+    const cands = [m.peerId, m.owner, m.ownerPeer].filter(Boolean);
+    for (const c of cands) if (contacts[c]) return c;
+    if (m.emailHash) {
+      const k = Object.keys(contacts).find(x => (contacts[x].emailHash || "") === m.emailHash);
+      if (k) return k;
+    }
+    if (m.username) {
+      const u = String(m.username).toLowerCase();
+      const k = Object.keys(contacts).find(x => String(contacts[x].username || "").toLowerCase() === u);
+      if (k) return k;
+    }
+    if (m.phoneHash) {
+      const k = Object.keys(contacts).find(x => (contacts[x].phoneHash || "") === m.phoneHash);
+      if (k) return k;
+    }
+    if (m.displayName) {
+      const n = String(m.displayName).toLowerCase();
+      const k = Object.keys(contacts).find(x => String(contacts[x].nick || "").toLowerCase() === n);
+      if (k) return k;
+    }
+    return (m.owner || m.peerId || rid);
+  }
+  async function myIdentity() {
+    const id = (P && P.id) || "";
+    let eHash = "", pHash = "";
+    try { if (P.email) eHash = await sha256Plain("p2psmartchat:mail:" + String(P.email).toLowerCase()); } catch (e) {}
+    try { if (P.phone) pHash = await sha256Plain("p2psmartchat:v2:" + String(P.phone).replace(/[^0-9]/g, "")); } catch (e) {}
+    return { peerId: id, owner: id, ownerPeer: id, emailHash: eHash, phoneHash: pHash,
+      username: (P && P.username) || "", displayName: (P && P.nick) || "" };
+  }
+  async function storeIncomingStatus(inc, blob) {
+    if (!window.P2PFeat) return;
+    const ownerId = resolveOwnerId(inc.rid, inc);
+    try {
+      await window.P2PFeat.dbPut({ id: inc.sid, owner: ownerId, ownerPeer: inc.owner || inc.rid, kind: inc.kind, blob, mime: inc.mime, name: inc.name,
+        ts: inc.ts, expiresAt: inc.expiresAt || (Date.now() + 24 * 3600 * 1000), viewers: [], reactions: [], comments: [] });
+      if (window.P2PFeat.renderStatusPane) window.P2PFeat.renderStatusPane();
+      else if (window.P2PFeat.renderStatusTab) window.P2PFeat.renderStatusTab();
+      if (window.P2PFeat.refreshBadges) window.P2PFeat.refreshBadges();
+      if (window.P2PFeat.decorateChatRings) window.P2PFeat.decorateChatRings();
+      toast("Yeni durum: " + ((contacts[ownerId] || {}).nick || "Arkadaş"), "ok");
+    } catch (e) { console.warn("status store", e); }
+  }
+  window.__p2pSendTo = function (id, obj) { return sendTo(id, obj); };
+  // Metni başka bir sohbete ilet (P2P + yerel kayıt)
+  window.__p2pForwardText = function (cid, text) {
+    if (!cid || !text) return false;
+    const mid = uid(), ts = Date.now();
+    pushMsg(cid, { id: mid, me: true, type: "text", text, ts });
+    saveAll();
+    const packet = { t: "text", mid, text, ts, reply: null, ttl: 0 };
+    let recips = chatRecipients(cid).filter(online);
+    if (cid.indexOf("g:") === 0) {
+      const g = groups[cid.slice(2)];
+      recips = (g ? g.members : []).filter(m => m !== P.id);
+      recips.forEach(m => sendTo(m, Object.assign({ gid: g.id }, packet)));
+    } else recips.forEach(r => sendTo(r, packet));
+    if (S.activeChat === cid) renderMessages();
+    renderChatList();
+    return true;
+  };
+  // IndexedDB'den dosya blob'u
+  window.__p2pGetFileBlob = function (fid) {
+    return new Promise(res => {
+      try {
+        const r = indexedDB.open("p2p_files_v1", 1);
+        r.onsuccess = () => {
+          try {
+            const q = r.result.transaction("files", "readonly").objectStore("files").get(fid);
+            q.onsuccess = () => res(q.result ? q.result.blob : null);
+            q.onerror = () => res(null);
+          } catch (e) { res(null); }
+        };
+        r.onerror = () => res(null);
+      } catch (e) { res(null); }
+    });
+  };
+  window.__p2pCallStream = function () { return CALL.stream || null; };
+  window.__p2pCallChatId = function () { return CALL.chatId || ""; };
+  window.__p2pIsGroupCreator = function () {
+    const cid = CALL.chatId || ""; if (cid.indexOf("g:") !== 0) return false;
+    const g = groups[cid.slice(2)]; return !!(g && isGroupCreator(g, P.id));
+  };
+  window.__p2pBroadcast = function (obj) { try { broadcast(obj); return true; } catch (e) { return false; } };
+  window.__p2pCallPeers = function () { return Object.keys(CALL.calls || {}); };
+  function sendTo(id, obj) {
+    const c = S.conns[id];
+    if (c && c.open) { try { c.send(obj); return true; } catch (e) {} }
+    return false;
+  }
+  function helloPacket() {
+    return { t: "hello", id: P.id, nick: P.nick, avatar: P.avatar, slogan: P.slogan, status: P.status };
+  }
+  function broadcast(obj, except) {
+    Object.keys(S.conns).forEach(id => { if (id !== except) sendTo(id, obj); });
+  }
+
+  /* ---------------- protokol ---------------- */
+  function onData(rid, conn, d) {
+    if (!d || typeof d !== "object") return;
+    switch (d.t) {
+      case "req": {
+        if (contacts[rid]) { conn.send(Object.assign({}, helloPacket(), { t: "accept" })); return; }
+        if (!S.reqs.find(r => r.id === rid)) {
+          const item = { id: rid, nick: d.nick || T("noName"), avatar: d.avatar || "", slogan: d.slogan || "", conn, ts: Date.now() };
+          S.reqs.push(item);
+          // popup açılmadan ÖNCE kalıcı "Gelen Teklifler" listesine yaz
+          if (window.P2PDiscover) { try { window.P2PDiscover.onIncomingReq(rid, { username: d.username || "", name: item.nick, avatar: item.avatar }); } catch (e) {} }
+          else showReq(item);
+          renderAll();
+        }
+        break;
+      }
+      case "accept": {
+        contacts[rid] = { id: rid, nick: d.nick || T("noName"), avatar: d.avatar || "", slogan: d.slogan || "", status: d.status || "available", ts: Date.now() };
+        save("p2p_contacts", contacts);
+        toast(T("accepted"), "ok");
+        renderAll();
+        break;
+      }
+      case "reject": toast(T("rejected"), "err"); break;
+      case "blocked": toast("Bu kullanıcı sizi engelledi", "err"); try { conn.close(); } catch (e) {} break;
+      case "hello": case "prof": {
+        if (!contacts[rid]) { contacts[rid] = { id: rid, nick: d.nick || T("noName"), ts: Date.now() }; }
+        if (d.nick) contacts[rid].nick = d.nick;
+        contacts[rid].avatar = d.avatar || "";
+        contacts[rid].slogan = d.slogan || "";
+        contacts[rid].status = d.status || contacts[rid].status || "available";
+        contacts[rid].seen = Date.now();
+        save("p2p_contacts", contacts);
+        try { window.__p2pStatusHello(rid); } catch (e) {}
+        renderAll();
+        break;
+      }
+      case "idchg": {
+        if (d.oldId && contacts[d.oldId]) { contacts[d.newId] = Object.assign(contacts[d.oldId], { id: d.newId }); delete contacts[d.oldId]; }
+        save("p2p_contacts", contacts); renderAll();
+        break;
+      }
+      case "text": recvText(rid, d); break;
+      case "delete_msg": {
+        // yalnızca gönderen (kişi veya grup üyesi) silebilir: mesajı gönderen kişiye ait olmalı
+        const cid = d.gid ? "g:" + d.gid : rid;
+        const l = msgs[cid] || [];
+        const m = l.find(x => x.id === d.mid);
+        // yalnızca mesajın gerçek göndereni silebilir (senderId ile doğrulanır)
+        if (m && !m.me && m.senderId === rid) {
+          m.deleted = true; m.text = ""; m.type = "text"; m.name = "";
+          saveAll(); if (S.activeChat === cid) renderMessages();
+        }
+        break;
+      }
+      case "pin": {
+        const list = msgs[d.gid ? "g:" + d.gid : rid] || [];
+        const m = list.find(x => x.id === d.mid); if (m) { m.pinned = !!d.on; saveAll(); if (S.activeChat === (d.gid ? "g:" + d.gid : rid)) renderMessages(); }
+        break;
+      }
+      case "typing": S.typing[rid] = Date.now(); if (S.activeChat === rid) renderTyping(); break;
+      case "loc": if (contacts[rid]) { contacts[rid].loc = { lat: d.lat, lng: d.lng, addr: d.addr, ts: d.ts }; save("p2p_contacts", contacts); renderAll(); if (S.activeChat === rid) renderChatHead(); } break;
+      case "gcreate": {
+        const had = !!groups[d.gid];
+        if (!had && groups[d.gid]) {}
+        groups[d.gid] = { id: d.gid, name: d.name, avatar: d.avatar || "", members: d.members || [], created: d.ts || Date.now(),
+          creator: d.creator || (groups[d.gid] && groups[d.gid].creator) || rid, admins: d.admins || (groups[d.gid] && groups[d.gid].admins) || [] };
+        save("p2p_groups", groups); ensureConnForGroup(d.members);
+        if (!had) {
+          // gruba ilk kez eklenirken gizlilik bildirimi
+          if (window.P2PGroupConsent) window.P2PGroupConsent(d.name);
+          else toast("Gruba eklendiniz: " + d.name, "ok");
+        }
+        if (S.activeChat === "g:" + d.gid) renderChatHead();
+        renderAll();
+        break;
+      }
+      case "gmsg": recvGroup(rid, d); break;
+      case "read": onRead(rid, d); break;
+      case "status-reply": onStatusReply(rid, d); break;
+      case "status-start": case "status-chunk": case "status-end": onStatusChunk(rid, d); break;
+      case "status-hello": case "status-sync": onStatusHello(rid, d); break;
+      case "status-sync-items": onStatusHello(rid, d); break;
+      case "status-hello-ack": onStatusHelloAck(rid, d); break;
+      case "status-get": {
+        (async () => {
+          const rec = await haveStatus(d.sid);
+          if (rec) sendStatusChunked(rid, rec).catch(() => {});
+        })();
+        break;
+      }
+      case "status-del": {
+        (async () => {
+          const rec = await haveStatus(d.sid);
+          if (rec && rec.owner !== P.id && window.P2PFeat) { await window.P2PFeat.dbPut(Object.assign({}, rec)); }
+          if (window.P2PFeat && window.P2PFeat.purgeExpired) { window.P2PFeat.purgeExpired(); window.P2PFeat.renderStatusTab(); }
+        })();
+        break;
+      }
+      case "status-view": case "status-react": case "status-comment": {
+        if (window.P2PFeat && window.P2PFeat.mergeInteraction) {
+          const kind = d.t === "status-view" ? "view" : d.t === "status-react" ? "react" : "comment";
+          window.P2PFeat.mergeInteraction(kind, d.sid, { by: d.from || rid, emoji: d.emoji, text: d.text, ts: d.ts });
+        }
+        break;
+      }
+      case "cancel-req": {
+        if (window.P2PDiscover && window.P2PDiscover.onCancelReq) window.P2PDiscover.onCancelReq(rid);
+        break;
+      }
+      case "loc-stop": {
+        const cid = d.gid ? "g:" + d.gid : rid;
+        const l = msgs[cid] || [];
+        const m = l.find(z => z.id === d.mid);
+        if (m) { m.live = false; m.stoppedAt = d.ts; saveAll(); if (S.activeChat === cid) renderMessages(); }
+        break;
+      }
+      case "loc-card": {
+        const cid = d.gid ? "g:" + d.gid : rid;
+        const list = msgs[cid] = msgs[cid] || [];
+        let m = list.find(x => x.id === d.mid);
+        if (!m) { m = { id: d.mid, me: false, senderId: rid, type: "loc", live: true, ts: d.ts || Date.now(), liveUntil: d.liveUntil }; list.push(m); }
+        m.lat = d.lat; m.lng = d.lng; m.addr = d.addr; m.live = Date.now() < (d.liveUntil || 0);
+        saveAll(); if (S.activeChat === cid) renderMessages();
+        break;
+      }
+      case "gkick": onGroupKick(rid, d); break;
+      case "grole": onGroupRole(rid, d); break;
+      case "fstart": S.inc[d.tid] = { from: rid, meta: d, parts: [], got: 0 }; break;
+      case "fchunk": { const i = S.inc[d.tid]; if (!i) return; i.parts[d.i] = d.data; i.got++; if (S.activeChat === (i.meta.chatId || rid)) progressBar(d.tid, i.got, i.meta.total, i.meta.name); break; }
+      case "fend": finFile(rid, d); break;
+      case "call": onIncomingCall(rid, d); break;
+      case "call-ok": onCallAccepted(rid, d); break;
+      case "call-no": if (CALL.on) toast(T("busy"), "err"); break;
+      case "call-end": if (CALL.on && CALL.cid === d.cid) endCall(false); break;
+      case "call-roster": onRoster(rid, d); break;
+      case "call-chat": if (d.cid === CALL.cid) addCallChat(d.name, d.text, false); break;
+      case "call-hand": if (d.cid === CALL.cid) setHand(d.from, d.on, d.name); break;
+      default: if (window.P2PExt) { try { window.P2PExt(d.t, rid, d); } catch (e) {} } break;
+    }
+  }
+
+  /* ---------------- kişi ekleme ---------------- */
+  async function addByPhone(phone) {
+    if (!phone) return;
+    const target = await phoneToId(phone);
+    if (!target) return toast("Geçerli bir telefon numarası girin", "err");
+    if (target === P.id) return toast(T("selfErr"), "err");
+    if (contacts[target]) return toast(T("already"), "err");
+    requestConnect(target);
+  }
+  /* ---- Madde 11: rehber eşleştirme (SHA-256 hash) + SMS davet ---- */
+  const INVITE_URL = "https://drive.google.com/file/d/1NP7gVW-5jst5aSJSoRrOPqlQbvka_5W2/view?usp=sharing";
+  async function hashPhone(phone) {
+    const norm = String(phone || "").replace(/[^0-9]/g, "");
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("p2psmartchat:v2:" + norm));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+  // rehberdeki numaraları hash'le; uygulamayı kullananları (kimliği eşleşenleri) listele, diğerlerine SMS daveti
+  async function matchContacts(phones) {
+    const out = { onApp: [], invite: [] };
+    for (const raw of phones) {
+      const norm = String(raw || "").replace(/[^0-9]/g, ""); if (norm.length < 6) continue;
+      const id = await phoneToId(raw);
+      if (id && id !== P.id) out.onApp.push({ phone: raw, id, known: !!contacts[id] });
+      else if (id === P.id) continue;
+      else out.invite.push({ phone: raw });
+    }
+    return out;
+  }
+  function smsInviteHref(phone) {
+    const body = "P2P Smart Chat'i indir: " + INVITE_URL;
+    return "sms:" + String(phone).replace(/\s/g, "") + "?body=" + encodeURIComponent(body);
+  }
+  // Rehber API yoksa (Android WebView dahil) manuel numara girişi / yapıştırma kutusu göster
+  function showManualPhoneBox() {
+    const box = $("manualPhoneBox"); if (!box) return;
+    box.classList.remove("hidden");
+    $("manualPhoneInput").focus();
+  }
+  async function runManualPhones() {
+    const raw = ($("manualPhoneInput").value || "");
+    const phones = raw.split(/[\n,;]+/).map(x => x.trim()).filter(Boolean);
+    if (!phones.length) return toast("En az bir numara girin", "err");
+    renderContactMatches(await matchContacts(phones), null);
+  }
+  async function importContacts() {
+    if (!("contacts" in navigator) || !navigator.contacts || !navigator.contacts.select) return showManualPhoneBox();
+    try {
+      const picked = await navigator.contacts.select(["tel", "name"], { multiple: true });
+      const phones = picked.flatMap(c => c.tel || []);
+      renderContactMatches(await matchContacts(phones), picked);
+    } catch (e) { showManualPhoneBox(); }
+  }
+  function renderContactMatches(res, picked) {
+    const box = $("contactMatchList"); if (!box) return;
+    box.innerHTML = "";
+    res.onApp.forEach(r => {
+      const li = document.createElement("li"); li.className = "pick-row";
+      li.innerHTML = '<span class="nm">' + esc(r.phone) + (r.known ? " (zaten kişi)" : "") + '</span>' +
+        (r.known ? "" : '<button class="btn primary xs">Ekle</button>');
+      const b = li.querySelector("button"); if (b) b.onclick = () => requestConnect(r.id);
+      box.appendChild(li);
+    });
+    res.invite.forEach(r => {
+      const li = document.createElement("li"); li.className = "pick-row";
+      li.innerHTML = '<span class="nm">' + esc(r.phone) + "</span>" +
+        '<a class="btn ghost xs" href="' + esc(smsInviteHref(r.phone)) + '">📲 SMS ile Davet Et</a>';
+      box.appendChild(li);
+    });
+    if (!res.onApp.length && !res.invite.length) box.innerHTML = '<li class="empty-list">Eşleşen kişi yok</li>';
+  }
+  window.P2PContacts = { matchContacts, smsInviteHref, importContacts, runManualPhones, INVITE_URL,
+    requestById: id => requestConnect(id) };
+
+  function requestConnect(id) {
+    if (!S.peer || !S.peer.open) return toast("Ağ hazır değil", "err");
+    try { if (window.P2PDiscover && window.P2PDiscover.recordOutgoing) window.P2PDiscover.recordOutgoing(id); } catch (e) {}
+    const c = S.peer.connect(PREFIX + id, { reliable: true, serialization: "json" });
+    let done = false;
+    const timer = setTimeout(() => { if (!done) { toast(T("notFound"), "err"); try { c.close(); } catch (e) {} } }, 15000);
+    c.on("open", () => {
+      done = true; clearTimeout(timer);
+      try { setTimeout(() => window.__p2pStatusHello(id), 900); } catch (e) {}
+      if (!S.conns[id]) attachConn(c);
+      S.conns[id] = c;
+      c.send({ t: "req", id: P.id, nick: P.nick, avatar: P.avatar, slogan: P.slogan, status: P.status });
+      toast(T("reqSent"), "ok");
+    });
+    c.on("error", () => { clearTimeout(timer); toast(T("notFound"), "err"); });
+  }
+  function showReq(r) { S.pendingReq = r; $("reqName").textContent = r.nick; paintAvatar($("reqAvatar"), r.avatar, r.nick); openModal("incomingReqModal"); }
+
+  /* ---------------- sohbet listesi ---------------- */
+  function chatListArr() {
+    const out = [];
+    Object.keys(contacts).forEach(id => {
+      const c = contacts[id], list = msgs[id] || [], last = list[list.length - 1];
+      out.push({ chatId: id, name: c.nick || id, avatar: c.avatar, isGroup: false, ts: last ? last.ts : (c.ts || 0),
+        preview: last ? previewOf(last) : "Yeni sohbet", unread: unread[id] || 0, online: online(id), status: c.status });
+    });
+    Object.keys(groups).forEach(gid => {
+      const g = groups[gid], cid = "g:" + gid, list = msgs[cid] || [], last = list[list.length - 1];
+      out.push({ chatId: cid, name: g.name, avatar: g.avatar, isGroup: true, ts: last ? last.ts : (g.created || 0),
+        preview: last ? previewOf(last) : (g.members.length + " üye"), unread: unread[cid] || 0, online: g.members.some(m => online(m)) });
+    });
+    // çevrimiçi kişiler her zaman en üstte; sonra son etkinliğe göre
+    return out.sort((a, b) => (b.online === true) - (a.online === true) || b.ts - a.ts);
+  }
+  function previewOf(m) {
+    if (m.type === "file") return (m.mime || "").startsWith("image/") ? "📷 Fotoğraf" : (m.mime || "").startsWith("audio/") ? "🎤 Ses kaydı" : "📎 " + m.name;
+    return (m.me ? "Siz: " : "") + (m.text || "").slice(0, 60);
+  }
+  // durum halkası (senkron, dasharray tabanlı)
+  function statusRingHTML(total, seen) {
+    total = Math.max(1, Math.min(10, total || 1));
+    const size = 54, r = size / 2 - 3, cx = size / 2, cy = size / 2;
+    const circ = 2 * Math.PI * r;
+    const seg = circ / total, gap = total === 1 ? 0 : Math.min(circ * 0.06, 6);
+    let parts = "";
+    for (let i = 0; i < total; i++) {
+      const color = i < (seen || 0) ? "#8b96a8" : "#25d366";
+      if (total === 1) { parts += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + color + '" stroke-width="3"/>'; continue; }
+      parts += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + color + '" stroke-width="3" ' +
+        'stroke-linecap="round" stroke-dasharray="' + Math.max(1, seg - gap).toFixed(2) + ' ' + circ.toFixed(2) + '" ' +
+        'transform="rotate(' + (-90 + i * (360 / total)).toFixed(2) + ' ' + cx + ' ' + cy + ')"/>';
+    }
+    return '<div class="chat-ring" style="position:absolute;inset:-3px;width:calc(100% + 6px);height:calc(100% + 6px);pointer-events:none">' +
+      '<svg viewBox="0 0 ' + size + ' ' + size + '" width="100%" height="100%">' + parts + "</svg></div>";
+  }
+  function renderChatList() {
+    const ul = $("chatList"); if (!ul) return;
+    let arr = chatListArr();
+    const q = S.search.trim().toLowerCase();
+    if (q) arr = arr.filter(c => (c.name || "").toLowerCase().includes(q) || (c.preview || "").toLowerCase().includes(q) ||
+      (c.isGroup && (groups[c.chatId.slice(2)] || { members: [] }).members.some(mid => ((profOf(mid).nick || "") + "").toLowerCase().includes(q))));
+    ul.innerHTML = "";
+    if (!arr.length) { ul.innerHTML = '<li class="empty-list">' + T("noChats") + "</li>"; return; }
+    arr.forEach(c => {
+      const li = document.createElement("li");
+      li.className = "chat-item" + (S.activeChat === c.chatId ? " active" : "");
+      li.dataset.cid = c.chatId;
+      const s = c.isGroup ? null : st(c.status);
+      li.innerHTML =
+        '<div class="avatar">' + (c.avatar ? '<img src="' + esc(c.avatar) + '" alt="">' : '<div class="avatar-fallback">' + esc((c.name || "?").slice(0, 1).toUpperCase()) + "</div>") +
+        (c.isGroup ? "" : '<i class="chat-dot" style="background:' + (c.online ? "#34d399" : "#6b7a93") + '"></i>') + "</div>" +
+        '<div class="body"><div class="top-line"><span class="name">' + esc(c.name) + (c.isGroup ? " 👥" : "") + "</span>" +
+        '<span class="time">' + (c.ts ? dayLabel(c.ts) : "") + "</span></div>" +
+        '<div class="top-line"><span class="preview">' + esc(c.preview) + "</span>" +
+        (c.unread ? '<span class="badge">' + (c.unread > 99 ? "99+" : c.unread) + "</span>" : "") + "</div></div>";
+      // izlenmemiş durum varsa avatar etrafına kesik halka
+      try {
+        const ringMap = JSON.parse(localStorage.getItem("p2p_status_ring") || "{}");
+        const info = ringMap[c.chatId];
+        if (info && info.total && li.querySelector(".avatar")) {
+          li.querySelector(".avatar").insertAdjacentHTML("beforeend", statusRingHTML(info.total, info.seen));
+        }
+      } catch (e) {}
+      li.addEventListener("click", () => openChat(c.chatId));
+      ul.appendChild(li);
+    });
+    // durum halkalarını listeye uygula (features modülü)
+    try { if (window.P2PFeat && window.P2PFeat.decorateChatRings) window.P2PFeat.decorateChatRings(); } catch (e) {}
+  }
+
+  /* ---------------- sohbet açma ---------------- */
+  function chatMeta(cid) {
+    if (cid.indexOf("g:") === 0) {
+      const g = groups[cid.slice(2)];
+      return g ? { name: g.name, avatar: g.avatar, isGroup: true, members: g.members } : { name: "Grup", isGroup: true, members: [] };
+    }
+    const c = contacts[cid] || { id: cid, nick: cid, status: "available" };
+    return { name: c.nick, avatar: c.avatar, isGroup: false, members: [cid], status: c.status, loc: c.loc, slogan: c.slogan };
+  }
+  function openChat(cid) {
+    S.activeChat = cid; S.replyTo = null; hideReply();
+    unread[cid] = 0; save("p2p_unread", unread);
+    try { if (window.P2PRefreshBadge) setTimeout(window.P2PRefreshBadge, 300); } catch (e) {}
+    markRead(cid);
+    $("emptyState").classList.add("hidden"); $("chatView").classList.remove("hidden");
+    $("chatPane").classList.add("mobile-open");
+    const m = chatMeta(cid);
+    renderChatHead(); renderMessages(); renderSchedStrip(); renderChatList();
+    if (!m.isGroup && !online(cid)) connectTo(cid);
+    setTimeout(() => $("msgInput").focus(), 80);
+  }
+  // Okundu: sohbet açıkken karşı tarafın mesajlarını okundu işaretle, gönderene bildir
+  function markRead(cid) {
+    if (!P || P.presence === "invisible") return;   // görünmez modda okundu bilgisi gönderilmez
+    const list = msgs[cid] || []; const ids = [];
+    list.forEach(x => { if (!x.me && !x.readSent) { x.readSent = true; ids.push(x.id); } });
+    if (!ids.length) return;
+    saveAll();
+    if (cid.indexOf("g:") === 0) return;            // grupta okundu bilgisi şimdilik yalnızca kişi sohbetinde
+    sendTo(cid, { t: "read", ids: ids });
+  }
+  // alıcıda: durum medyasını IndexedDB'ye 24 saatlik süreyle kaydet
+  // durum sahibi: izleyen/reaksiyon/yorum → sohbette durum alıntılı mesaj
+  function onStatusReply(rid, d) {
+    const cid = rid;
+    const quote = { who: "Durumunuz", text: "🖼 Durum" };
+    const text = d.text && d.text.length ? d.text : "";
+    pushMsg(cid, { id: uid(), me: false, senderId: rid, type: "text", text: text, ts: d.ts || Date.now(),
+      reply: quote, statusReply: true });
+    if (S.activeChat !== cid) SND.msg(P.sounds && P.sounds.msg);
+    renderAll();
+  }
+  function onRead(rid, d) {
+    const list = msgs[rid] || [];
+    let changed = false;
+    list.forEach(x => { if (x.me && !x.read && (d.ids || []).indexOf(x.id) >= 0) { x.read = true; changed = true; } });
+    if (changed) { saveAll(); if (S.activeChat === rid) renderMessages(); }
+  }
+  function closeChat() {
+    S.activeChat = null;
+    $("chatView").classList.add("hidden"); $("emptyState").classList.remove("hidden");
+    $("chatPane").classList.remove("mobile-open");
+  }
+  function renderChatHead() {
+    const cid = S.activeChat; if (!cid) return;
+    const m = chatMeta(cid);
+    const sm = st(m.status || "available");
+    paintPfp($("chatAvatar"), m.avatar, m.name);
+    $("chatName").textContent = m.name;
+    let sub = "";
+    if (m.isGroup) {
+      sub = m.members.length + " üye · " + m.members.filter(online).length + " çevrimiçi";
+    } else {
+      sub = '<span class="' + (online(cid) ? "online" : "") + '">' + (online(cid) ? "● çevrimiçi" : "○ " + T("offline")) + "</span>";
+      if (m.slogan) sub += ' · <i style="opacity:.75">' + esc(m.slogan) + "</i>";
+    }
+    $("chatSub").innerHTML = sub;
+    const dot = $("chatStatusDot");
+    if (dot) {
+      dot.style.background = m.isGroup ? (m.members.some(online) ? "#34d399" : "#6b7a93")
+        : (m.loc && Date.now() - (m.loc.ts || 0) < 90000 ? "#34d399" : sm.dot);
+      dot.style.display = "block";
+    }
+    $("chatAvatarBtn").onclick = () => m.isGroup ? renderGroupMgr(cid) : openInfo(cid);
+  }
+
+  /* ---------------- mesaj çizimi ---------------- */
+  function renderMessages() {
+    const cid = S.activeChat, box = $("messages"); if (!cid || !box) return;
+    const list = (msgs[cid] || []).filter(m => !m.expiresAt || m.expiresAt > Date.now());
+    const m = chatMeta(cid);
+    box.innerHTML = "";
+    list.forEach(x => box.appendChild(bubble(x, m)));
+    if (S.typing[cid] && Date.now() - S.typing[cid] < 4000) {
+      const t = document.createElement("div"); t.className = "msg-row"; t.innerHTML = '<div class="bubble"><div class="typing"><i></i><i></i><i></i></div></div>';
+      box.appendChild(t);
+    }
+    box.scrollTop = box.scrollHeight;
+    hydrate(box);
+  }
+  function renderTyping() { renderMessages(); setTimeout(() => { if (S.typing[Object.keys(S.typing)[0]]) renderMessages(); }, 4200); }
+
+  function bubble(x, cm) {
+    const row = document.createElement("div");
+    row.className = "msg-row" + (x.me ? " me" : "") + (x.pinned ? " pinned-row" : "");
+    row.dataset.mid = x.id;
+    const b = document.createElement("div");
+    b.className = "bubble" + (x.pinned ? " pinned" : "");
+    let h = "";
+    if (cm.isGroup && !x.me) h += '<div class="sender">' + esc(x.senderName || "Üye") + "</div>";
+    if (x.reply) h += '<div class="quote"><b>' + esc(x.reply.who || "") + "</b><span>" + esc((x.reply.text || "").slice(0, 90)) + "</span></div>";
+    if (x.type === "loc") {
+      const left = x.live && x.expiresAt ? fmtLeft(x.expiresAt - Date.now()) : "";
+      h += '<div class="loc-card" data-loc="1"><div class="loc-map">📍</div><div class="loc-body">' +
+        '<div class="loc-title">📍 Canlı Konum' +
+          (x.live ? ' <span class="loc-live">Canlı</span>' : ' <span class="loc-ended">Sonlandı</span>') +
+          (left ? ' <span class="loc-left">Kalan: ' + left + '</span>' : "") + '</div>' +
+        '<div class="loc-addr">' + esc(x.addr || "") + '</div>' +
+        (x.live && x.mine ? '<button class="loc-stop" data-locstop="1">⏹️ Konum Paylaşımını Durdur</button>' : "") +
+        '</div></div>';
+    }
+    else if (x.deleted) h += '<div class="txt deleted-msg">🚫 Bu mesaj silindi</div>';
+    else if (x.type === "text") h += '<div class="txt">' + esc(x.text).replace(/\n/g, "<br>") + "</div>";
+    else {
+      const mime = x.mime || "";
+      if (mime.indexOf("image/") === 0) h += '<img class="media" data-fid="' + x.fileId + '" data-slot="1" alt="' + esc(x.name) + '">';
+      else if (mime.indexOf("video/") === 0) h += '<video class="media" data-fid="' + x.fileId + '" data-slot="1" controls playsinline></video>';
+      else if (mime.indexOf("audio/") === 0) h += '<audio data-fid="' + x.fileId + '" data-slot="1" controls></audio>';
+      h += '<div class="file-card"><div class="file-ico">' + fileIco(mime, x.name) + '</div><div class="file-meta"><div class="file-name">' +
+        esc(x.name) + '</div><div class="file-size">' + fmtSize(x.size) + '</div></div>' +
+        '<a class="dl-btn" data-fid="' + x.fileId + '" download="' + esc(x.name) + '">⬇ ' + "İndir" + "</a></div>";
+    }
+    h += '<div class="meta">' + (x.ttl ? "🔥 " : "") + (x.pinned ? "📌 " : "") +
+      '<span>' + hhmm(x.ts) + "</span>" + (x.me ? "<span>" + (x.pending ? "🕓" : (x.read && P.presence !== "invisible" ? '<b class="tick-blue">✓✓</b>' : '<b class="tick-gray">✓✓</b>')) + "</span>" : "") + "</div>";
+    h += '<div class="msg-actions">' +
+      '<button data-act="reply" title="Yanıtla">↩</button>' +
+      '<button data-act="copy" title="Kopyala">📋</button>' +
+      '<button data-act="share" title="Paylaş / İlet">↗</button>' +
+      '<button data-act="pin" title="Sabitle">📌</button>' +
+      '<button data-act="ttl" title="Süreli">🔥</button>' +
+      '<button data-act="del" class="danger" title="Sil">🗑</button></div>';
+    b.innerHTML = h;
+    b.addEventListener("click", e => {
+      const act = e.target.closest("[data-act]");
+      if (act) { e.stopPropagation(); msgAction(act.dataset.act, x); return; }
+      if (e.target.closest("[data-locstop]")) { e.stopPropagation(); stopLiveLocation(x, S.activeChat, false); return; }
+      if (e.target.closest(".loc-card")) { openLocationMap(x); return; }
+      const img = e.target.closest("img.media");
+      if (img && img.src) { $("lbImg").src = img.src; $("lightbox").classList.remove("hidden"); }
+    });
+    row.appendChild(b);
+    return row;
+  }
+  function fileIco(mime, name) {
+    if ((mime || "").indexOf("pdf") > -1 || /\.pdf$/i.test(name)) return "📕";
+    if ((mime || "").indexOf("zip") > -1 || /\.(zip|rar|7z)$/i.test(name)) return "🗜";
+    if (/\.(xlsx?|csv)$/i.test(name)) return "📊";
+    if (/\.(docx?|txt|md)$/i.test(name)) return "📄";
+    if (/\.(html?|css|js|json)$/i.test(name)) return "🧩";
+    return "📎";
+  }
+
+  function msgAction(act, x) {
+    if (act === "reply") {
+      S.replyTo = { id: x.id, who: x.me ? "Siz" : (x.senderName || "Kişi"), text: x.type === "text" ? x.text : (x.name || "dosya") };
+      $("replyBar").classList.remove("hidden");
+      $("replyWho").textContent = S.replyTo.who;
+      $("replyBody").textContent = S.replyTo.text;
+      $("msgInput").focus();
+    } else if (act === "pin") {
+      x.pinned = !x.pinned; msg(S.activeChat); saveAll(); renderMessages();
+      const cid = S.activeChat;
+      if (cid.indexOf("g:") === 0) {
+        const g = groups[cid.slice(2)];
+        (g ? g.members : []).forEach(m => sendTo(m, { t: "pin", gid: g.id, mid: x.id, on: x.pinned }));
+      } else sendTo(cid, { t: "pin", mid: x.id, on: x.pinned });
+    } else if (act === "ttl") {
+      const list = [30, 60, 300, 3600];
+      const secs = parseInt(prompt("Kendini imha süresi (saniye): 30 / 60 / 300 / 3600", "60"), 10);
+      if (!secs || secs < 5) return;
+      x.ttl = secs; x.expiresAt = Date.now() + secs * 1000;
+      saveAll(); renderMessages();
+      toast("Mesaj " + secs + " sn sonra silinecek", "ok");
+      setTimeout(() => { const l = msgs[S.activeChat] || []; const i = l.findIndex(z => z.id === x.id); if (i > -1) { l.splice(i, 1); saveAll(); renderMessages(); } }, secs * 1000);
+    } else if (act === "share") {
+      if (window.P2PMsgShare) window.P2PMsgShare.open(x, S.activeChat);
+    } else if (act === "copy") {
+      const txt = x.type === "text" ? (x.text || "") : (x.name || "");
+      copyText(txt);
+      toast("Mesaj kopyalandı", "ok");
+    } else if (act === "del") {
+      openDeleteMsgModal(x);
+    }
+  }
+  /* ---- mesaj silme: benden / herkesten ---- */
+  let delMsgTarget = null;
+  function openDeleteMsgModal(x) {
+    delMsgTarget = x;
+    openModal("deleteMsgModal");
+  }
+  function deleteMsgLocal(cid, mid) {
+    const l = msgs[cid] || [];
+    const i = l.findIndex(z => z.id === mid);
+    if (i > -1) l.splice(i, 1);
+    saveAll(); renderMessages();
+  }
+  function deleteMsgForEveryone(cid, x) {
+    // yerel kaydı "silindi" işaretine çevir
+    const l = msgs[cid] || [];
+    const m = l.find(z => z.id === x.id);
+    if (m) { m.deleted = true; m.text = ""; m.type = "text"; m.name = ""; }
+    saveAll(); renderMessages();
+    // karşı tarafa (kişi veya grup üyeleri) P2P ile bildir
+    if (cid.indexOf("g:") === 0) {
+      const g = groups[cid.slice(2)];
+      (g ? g.members : []).forEach(mm => { if (mm !== P.id) sendTo(mm, { t: "delete_msg", gid: g.id, mid: x.id }); });
+    } else sendTo(cid, { t: "delete_msg", mid: x.id });
+  }
+  function confirmDeleteMsg(scope) {
+    const x = delMsgTarget; delMsgTarget = null;
+    closeModal("deleteMsgModal");
+    if (!x || !S.activeChat) return;
+    if (scope === "all") {
+      if (!x.me) return toast("Yalnızca kendi mesajınızı herkesten silebilirsiniz", "err");
+      deleteMsgForEveryone(S.activeChat, x);
+    }
+    else deleteMsgLocal(S.activeChat, x.id);
+    toast(scope === "all" ? "Mesaj herkesten silindi" : "Mesaj sizden silindi", "ok");
+  }
+  function hideReply() { $("replyBar").classList.add("hidden"); S.replyTo = null; }
+
+  /* ---------------- mesaj gönderme ---------------- */
+  function chatRecipients(cid) {
+    if (cid.indexOf("g:") === 0) { const g = groups[cid.slice(2)]; return g ? g.members.filter(m => m !== P.id) : []; }
+    return [cid];
+  }
+  function pushMsg(cid, o) {
+    const list = msg(cid);
+    list.push(o);
+    if (list.length > 800) list.splice(0, list.length - 800);
+    saveAll();
+    if (S.activeChat === cid) { renderMessages(); ensureVisible(); }
+    else { unread[cid] = (unread[cid] || 0) + 1; save("p2p_unread", unread); }
+    renderChatList();
+    // --- bulut kuyruğu: alıcı çevrimdışıysa Supabase'e yaz ---
+    try {
+      const _cm = o || {};
+      if (_cm.me && window.P2PCloud && window.P2PCloud.configured() && cid.indexOf("g:") !== 0) {
+        window.P2PCloud.pushMessage({
+          recipientId: cid, kind: _cm.type === "file" ? "file" : (_cm.type === "loc" ? "loc" : "text"),
+          body: _cm.text || _cm.name || "", meta: { fileId: _cm.fileId || null, mime: _cm.mime || null, lat: _cm.lat, lng: _cm.lng, addr: _cm.addr, expiresAt: _cm.expiresAt || null },
+          clientMsgId: _cm.id
+        }).catch(() => {});
+      }
+    } catch (e) {}
+
+  }
+  function ensureVisible() { const m = $("messages"); if (m) m.scrollTop = m.scrollHeight; }
+
+  function sendText() {
+    const cid = S.activeChat; if (!cid) return;
+    const ta = $("msgInput");
+    const text = ta.value.trim(); if (!text) return;
+    const gm = cid.indexOf("g:") === 0;
+    const id = uid();
+    const payload = {
+      id, me: true, type: "text", text, ts: Date.now(),
+      reply: S.replyTo ? { who: S.replyTo.who, text: S.replyTo.text } : null
+    };
+    const recips = chatRecipients(cid);
+    let any = false;
+    recips.forEach(r => {
+      if (!online(r)) return;
+      any = true;
+      if (gm) {
+        const g = groups[cid.slice(2)];
+        sendTo(r, { t: "gmsg", gid: g.id, gname: g.name, gavatar: g.avatar, members: g.members, from: P.id, fromNick: P.nick,
+          mid: id, text, reply: payload.reply, ts: payload.ts });
+      } else sendTo(r, { t: "text", mid: id, text, reply: payload.reply, ts: payload.ts });
+    });
+    payload.pending = !any;
+    pushMsg(cid, payload);
+    ta.value = ""; ta.style.height = "auto";
+    hideReply();
+    setTimeout(() => { const l = msgs[cid] || []; const m = l.find(z => z.id === id); if (m && m.pending && online(recips[0])) { m.pending = false; saveAll(); renderMessages(); } }, 2500);
+  }
+
+  async function sendFileTo(rid, cid, file, extra) {
+    const tid = uid();
+    const total = Math.max(1, Math.ceil(file.size / CHUNK));
+    const g = cid.indexOf("g:") === 0 ? groups[cid.slice(2)] : null;
+    const base = { tid, name: file.name, size: file.size, mime: file.type || "application/octet-stream", total,
+      chatId: cid, gid: g ? g.id : null, gname: g ? g.name : null, gavatar: g ? g.avatar : null, gmembers: g ? g.members : null };
+    if (!sendTo(rid, Object.assign({ t: "fstart" }, base, extra || {}))) return false;
+    const buf = new Uint8Array(await file.arrayBuffer());
+    for (let i = 0; i < total; i++) {
+      const slice = buf.subarray(i * CHUNK, Math.min((i + 1) * CHUNK, buf.length));
+      if (!sendTo(rid, { t: "fchunk", tid, i, data: b64(slice) })) return false;
+      if (i % 8 === 7) await new Promise(r => setTimeout(r, 0));
+    }
+    sendTo(rid, { t: "fend", tid });
+    return true;
+  }
+  async function sendFiles(files) {
+    const cid = S.activeChat; if (!cid) return;
+    for (const file of files) {
+      const fid = uid();
+      const rec = { id: fid, chatId: cid, name: file.name, size: file.size, mime: file.type || "application/octet-stream", blob: file, ts: Date.now() };
+      await storeFile(rec);
+      const recips = chatRecipients(cid).filter(online);
+      let ok = false;
+      for (const r of recips) { if (await sendFileTo(r, cid, file, { reply: S.replyTo })) ok = true; }
+      pushMsg(cid, { id: uid(), me: true, type: "file", name: file.name, size: file.size, mime: rec.mime,
+        fileId: fid, ts: Date.now(), pending: !ok, reply: S.replyTo ? { who: S.replyTo.who, text: S.replyTo.text } : null });
+    }
+    hideReply();
+  }
+  function b64(u8) { let s = ""; const CH = 0x8000; for (let i = 0; i < u8.length; i += CH) s += String.fromCharCode.apply(null, u8.subarray(i, i + CH)); return btoa(s); }
+  function unb64(b) { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+
+  function progressBar(tid, got, total, name) {
+    let box = $("chatProg");
+    if (!box) { box = document.createElement("div"); box.id = "chatProg"; box.style.cssText = "padding:0 16px 6px;font-size:12px;color:var(--fg-dim)"; $("chatView").insertBefore(box, $("messages").nextSibling); }
+    box.textContent = "⇣ " + name + " — " + Math.round(got / Math.max(1, total) * 100) + "%";
+    clearTimeout(box._t);
+    box._t = setTimeout(() => box.remove(), 2500);
+  }
+  async function finFile(rid, d) {
+    const inc = S.inc[d.tid]; if (!inc) return;
+    const m = inc.meta;
+    const blob = new Blob(inc.parts.map(unb64), { type: m.mime || "application/octet-stream" });
+    const fid = uid();
+    const cid = m.gid ? "g:" + m.gid : rid;
+    if (m.gid && !groups[m.gid] && m.gmembers) {
+      groups[m.gid] = { id: m.gid, name: m.gname || "Grup", avatar: m.gavatar || "", members: m.gmembers, created: Date.now() };
+      save("p2p_groups", groups);
+    }
+    await storeFile({ id: fid, chatId: cid, name: m.name, size: m.size, mime: m.mime, blob, ts: Date.now() });
+    delete S.inc[d.tid];
+    pushMsg(cid, { id: uid(), me: false, type: "file", name: m.name, size: m.size, mime: m.mime, fileId: fid,
+      ts: Date.now(), senderName: m.gid ? (contacts[rid] ? contacts[rid].nick : rid) : "", reply: m.reply || null });
+    SND.msg(P.sounds && P.sounds.msg);
+    toast(T("recvFile") + ": " + m.name, "ok");
+    if (S.activeChat === cid) renderMessages();
+  }
+
+  function recvText(rid, d) {
+    if (!contacts[rid]) contacts[rid] = { id: rid, nick: "Kişi", ts: Date.now() };
+    pushMsg(rid, { id: d.mid || uid(), me: false, senderId: rid, type: "text", text: d.text, ts: d.ts || Date.now(), reply: d.reply || null,
+      ttl: d.ttl || 0, expiresAt: d.ttl ? Date.now() + d.ttl * 1000 : 0 });
+    if (S.activeChat !== rid) {
+      if (P && P.silent) { /* sessiz mod */ } else SND.msg(P.sounds && P.sounds.msg);
+      try { window.dispatchEvent(new CustomEvent("p2p-message", { detail: { title: (contacts[rid] || {}).nick || "Yeni mesaj", body: (d.text || "").slice(0, 90) } })); } catch (e) {}
+    }
+    if (d.ttl) setTimeout(() => { const l = msgs[rid] || []; const i = l.findIndex(z => z.id === (d.mid || "")); if (i > -1) { l.splice(i, 1); saveAll(); if (S.activeChat === rid) renderMessages(); } }, d.ttl * 1000);
+  }
+  function recvGroup(rid, d) {
+    if (!groups[d.gid]) {
+      groups[d.gid] = { id: d.gid, name: d.gname || "Grup", avatar: d.gavatar || "", members: d.members || [], created: Date.now() };
+      save("p2p_groups", groups);
+    }
+    const cid = "g:" + d.gid;
+    pushMsg(cid, { id: d.mid || uid(), me: false, senderId: rid, type: "text", text: d.text, ts: d.ts || Date.now(),
+      senderName: contacts[rid] ? contacts[rid].nick : (d.fromNick || rid), reply: d.reply || null });
+    if (S.activeChat !== cid) SND.msg(P.sounds && P.sounds.msg);
+  }
+  function ensureConnForGroup(members) {
+    (members || []).forEach(m => { if (m !== P.id && !online(m)) { try { connectTo(m); } catch (e) {} } });
+  }
+
+  /* ---------------- zamanlanmış mesajlar ---------------- */
+  function schedList(cid) { return (sched[cid] = sched[cid] || []); }
+  function renderSchedStrip() {
+    const cid = S.activeChat, strip = $("schedStrip"); if (!cid || !strip) return;
+    const n = schedList(cid).length;
+    if (!n) { strip.classList.add("hidden"); return; }
+    strip.classList.remove("hidden");
+    strip.innerHTML = "⏰ <b>" + n + " zamanlanmış mesaj</b> bekliyor · <span class=\"go\">Yönet →</span>";
+  }
+  function schedTick() {
+    const now = Date.now();
+    let changed = false;
+    Object.keys(sched).forEach(cid => {
+      const due = (sched[cid] || []).filter(s => s.ts <= now);
+      if (!due.length) return;
+      sched[cid] = sched[cid].filter(s => s.ts > now);
+      due.sort((a, b) => a.ts - b.ts).forEach(s => { fireSched(cid, s); });
+      changed = true;
+      save("p2p_scheduled", sched);
+      if (S.activeChat === cid) renderSchedStrip();
+    });
+    if (changed) toast(T("schedFired"), "ok");
+  }
+  async function fireSched(cid, s) {
+    if (s.type === "file" && s.fileRec) {
+      const f = new File([s.fileRec.blob], s.fileRec.name, { type: s.fileRec.mime });
+      const keep = S.activeChat; S.activeChat = cid;
+      await sendFiles([f]);
+      S.activeChat = keep;
+      if (keep !== cid) { /* listeyi güncelle */ }
+      renderChatList();
+    } else {
+      const gm = cid.indexOf("g:") === 0;
+      const recips = chatRecipients(cid);
+      let any = false;
+      recips.forEach(r => {
+        if (!online(r)) return; any = true;
+        if (gm) { const g = groups[cid.slice(2)]; sendTo(r, { t: "gmsg", gid: g.id, gname: g.name, gavatar: g.avatar, members: g.members, from: P.id, fromNick: P.nick, mid: s.id, text: s.text, ts: Date.now() }); }
+        else sendTo(r, { t: "text", mid: s.id, text: s.text, ts: Date.now() });
+      });
+      pushMsg(cid, { id: s.id, me: true, type: "text", text: s.text, ts: Date.now(), pending: !any });
+    }
+  }
+  function openScheduleModal() {
+    const cid = S.activeChat; if (!cid) return;
+    const txt = $("msgInput").value.trim();
+    if (!txt) return toast("Önce mesajınızı yazın", "err");
+    $("schedPreview").textContent = txt;
+    const d = new Date(Date.now() + 3600e3 - new Date().getTimezoneOffset() * 60000);
+    $("schedDate").value = d.toISOString().slice(0, 16);
+    openModal("scheduleModal");
+  }
+  function confirmSchedule() {
+    const cid = S.activeChat; if (!cid) return;
+    const v = $("schedDate").value;
+    if (!v) return;
+    let ts = new Date(v).getTime();
+    if (isNaN(ts)) return;
+    // datetime-local dakika hassasiyetinde: bu dakika içindeki seçim "geçmiş" sayılmasın
+    if (ts < Date.now() - 59000) return toast(T("timeBad"), "err");
+    ts = Math.max(ts, Date.now() + 2000);
+    const text = $("msgInput").value.trim();
+    if (!text) return;
+    schedList(cid).push({ id: uid(), type: "text", text, ts });
+    save("p2p_scheduled", sched);
+    $("msgInput").value = ""; hideReply();
+    closeModal("scheduleModal"); renderSchedStrip();
+    toast(T("schedOk") + " · " + fmtDT(ts), "ok");
+  }
+  function openSchedList() {
+    const cid = S.activeChat, body = $("schedListBody"); if (!cid) return;
+    const arr = schedList(cid).sort((a, b) => a.ts - b.ts);
+    body.innerHTML = arr.length ? "" : '<div class="empty-list">' + T("schedNone") + "</div>";
+    arr.forEach(s => {
+      const d = document.createElement("div");
+      d.className = "sched-item";
+      d.innerHTML = '<div class="txt"><div class="when">' + fmtDT(s.ts) + '</div>' + esc(s.type === "text" ? s.text : s.name) + "</div>" +
+        '<button class="btn ghost sm" data-s="now">Şimdi</button><button class="btn danger sm" data-s="del">✕</button>';
+      d.querySelector('[data-s="now"]').onclick = () => { sched[cid] = arr.filter(z => z.id !== s.id); save("p2p_scheduled", sched); fireSched(cid, s); closeModal("schedListModal"); renderSchedStrip(); };
+      d.querySelector('[data-s="del"]').onclick = () => { sched[cid] = arr.filter(z => z.id !== s.id); save("p2p_scheduled", sched); openSchedList(); renderSchedStrip(); };
+      body.appendChild(d);
+    });
+    openModal("schedListModal");
+  }
+
+  /* ---------------- info / medya çekmecesi ---------------- */
+  let mapInst = null, mapTarget = null;
+  function openInfo(cid) {
+    const m = chatMeta(cid);
+    $("infoTitle").textContent = m.isGroup ? "Grup Bilgisi" : "Kişi Bilgisi";
+    const body = $("infoBody");
+    let h = '<div class="info-head">' + '<div class="avatar-xl">' + (m.avatar ? '<img src="' + esc(m.avatar) + '">' : '<div class="avatar-fallback">' + esc((m.name || "?").slice(0, 1).toUpperCase()) + "</div>") + "</div>" +
+      "<h3>" + esc(m.name) + "</h3>" + (m.slogan ? '<div class="slogan">“' + esc(m.slogan) + '”</div>' : "") + "</div>";
+    if (!m.isGroup) {
+      const c = profOf(cid), s = st(c.status);
+      h += '<div class="info-row"><span class="k">Durum</span><span class="info-badge"><i class="dot ' + s.color + '"></i>' + T(s.label) + "</span></div>";
+      h += '<div class="info-row"><span class="k">Bağlantı</span><span>' + (online(cid) ? "● çevrimiçi" : "○ çevrimdışı") + "</span></div>";
+      if (c.loc && Date.now() - (c.loc.ts || 0) < 24 * 3600e3) {
+        h += '<div class="loc-card"><div class="loc-addr">📍 ' + esc(c.loc.addr || (c.loc.lat.toFixed(5) + ", " + c.loc.lng.toFixed(5))) + "</div>" +
+          '<div class="hint" style="margin-bottom:8px">Son güncelleme: ' + hhmm(c.loc.ts) + "</div>" +
+          '<div class="loc-btns"><button class="btn ghost sm" id="mapToggleBtn">🗺 ' + T("mapOpen") + "</button>" +
+          '<a class="btn ghost sm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + c.loc.lat + "," + c.loc.lng + '">Google</a>' +
+          '<a class="btn ghost sm" target="_blank" rel="noopener" href="https://yandex.com/maps/?pt=' + c.loc.lng + "," + c.loc.lat + "&z=16&l=map\">Yandex</a></div>" +
+          '<div class="map-wrap" id="mapWrap"><div id="mapEl"></div></div></div>';
+      } else {
+        h += '<div class="info-row"><span class="k">Konum</span><span class="muted">' + T("locNone") + "</span></div>";
+      }
+    } else {
+      h += '<div class="info-row"><span class="k">Üyeler</span><span>' + m.members.length + "</span></div><div style=\"margin-top:8px\">";
+      m.members.forEach(id => {
+        const cc = profOf(id), r = roleOf(m, id);
+        const badge = r === "creator" ? '<span class="role-badge creator">Kurucu</span>' : r === "admin" ? '<span class="role-badge admin">Yönetici</span>' : '<span class="role-badge">Üye</span>';
+        h += '<div class="info-row"><span>' + esc(cc.nick || id) + (id === P.id ? " (siz)" : "") + badge + '</span><span class="muted">' + (online(id) ? "●" : "○") + "</span></div>";
+      });
+      h += "</div>";
+      if (myGroupRole(m) !== "member") h += '<button class="btn ghost block" id="openGroupMgr" style="margin-top:10px">Üyeleri yönet</button>';
+    }
+    h += '<div class="media-tabs"><button class="tab active" data-mt="image">🖼 ' + T("images") + '</button>' +
+      '<button class="tab" data-mt="doc">📄 ' + T("files") + '</button><button class="tab" data-mt="audio">🎤 ' + T("audioT") + "</button></div>" +
+      '<div id="mediaArea" class="media-grid"></div>';
+    if (!m.isGroup) h += '<div class="label-mini">Sohbet</div><button class="btn danger block" id="blockFromInfo">Engelle</button>';
+    else h += '<div class="label-mini">Grup</div><button class="btn danger block" id="leaveGroup">' + T("leave") + "</button>" +
+      '<button class="btn ghost block" id="addMemberBtn" style="margin-top:8px">' + T("addMember") + "</button>";
+    body.innerHTML = h;
+
+    $$("#infoBody [data-mt]").forEach(b => b.onclick = () => {
+      $$("#infoBody [data-mt]").forEach(x => x.classList.remove("active"));
+      b.classList.add("active"); renderMediaArea(cid, b.dataset.mt);
+    });
+    renderMediaArea(cid, "image");
+    const mt = $("mapToggleBtn");
+    if (mt) mt.onclick = () => toggleMap(c.loc);
+    const bl = $("blockFromInfo"); if (bl) bl.onclick = () => { blockChat(cid); closeModal("infoModal"); };
+    const lv = $("leaveGroup"); if (lv) lv.onclick = () => { leaveGroup(cid); closeModal("infoModal"); };
+    const gm = $("openGroupMgr"); if (gm) gm.onclick = () => { closeModal("infoModal"); renderGroupMgr(cid); };
+    const am = $("addMemberBtn"); if (am) am.onclick = () => { closeModal("infoModal"); openGroupModal(cid); };
+    openModal("infoModal");
+  }
+  async function renderMediaArea(cid, kind) {
+    const area = $("mediaArea"); if (!area) return;
+    area.className = kind === "image" ? "media-grid" : "";
+    area.innerHTML = '<div class="hint">Yükleniyor…</div>';
+    const recs = (await DB.byChat(cid)).sort((a, b) => b.ts - a.ts);
+    const pick = recs.filter(r => kind === "image" ? (r.mime || "").indexOf("image/") === 0
+      : kind === "audio" ? (r.mime || "").indexOf("audio/") === 0
+        : !/^(image|audio)\//.test(r.mime || ""));
+    if (!pick.length) { area.innerHTML = '<div class="hint">Kayıt yok.</div>'; return; }
+    area.innerHTML = "";
+    for (const r of pick) {
+      const rec = await fileRec(r.id, r); if (!rec) continue;
+      const url = URLS.get(r.id);
+      if (kind === "image") {
+        const d = document.createElement("div"); d.className = "cell";
+        d.innerHTML = '<img src="' + url + '" alt="">';
+        d.onclick = () => { $("lbImg").src = url; $("lightbox").classList.remove("hidden"); };
+        area.appendChild(d);
+      } else {
+        const d = document.createElement("div"); d.className = "media-file";
+        d.innerHTML = '<div class="file-ico">' + fileIco(r.mime, r.name) + '</div><div class="file-meta"><div class="file-name">' + esc(r.name) +
+          '</div><div class="file-size">' + fmtSize(r.size) + " · " + dayLabel(r.ts) + '</div></div><a class="dl-btn" download="' + esc(r.name) + '" href="' + url + '">⬇</a>';
+        area.appendChild(d);
+      }
+    }
+  }
+  async function loadLeaflet() {
+    if (window.L) return true;
+    if (!document.querySelector('link[data-leaflet]')) {
+      const l = document.createElement("link"); l.rel = "stylesheet"; l.dataset.leaflet = "1";
+      l.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"; document.head.appendChild(l);
+    }
+    return new Promise(res => {
+      const s = document.createElement("script"); s.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+      s.onload = () => res(!!window.L); s.onerror = () => res(false); document.head.appendChild(s);
+    });
+  }
+  async function toggleMap(loc) {
+    const wrap = $("mapWrap"); if (!wrap) return;
+    wrap.classList.toggle("open");
+    if (!wrap.classList.contains("open")) return;
+    const ok = await loadLeaflet();
+    if (!ok) { wrap.innerHTML = '<div class="hint">Harita yüklenemedi (çevrimdışı).</div>'; return; }
+    setTimeout(() => {
+      mapTarget = loc;
+      if (mapInst) { try { mapInst.remove(); } catch (e) {} mapInst = null; }
+      const el = $("mapEl"); if (!el) return;
+      mapInst = L.map(el, { zoomControl: true, attributionControl: false }).setView([loc.lat, loc.lng], 16);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(mapInst);
+      L.circleMarker([loc.lat, loc.lng], { radius: 9, color: "#5b8cff", fillColor: "#5b8cff", fillOpacity: .9 }).addTo(mapInst);
+      setTimeout(() => { try { mapInst.invalidateSize(); } catch (e) {} }, 260);
+    }, 240);
+  }
+
+  /* ---------------- konum ---------------- */
+  async function reverseGeo(lat, lng) {
+    try {
+      const r = await fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=" + lat + "&lon=" + lng + "&accept-language=tr", { headers: { "Accept": "application/json" } });
+      const j = await r.json();
+      return (j && j.display_name) ? j.display_name : null;
+    } catch (e) { return null; }
+  }
+  function sendLoc(toId) {
+    if (!P.loc) return;
+    const pkt = { t: "loc", lat: P.loc.lat, lng: P.loc.lng, addr: P.loc.addr, ts: P.loc.ts };
+    Object.keys(S.conns).forEach(id => { if (contacts[id]) sendTo(id, pkt); });
+  }
+  function startLoc() {
+    stopLoc();
+    const tick = async () => {
+      if (!P.shareLoc) return;
+      navigator.geolocation.getCurrentPosition(async pos => {
+        const lat = pos.coords.latitude, lng = pos.coords.longitude;
+        const addr = await reverseGeo(lat, lng);
+        P.loc = { lat, lng, addr: addr || (lat.toFixed(5) + ", " + lng.toFixed(5)), ts: Date.now() };
+        sendLoc();
+      }, err => { toast(T("locDenied"), "err"); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 });
+    };
+    tick();
+    S.locTimer = setInterval(tick, 17000);
+  }
+  function stopLoc() { if (S.locTimer) clearInterval(S.locTimer); S.locTimer = null; }
+
+  /* ---- Madde 13: canlı konum kartı ---- */
+  function mapLinks(lat, lng) {
+    return {
+      osm: "https://www.openstreetmap.org/?mlat=" + lat + "&mlon=" + lng + "#map=17/" + lat + "/" + lng,
+      google: "https://www.google.com/maps?q=" + lat + "," + lng,
+      yandex: "https://yandex.com/maps/?pt=" + lng + "," + lat + "&z=17"
+    };
+  }
+  /* ---- Madde 5: süre seçimli, durdurulabilir canlı konum ---- */
+  const LOC_KEY = "p2p_live_loc";
+  function fmtLeft(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    const p = n => String(n).padStart(2, "0");
+    if (d > 0) return d + "g " + p(h) + ":" + p(m) + ":" + p(sec);
+    return p(h) + ":" + p(m) + ":" + p(sec);
+  }
+  function openLocationDuration() {
+    const cid = S.activeChat; if (!cid) return;
+    let m = $("locDurModal");
+    if (!m) {
+      m = document.createElement("div");
+      m.id = "locDurModal"; m.className = "modal";
+      m.innerHTML = '<div class="sheet glass narrow"><header class="sheet-head"><h2>📍 Konum Paylaşım Süresi Seçin</h2>' +
+        '<button class="icon-btn" id="ldClose">✕</button></header><div class="sheet-body">' +
+        '<div class="dur-grid">' +
+          '<button class="dur-opt" data-min="15">15 Dakika</button>' +
+          '<button class="dur-opt" data-min="60">1 Saat</button>' +
+          '<button class="dur-opt" data-min="480">8 Saat</button>' +
+          '<button class="dur-opt" data-min="1440">24 Saat (1 Gün)</button>' +
+        '</div>' +
+        '<div class="label-mini" style="margin-top:14px">Özel süre</div>' +
+        '<div class="dur-custom"><input id="ldVal" type="number" min="1" value="30" inputmode="numeric">' +
+          '<select id="ldUnit" class="select-sm"><option value="1">Dakika</option><option value="60">Saat</option><option value="1440">Gün</option></select>' +
+          '<button class="btn primary xs" id="ldStart">Başlat</button></div>' +
+        '<p class="hint" id="ldHint">Paylaşım belirlediğiniz süre boyunca canlı güncellenir; istediğiniz an durdurabilirsiniz.</p>' +
+        '</div></div>';
+      document.body.appendChild(m);
+      m.addEventListener("mousedown", e => { if (e.target === m) m.classList.add("hidden"); });
+      $("ldClose").onclick = () => m.classList.add("hidden");
+      m.querySelectorAll("[data-min]").forEach(b => b.onclick = () => { m.classList.add("hidden"); beginLiveLocation(parseInt(b.dataset.min, 10)); });
+      $("ldStart").onclick = () => {
+        const v = Math.max(1, parseInt($("ldVal").value, 10) || 1);
+        const unit = parseInt($("ldUnit").value, 10) || 1;
+        m.classList.add("hidden"); beginLiveLocation(v * unit);
+      };
+    }
+    m.classList.remove("hidden");
+  }
+  function beginLiveLocation(minutes) {
+    const cid = S.activeChat; if (!cid) return;
+    if (!P.shareLoc) { P.shareLoc = true; save("p2p_profile_v2", P); }
+    const expiresAt = Date.now() + minutes * 60000;
+    const card = { id: uid(), me: true, type: "loc", live: true, mine: true, ts: Date.now(),
+      lat: (P.loc && P.loc.lat) || null, lng: (P.loc && P.loc.lng) || null,
+      addr: (P.loc && P.loc.addr) || "Konum alınıyor…", liveUntil: expiresAt, expiresAt: expiresAt };
+    pushMsg(cid, card);
+    const store = { id: card.id, chatId: cid, expiresAt, startedAt: Date.now() };
+    try { localStorage.setItem(LOC_KEY, JSON.stringify(store)); } catch (e) {}
+    pushLiveLocation(card, cid);
+    startLoc();
+    watchLiveLocation(card, cid);
+    toast("Konum paylaşımı başladı: " + fmtLeft(expiresAt - Date.now()), "ok");
+  }
+  function pushLiveLocation(card, cid) {
+    if (!P.loc) return;
+    const payload = { t: "loc-card", mid: card.id, lat: P.loc.lat, lng: P.loc.lng, addr: P.loc.addr,
+      ts: P.loc.ts, liveUntil: card.expiresAt, live: true };
+    if (cid.indexOf("g:") === 0) {
+      const g = groups[cid.slice(2)];
+      (g ? g.members : []).forEach(m => { if (m !== P.id) sendTo(m, Object.assign({ gid: g.id }, payload)); });
+    } else sendTo(cid, payload);
+    card.lat = P.loc.lat; card.lng = P.loc.lng; card.addr = P.loc.addr;
+    saveAll();
+    if (S.activeChat === cid) renderMessages();
+  }
+  let liveTimer = null;
+  function watchLiveLocation(card, cid) {
+    if (liveTimer) clearInterval(liveTimer);
+    liveTimer = setInterval(() => {
+      if (Date.now() >= card.expiresAt) { stopLiveLocation(card, cid, true); return; }
+      pushLiveLocation(card, cid);
+      if (S.activeChat === cid) renderMessages();
+    }, 17000);
+  }
+  function stopLiveLocation(card, cid, expired) {
+    if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
+    card.live = false; card.stoppedAt = Date.now();
+    saveAll();
+    try { localStorage.removeItem(LOC_KEY); } catch (e) {}
+    const payload = { t: "loc-stop", mid: card.id, ts: Date.now(), expired: !!expired };
+    if (cid.indexOf("g:") === 0) {
+      const g = groups[cid.slice(2)];
+      (g ? g.members : []).forEach(m => { if (m !== P.id) sendTo(m, Object.assign({ gid: g.id }, payload)); });
+    } else sendTo(cid, payload);
+    if (S.activeChat === cid) renderMessages();
+    toast(expired ? "Konum paylaşımı süresi doldu" : "Konum paylaşımı durduruldu", "ok");
+  }
+  // kalan süre etiketlerini canlı güncelle
+  function tickLocLabels() {
+    const cid = S.activeChat; if (!cid) return;
+    const list = msgs[cid] || [];
+    const nodes = document.querySelectorAll("#messages .loc-left");
+    if (!nodes.length) return;
+    let i = 0;
+    list.forEach(x => {
+      if (x.type !== "loc") return;
+      const el = nodes[i++]; if (!el) return;
+      if (x.live && x.expiresAt) el.textContent = "Kalan: " + fmtLeft(x.expiresAt - Date.now());
+    });
+  }
+  setInterval(tickLocLabels, 1000);
+  function openLocationMap(x) {
+    if (x.lat == null) return toast("Konum henüz alınmadı", "err");
+    const l = mapLinks(x.lat, x.lng);
+    openModal("locMapModal");
+    $("locMapFrame").src = l.osm;
+    $("locOpenGoogle").href = l.google; $("locOpenYandex").href = l.yandex;
+  }
+
+  /* ---------------- grup ---------------- */
+  function openGroupModal(addToGid) {
+    S.groupPick = new Set();
+    const ul = $("groupMemberList"); ul.innerHTML = "";
+    const g = addToGid ? groups[addToGid] : null;
+    $("groupName").value = g ? g.name : "";
+    $("groupAvatar").removeAttribute("src");
+    const btn = $("createGroupBtn");
+    if (g) { btn.dataset.gid = g.id; btn.textContent = T("addMember"); } else { delete btn.dataset.gid; btn.textContent = "Grubu Oluştur"; }
+    const ids = Object.keys(contacts).filter(id => !g || g.members.indexOf(id) < 0);
+    if (!ids.length) ul.innerHTML = '<li class="empty-list">Uygun kişi yok</li>';
+    ids.forEach(id => {
+      const c = contacts[id];
+      const li = document.createElement("li");
+      li.dataset.id = id;
+      li.innerHTML = '<div class="avatar">' + (c.avatar ? '<img src="' + esc(c.avatar) + '">' : '<div class="avatar-fallback">' + esc((c.nick || "?").slice(0, 1).toUpperCase()) + "</div>") + '</div>' +
+        '<div class="nm-wrap" style="flex:1;min-width:0"><span class="nm" style="display:block">' + esc(c.nick || id) + '</span><span class="sub">' + (online(id) ? "● çevrimiçi" : "○ çevrimdışı") + '</span></div>' +
+        '<input type="checkbox" aria-label="Seç" />';
+      const cb = li.querySelector("input");
+      const toggle = () => {
+        if (S.groupPick.has(id)) S.groupPick.delete(id); else S.groupPick.add(id);
+        li.classList.toggle("on", S.groupPick.has(id)); cb.checked = S.groupPick.has(id);
+        $("groupCount").textContent = "(" + S.groupPick.size + " seçili)";
+      };
+      li.onclick = e => { if (e.target !== cb) toggle(); else { if (cb.checked) S.groupPick.add(id); else S.groupPick.delete(id); li.classList.toggle("on", cb.checked); $("groupCount").textContent = "(" + S.groupPick.size + " seçili)"; } };
+      ul.appendChild(li);
+    });
+    $("groupCount").textContent = "(0 seçili)";
+    openModal("newGroupModal");
+  }
+  function createGroup() {
+    const gid = $("createGroupBtn").dataset.gid;
+    if (gid) { // üye ekle
+      const g = groups[gid]; if (!g) return;
+      const add = [...S.groupPick].filter(x => !g.members.includes(x));
+      if (!add.length) return toast("Üye seçin", "err");
+      g.members = g.members.concat(add);
+      save("p2p_groups", groups);
+      add.forEach(m => { sendTo(m, { t: "gcreate", gid: g.id, name: g.name, avatar: g.avatar, members: g.members, ts: g.created, creator: g.creator || P.id, admins: g.admins || [] }); });
+      g.members.forEach(m => { if (m !== P.id) sendTo(m, { t: "gcreate", gid: g.id, name: g.name, avatar: g.avatar, members: g.members, ts: g.created, creator: g.creator || P.id, admins: g.admins || [] }); });
+      closeModal("newGroupModal"); renderAll(); toast("Üyeler eklendi", "ok");
+      return;
+    }
+    const name = $("groupName").value.trim();
+    if (!name) return toast("Grup adı girin", "err");
+    if (S.groupPick.size < 2) return toast(T("grpMin"), "err");
+    const g = { id: uid(), name, avatar: S.groupAvatarTemp || "", members: [P.id, ...S.groupPick], created: Date.now(), creator: P.id, admins: [] };
+    groups[g.id] = g; save("p2p_groups", groups);
+    g.members.forEach(m => { if (m !== P.id) { connectTo(m); setTimeout(() => sendTo(m, { t: "gcreate", gid: g.id, name: g.name, avatar: g.avatar, members: g.members, ts: g.created, creator: g.creator, admins: g.admins }), 600); } });
+    S.groupAvatarTemp = null;
+    closeModal("newGroupModal"); toast(T("grpCreated"), "ok");
+    openChat("g:" + g.id); renderAll();
+  }
+  /* ---- grup rolleri ---- */
+  function isGroupCreator(g, id) { return !!g && (g.creator || (g.members && g.members[0])) === id; }
+  function isGroupAdmin(g, id) { return !!g && (g.admins || []).indexOf(id) >= 0; }
+  function myGroupRole(g) { if (!g) return "member"; if (isGroupCreator(g, P.id)) return "creator"; if (isGroupAdmin(g, P.id)) return "admin"; return "member"; }
+  function roleOf(g, id) { if (isGroupCreator(g, id)) return "creator"; if (isGroupAdmin(g, id)) return "admin"; return "member"; }
+  function canKick(g, target) {
+    const my = myGroupRole(g);
+    if (target === P.id) return false;
+    if (my === "creator") return !isGroupCreator(g, target);
+    if (my === "admin") return roleOf(g, target) === "member";
+    return false;
+  }
+  function renderGroupMgr(cid) {
+    const g = groups[cid.slice(2)]; if (!g) return;
+    $("groupMgrTitle").textContent = "Grup Üyeleri · " + g.name;
+    const body = $("groupMgrBody"); body.innerHTML = "";
+    const my = myGroupRole(g);
+    g.members.forEach(id => {
+      const c = profOf(id), r = roleOf(g, id);
+      const row = document.createElement("div"); row.className = "member-row";
+      const badge = r === "creator" ? '<span class="role-badge creator">Kurucu</span>' : r === "admin" ? '<span class="role-badge admin">Yönetici</span>' : '<span class="role-badge">Üye</span>';
+      row.innerHTML = '<div class="avatar-mini">' + (c.avatar ? '<img src="' + esc(c.avatar) + '">' : '<div class="avatar-fallback">' + esc((c.nick || "?").slice(0, 1).toUpperCase()) + "</div>") + "</div>" +
+        '<div class="m-name">' + esc(c.nick || id) + (id === P.id ? " (siz)" : "") + badge + "</div>";
+      const act = document.createElement("div"); act.className = "m-act";
+      if (my === "creator" && id !== P.id) {
+        const pb = document.createElement("button"); pb.className = "btn ghost xs";
+        pb.textContent = r === "admin" ? "Yetkiyi al" : "Yönetici yap";
+        pb.onclick = () => setGroupAdmin(cid, id, r !== "admin");
+        act.appendChild(pb);
+      }
+      if (canKick(g, id)) {
+        const kb = document.createElement("button"); kb.className = "btn danger xs"; kb.textContent = "Çıkar";
+        kb.onclick = () => kickGroupMember(cid, id);
+        act.appendChild(kb);
+      }
+      row.appendChild(act); body.appendChild(row);
+    });
+    if (!g.members.length) body.innerHTML = '<p class="muted">Üye yok</p>';
+    openModal("groupMgrModal");
+  }
+  function broadcastGroup(g, extra) {
+    g.members.forEach(m => { if (m !== P.id) sendTo(m, Object.assign({ t: "gcreate", gid: g.id, name: g.name, avatar: g.avatar, members: g.members, ts: g.created, creator: g.creator, admins: g.admins || [] }, extra || {})); });
+  }
+  function kickGroupMember(cid, id) {
+    const g = groups[cid.slice(2)]; if (!g || !canKick(g, id)) return;
+    g.members = g.members.filter(m => m !== id);
+    g.admins = (g.admins || []).filter(m => m !== id);
+    save("p2p_groups", groups);
+    broadcastGroup(g);
+    sendTo(id, { t: "gkick", gid: g.id, name: g.name });   // çıkarılana özel bildirim
+    toast("Üye gruptan çıkarıldı", "ok");
+    renderGroupMgr(cid); renderChatHead(); renderAll();
+  }
+  function setGroupAdmin(cid, id, on) {
+    const g = groups[cid.slice(2)]; if (!g || myGroupRole(g) !== "creator") return;
+    g.admins = (g.admins || []).filter(m => m !== id);
+    if (on) g.admins.push(id);
+    save("p2p_groups", groups);
+    broadcastGroup(g, { t: "gcreate" });
+    sendTo(id, { t: "grole", gid: g.id, on: !!on });
+    toast(on ? "Yönetici atandı" : "Yetki alındı", "ok");
+    renderGroupMgr(cid);
+  }
+  function onGroupKick(rid, d) {
+    const g = groups[d.gid]; if (!g) return;
+    // Yalnızca kurucu veya yöneticinin çıkarma bildirimi kabul edilir
+    if (roleOf(g, rid) === "member") return;
+    const cid = "g:" + d.gid;
+    delete groups[d.gid]; delete msgs[cid]; delete unread[cid];
+    saveAll(); save("p2p_groups", groups);
+    if (S.activeChat === cid) closeChat();
+    toast("Gruptan çıkarıldınız: " + (d.name || ""), "err");
+    renderAll();
+  }
+  function onGroupRole(rid, d) {
+    const g = groups[d.gid]; if (!g) return;
+    if (!isGroupCreator(g, rid)) return; // yalnızca kurucu yetki verebilir
+    g.admins = (g.admins || []).filter(m => m !== P.id);
+    if (d.on) g.admins.push(P.id);
+    save("p2p_groups", groups);
+    toast(d.on ? "Grupta yönetici yetkisi verildi" : "Yönetici yetkisi alındı", d.on ? "ok" : "err");
+    renderChatHead(); renderAll();
+  }
+
+  function leaveGroup(cid) {
+    const g = groups[cid.slice(2)]; if (!g) return;
+    g.members = g.members.filter(m => m !== P.id);
+    g.members.forEach(m => sendTo(m, { t: "gcreate", gid: g.id, name: g.name, avatar: g.avatar, members: g.members, ts: g.created }));
+    delete groups[g.id]; delete msgs[cid]; save("p2p_groups", groups); saveAll();
+    closeChat(); renderAll();
+  }
+
+  /* ---------------- görüşmeler ---------------- */
+  const CALL = { on: false, kind: "audio", cid: null, chatId: null, stream: null, screen: null, camTrack: null,
+    tiles: {}, calls: {}, start: 0, timer: null, muted: false, camOff: false, hand: false, roster: [], pending: null, analyzing: null };
+
+  async function getMedia(kind) {
+    const audioC = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast("Bu cihaz/tarayıcı kamera-mikrofon erişimi desteklemiyor", "err"); return null;
+    }
+    // video: kademeli fallback (Android WebView katı kısıtlamalarda hata verebiliyor)
+    if (kind === "video") {
+      const V = { width: { ideal: 1280 }, height: { ideal: 720 }, aspectRatio: { ideal: 1.7777777 } };
+      const tries = [
+        { video: Object.assign({ facingMode: "user" }, V), audio: audioC },
+        { video: Object.assign({}, V), audio: audioC },
+        { video: Object.assign({ facingMode: "user" }, V), audio: true },
+        { video: true, audio: true }
+      ];
+      for (const c of tries) {
+        try { return await navigator.mediaDevices.getUserMedia(c); } catch (e) { /* sonraki */ }
+      }
+      // kamera yok: en az sesle devam et
+      try {
+        const a = await navigator.mediaDevices.getUserMedia({ audio: audioC });
+        toast("Kamera açılamadı; yalnızca ses ile bağlanılıyor", "err");
+        CALL.kind = "audio";
+        return a;
+      } catch (e) { toast(T("camDenied"), "err"); return null; }
+    }
+    try { return await navigator.mediaDevices.getUserMedia({ audio: audioC }); }
+    catch (e) {
+      try { return await navigator.mediaDevices.getUserMedia({ audio: true }); }
+      catch (e2) { toast(T("camDenied"), "err"); return null; }
+    }
+  }
+  function callTitle(cid) { return chatMeta(cid).name; }
+
+  /* ---------------- kamera zoom: donanım + yazılım yedeği ---------------- */
+  CALL.zoom = 1; CALL.fit = "contain"; CALL.speaker = true;
+  async function applyZoom() {
+    const z = Math.max(1, Math.min(3, CALL.zoom));
+    CALL.zoom = z;
+    let hw = false;
+    try {
+      const tr = CALL.stream && CALL.stream.getVideoTracks()[0];
+      const caps = tr && tr.getCapabilities ? tr.getCapabilities() : null;
+      if (caps && caps.zoom && tr.applyConstraints) {
+        const max = caps.zoom.max, min = caps.zoom.min, step = caps.zoom.step || 0.1;
+        const val = Math.min(max, min + (max - min) * ((z - 1) / 2));
+        await tr.applyConstraints({ advanced: [{ zoom: val }] });
+        hw = true;
+      }
+    } catch (e) { hw = false; }
+    // donanım yoksa yazılım zoom: yalnızca yerel önizleme ölçeklenir
+    const sv = $("selfVideo");
+    if (sv) sv.style.transform = hw ? "" : "scale(" + z + ")";
+    const lbl = $("zoomLabel");
+    if (lbl) lbl.textContent = z.toFixed(1) + "x";
+    return hw;
+  }
+  function zoomBy(d) { CALL.zoom = Math.max(1, Math.min(3, (CALL.zoom || 1) + d)); applyZoom(); }
+  function setVideoFit(mode) {
+    CALL.fit = mode === "cover" ? "cover" : "contain";
+    document.querySelectorAll("#callOverlay video").forEach(v => { v.style.objectFit = CALL.fit; v.style.background = CALL.fit === "cover" ? "" : "#000"; });
+    const b = $("fitBtn"); if (b) { b.textContent = CALL.fit === "cover" ? "⛶ Sığdır" : "⛶ Doldur"; b.classList.toggle("on", CALL.fit === "cover"); }
+  }
+  /* ---------------- kendi penceresini sürükle + yer değiştir ---------------- */
+  function initSelfDrag() {
+    const tile = $("selfTile"), stage = $("callStage");
+    if (!tile || !stage || tile.dataset.dragInit) return;
+    tile.dataset.dragInit = "1";
+    let sx = 0, sy = 0, ox = 0, oy = 0, dragging = false, moved = false, lastTap = 0;
+    const bounds = () => {
+      const st = stage.getBoundingClientRect(), r = tile.getBoundingClientRect();
+      const barH = (document.querySelector(".call-bar") || {}).offsetHeight || 70;
+      return { maxX: Math.max(0, st.width - r.width), maxY: Math.max(0, st.height - r.height - barH - 8) };
+    };
+    function place(x, y) {
+      const b = bounds();
+      const cx = Math.max(0, Math.min(b.maxX, x)), cy = Math.max(0, Math.min(b.maxY, y));
+      tile.style.left = cx + "px"; tile.style.top = cy + "px";
+      tile.style.right = "auto"; tile.style.bottom = "auto";
+    }
+    tile.addEventListener("pointerdown", e => {
+      if (e.target.closest("button")) return;
+      dragging = true; moved = false;
+      const r = tile.getBoundingClientRect(), st = stage.getBoundingClientRect();
+      ox = r.left - st.left; oy = r.top - st.top;
+      sx = e.clientX; sy = e.clientY;
+      try { tile.setPointerCapture(e.pointerId); } catch (err) {}
+      tile.classList.add("dragging");
+    });
+    tile.addEventListener("pointermove", e => {
+      if (!dragging) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+      place(ox + dx, oy + dy);
+    });
+    const end = e => {
+      if (!dragging) return;
+      dragging = false; tile.classList.remove("dragging");
+      if (!moved) {
+        const now = Date.now();
+        if (now - lastTap < 320) swapSelfMain();
+        lastTap = now;
+      }
+    };
+    tile.addEventListener("pointerup", end);
+    tile.addEventListener("pointercancel", end);
+  }
+  // kendi görüntüsü ile büyük (ana) katılımcı görüntüsünü değiştir
+  function swapSelfMain() {
+    const sv = $("selfVideo");
+    const pids = Object.keys(CALL.tiles || {});
+    if (!sv || !pids.length) return toast("Değiştirilecek görüntü yok", "err");
+    const mainPid = (typeof SPEAK !== "undefined" && SPEAK.main) || pids[0];
+    const t = CALL.tiles[mainPid]; if (!t || !t.video) return;
+    const a = sv.srcObject, b = t.video.srcObject;
+    sv.srcObject = b; t.video.srcObject = a;
+    sv.play().catch(() => {}); t.video.play().catch(() => {});
+    toast("Görüntüler yer değiştirdi", "ok");
+  }
+  /* ---------------- hoparlör (akışı kesmeden) ---------------- */
+  function toggleSpeaker() {
+    CALL.speaker = !CALL.speaker;
+    const vol = CALL.speaker ? 1 : 0.35;
+    Object.values(CALL.tiles || {}).forEach(t => {
+      try { t.audio.muted = !CALL.speaker; t.audio.volume = vol; } catch (e) {}
+      try { t.video.muted = !CALL.speaker; t.video.volume = vol; } catch (e) {}
+    });
+    const b = $("speakerBtn"); if (b) { b.classList.toggle("off", !CALL.speaker); b.textContent = CALL.speaker ? "🔊" : "🔈"; }
+    if (CALL.speaker) applySink();
+    toast(CALL.speaker ? "Hoparlör açık" : "Hoparlör kısık", "ok");
+  }
+
+  // Aramalar sekmesindeki geri arama: kişiyi seçilen türde (sesli/görüntülü) arar
+  window.P2PCallBack = function (peerId, kind) {
+    if (!peerId || !contacts[peerId]) return toast("Kişi bulunamadı", "err");
+    const prev = S.activeChat;
+    S.activeChat = peerId;
+    Promise.resolve(startCall(kind === "video" ? "video" : "audio")).finally(() => { if (!CALL.on) S.activeChat = prev; });
+  };
+  async function startCall(kind) {
+    const cid = S.activeChat; if (!cid) return;
+    const recips = chatRecipients(cid).filter(online);
+    if (!recips.length) return toast(T("onlineOnly"), "err");
+    if (CALL.on) return;
+    const stream = await getMedia(kind);
+    if (!stream) return;
+    CALL.state = "calling";
+    CALL.on = true; CALL.kind = kind; CALL.cid = uid(); CALL.chatId = cid; CALL.stream = stream;
+    CALL.tiles = {}; CALL.calls = {}; CALL.roster = []; CALL.start = Date.now(); CALL.hand = false;
+    CALL.logId = "out:" + Date.now(); CALL.logPeer = cid; CALL.logAnswered = false; CALL.logDir = "out"; CALL.logKind = kind === "video" ? "video" : "audio";
+    $("videoGrid").innerHTML = ""; $("callChatList").innerHTML = ""; $("callChatPanel").classList.add("hidden");
+    $("callTitle").textContent = callTitle(cid) + (kind === "video" ? " · Toplantı" : " · Sesli");
+    $("callOverlay").classList.remove("hidden");
+    $("camBtn").style.display = kind === "video" ? "" : "none";
+    $("shareBtn").style.display = kind === "video" ? "" : "none";
+    $("videoGrid").classList.toggle("single", recips.length === 1);
+    setSelfStream(stream);
+    CALL.facing = "user"; resetSpeaker(); startSpeakerLoop();
+    $("flipCamBtn").style.display = kind === "video" ? "" : "none";
+    ["zoomOutBtn", "zoomInBtn", "fitBtn", "swapBtn"].forEach(id => { const el = $(id); if (el) el.style.display = kind === "video" ? "" : "none"; });
+    CALL.zoom = 1; CALL.fit = "contain";
+    try { setVideoFit("contain"); initSelfDrag(); } catch (e) {}
+    CALL.timer = setInterval(updateCallTimer, 1000);
+    updateCallTimer();
+    SND.ring(kind, false);
+    recips.forEach(r => sendTo(r, { t: "call", cid: CALL.cid, kind, from: P.id, fromNick: P.nick, avatar: P.avatar, gid: cid.indexOf("g:") === 0 ? cid.slice(2) : null, gname: chatMeta(cid).name }));
+    setTimeout(() => { if (CALL.on && !Object.keys(CALL.tiles).length) { toast("Kimse yanıt vermedi", "err"); endCall(true); } }, 45000);
+  }
+
+  function setSelfStream(stream) {
+    const v = $("selfVideo");
+    if (v) { v.muted = true; v.autoplay = true; v.setAttribute("playsinline", ""); v.srcObject = stream; v.play().catch(() => {}); }
+    if (CALL.kind === "audio") $("selfTile").style.display = "none"; else $("selfTile").style.display = "";
+  }
+
+  function onIncomingCall(rid, d) {
+    if (CALL.on) { sendTo(rid, { t: "call-no", cid: d.cid }); return; }
+    CALL.pending = { rid, d };
+    CALL.logDir = "in"; CALL.logPeer = rid; CALL.logKind = d.kind === "video" ? "video" : "audio";
+    const c = contacts[rid] || { nick: d.fromNick || rid, avatar: d.avatar };
+    $("incName").textContent = c.nick || d.fromNick || "Arama";
+    paintAvatar($("incAvatar"), c.avatar, c.nick);
+    $("incKind").textContent = (d.kind === "video" ? "📹 Görüntülü toplantı daveti" : "📞 Sesli arama") + (d.gname ? " · " + d.gname : "");
+    $("incomingCallModal").classList.remove("hidden");
+    SND.ring(d.kind, true);
+  }
+
+  async function acceptCall() {
+    const p = CALL.pending; if (!p) return;
+    SND.ring("audio", false);
+    $("incomingCallModal").classList.add("hidden");
+    const stream = await getMedia(p.d.kind);
+    if (!stream) { sendTo(p.rid, { t: "call-no", cid: p.d.cid }); CALL.pending = null; return; }
+    CALL.on = true; CALL.kind = p.d.kind; CALL.cid = p.d.cid; CALL.chatId = p.d.gid ? "g:" + p.d.gid : p.rid;
+    CALL.stream = stream; CALL.tiles = {}; CALL.calls = {}; CALL.start = Date.now(); CALL.roster = [];
+    $("videoGrid").innerHTML = "";
+    $("callTitle").textContent = (contacts[p.rid] ? contacts[p.rid].nick : "Görüşme") + (p.d.kind === "video" ? " · Toplantı" : " · Sesli");
+    $("callOverlay").classList.remove("hidden");
+    $("camBtn").style.display = p.d.kind === "video" ? "" : "none";
+    $("shareBtn").style.display = p.d.kind === "video" ? "" : "none";
+    setSelfStream(stream);
+    CALL.facing = "user"; resetSpeaker(); startSpeakerLoop();
+    $("flipCamBtn").style.display = p.d.kind === "video" ? "" : "none";
+    CALL.timer = setInterval(updateCallTimer, 1000); updateCallTimer();
+    addTile(p.rid, (contacts[p.rid] || {}).nick || p.d.fromNick, (contacts[p.rid] || {}).avatar);
+    sendTo(p.rid, { t: "call-ok", cid: p.d.cid, from: P.id });
+    // yeni katılan, mevcut katılımcıları arar (mesh)
+    mediaCall(p.rid);
+    CALL.pending = null;
+  }
+  function rejectCall() {
+    const p = CALL.pending; if (!p) return;
+    SND.ring("audio", false);
+    sendTo(p.rid, { t: "call-no", cid: p.d.cid });
+    if (window.P2PFeat) window.P2PFeat.logCall({ peer: p.rid, dir: "in", answered: false, kind: p.d.kind === "video" ? "video" : "audio" });
+    $("incomingCallModal").classList.add("hidden"); CALL.pending = null;
+  }
+
+  function onCallAccepted(rid, d) {
+    if (!CALL.on) return;
+    CALL.logAnswered = true;
+    const list = Object.keys(CALL.tiles).filter(x => x !== rid);
+    sendTo(rid, { t: "call-roster", cid: d.cid, list });
+    if (!CALL.tiles[rid]) addTile(rid, (contacts[rid] || {}).nick || rid, (contacts[rid] || {}).avatar);
+  }
+  function onRoster(rid, d) {
+    (d.list || []).forEach(pid => { if (pid !== P.id && !CALL.calls[pid]) mediaCall(pid); });
+  }
+  function mediaCall(pid) {
+    if (!S.peer || !CALL.stream) return;
+    const c = S.peer.call(PREFIX + pid, CALL.stream, { metadata: { cid: CALL.cid } });
+    if (c) { CALL.calls[pid] = c; wireCall(c, pid); }
+  }
+  function onMediaCall(c) {
+    if (!CALL.on || !CALL.stream) { try { c.close(); } catch (e) {} return; }
+    const pid = uidOf(c.peer);
+    c.answer(CALL.stream);
+    CALL.calls[pid] = c;
+    wireCall(c, pid);
+    addTile(pid, (contacts[pid] || {}).nick || pid, (contacts[pid] || {}).avatar);
+  }
+  function wireCall(c, pid) {
+    c.on("stream", remote => {
+      const t = addTile(pid, (contacts[pid] || {}).nick || pid, (contacts[pid] || {}).avatar);
+      t.video.srcObject = remote;
+      t.video.play().catch(() => {});
+      t.audio.srcObject = remote;
+      t.audio.play().catch(() => {});
+      t.el.querySelector(".ph").style.display = "none";
+      applySink();
+      analyze(pid, remote);
+    });
+    c.on("close", () => removeTile(pid));
+    c.on("error", () => removeTile(pid));
+  }
+  function addTile(pid, name, avatar) {
+    if (CALL.tiles[pid]) return CALL.tiles[pid];
+    const el = document.createElement("div");
+    el.className = "tile"; el.dataset.pid = pid;
+    el.innerHTML = '<div class="ph">' + (avatar ? '<img src="' + esc(avatar) + '" style="width:84px;height:84px;border-radius:50%;object-fit:cover">' : '<div class="avatar-fallback">' + esc((name || "?").slice(0, 1).toUpperCase()) + "</div>") + "</div>" +
+      '<video autoplay playsinline></video><div class="tile-name">' + esc(name || pid) + "</div>";
+    $("videoGrid").appendChild(el);
+    const audio = new Audio(); audio.autoplay = true; audio.style.display = "none"; document.body.appendChild(audio);
+    const vid = el.querySelector("video");
+    vid.autoplay = true; vid.setAttribute("playsinline", ""); vid.setAttribute("webkit-playsinline", "");
+    const t = { el, video: vid, audio, name };
+    CALL.tiles[pid] = t;
+    $("videoGrid").classList.toggle("single", Object.keys(CALL.tiles).length === 1);
+    if (typeof layoutSpeaker === "function") setTimeout(layoutSpeaker, 0);
+    return t;
+  }
+  function removeTile(pid) {
+    const t = CALL.tiles[pid]; if (!t) return;
+    try { t.audio.pause(); t.audio.srcObject = null; t.audio.remove(); } catch (e) {}
+    t.el.remove(); delete CALL.tiles[pid];
+    if (SPEAK.pinned === pid) SPEAK.pinned = null;
+    if (typeof layoutSpeaker === "function") setTimeout(layoutSpeaker, 0);
+    if (CALL.analyzing && CALL.analyzing[pid]) { try { const bx = CALL.analyzing[pid]; if (!bx.closed) { bx.closed = true; bx.ctx.close(); } } catch (e) {} delete CALL.analyzing[pid]; }
+    if (!Object.keys(CALL.tiles).length && CALL.on && CALL.state !== "calling") { /* bekle */ }
+  }
+  function analyze(pid, stream) {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      CALL.analyzing = CALL.analyzing || {};
+      if (CALL.analyzing[pid]) return;
+      if (!CALL._acMuted) { /* ses izi susturulmaz */ }
+      const ctx = new AC(), src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser();
+      an.fftSize = 512; src.connect(an);
+      const data = new Uint8Array(an.frequencyBinCount);
+      const box = { ctx, closed: false };
+      CALL.analyzing[pid] = box;
+      const loop = () => {
+        if (!CALL.tiles[pid] || !CALL.on) { try { if (!box.closed) { box.closed = true; ctx.close(); } } catch (e) {} return; }
+        an.getByteFrequencyData(data);
+        let sum = 0; for (let i = 0; i < data.length; i++) sum += data[i];
+        const lvl = sum / data.length;
+        CALL.tiles[pid].el.classList.toggle("speaking", lvl > 14);
+        if (lvl > 14) { CALL.lastSpeakerPid = pid; CALL.lastSpeakerTs = Date.now(); }
+        setTimeout(loop, 260);
+      };
+      loop();
+    } catch (e) {}
+  }
+  /* ---- konuşmacı odaklı sahne ---- */
+  const SPEAK = { main: null, pinned: null, timer: null };
+  function layoutSpeaker() {
+    const grid = $("videoGrid"); if (!grid) return;
+    const pids = Object.keys(CALL.tiles);
+    if (pids.length < 2) { grid.classList.remove("speaker-mode"); pids.forEach(p => { CALL.tiles[p].el.classList.remove("main", "strip", "pinned"); }); return; }
+    grid.classList.add("speaker-mode");
+    let mainPid = SPEAK.pinned && CALL.tiles[SPEAK.pinned] ? SPEAK.pinned : null;
+    if (!mainPid) mainPid = (CALL.lastSpeakerPid && CALL.tiles[CALL.lastSpeakerPid]) ? CALL.lastSpeakerPid : pids[0];
+    SPEAK.main = mainPid;
+    let strip = grid.querySelector(".film-strip");
+    if (!strip) { strip = document.createElement("div"); strip.className = "film-strip"; grid.appendChild(strip); }
+    // ana tile
+    const mainT = CALL.tiles[mainPid];
+    mainT.el.classList.add("main"); mainT.el.classList.remove("strip");
+    mainT.el.classList.toggle("pinned", SPEAK.pinned === mainPid);
+    grid.insertBefore(mainT.el, grid.firstChild);
+    // diğerleri film şeridine
+    pids.filter(p => p !== mainPid).forEach(p => {
+      const t = CALL.tiles[p];
+      t.el.classList.remove("main"); t.el.classList.add("strip");
+      t.el.classList.toggle("pinned", SPEAK.pinned === p);
+      if (t.el.parentNode !== strip) strip.appendChild(t.el);
+      t.el.onclick = () => { SPEAK.pinned = SPEAK.pinned === p ? null : p; layoutSpeaker(); };
+    });
+    mainT.el.onclick = () => { SPEAK.pinned = SPEAK.pinned === mainPid ? null : mainPid; layoutSpeaker(); };
+  }
+  function startSpeakerLoop() {
+    if (SPEAK.timer) return;
+    SPEAK.timer = setInterval(() => {
+      if (!CALL.on) { clearInterval(SPEAK.timer); SPEAK.timer = null; return; }
+      if (SPEAK.pinned && !CALL.tiles[SPEAK.pinned]) SPEAK.pinned = null;
+      // konuşmacı değişti mi? (son 1.2 sn içinde konuşan)
+      const recent = CALL.lastSpeakerPid && Date.now() - (CALL.lastSpeakerTs || 0) < 1200;
+      if (!SPEAK.pinned && recent && CALL.lastSpeakerPid !== SPEAK.main) layoutSpeaker();
+      else if (!recent && !SPEAK.main) layoutSpeaker();
+    }, 500);
+  }
+  function resetSpeaker() {
+    if (SPEAK.timer) clearInterval(SPEAK.timer);
+    SPEAK.timer = null; SPEAK.main = null; SPEAK.pinned = null; CALL.lastSpeakerPid = null;
+    const g = $("videoGrid"); if (g) g.classList.remove("speaker-mode");
+  }
+
+  /* ---- kamera değiştirme (ön / arka) ---- */
+  CALL.facing = "user";
+  async function flipCamera() {
+    if (!CALL.on || CALL.kind !== "video" || !CALL.stream) return;
+    if (CALL.screen) return toast("Ekran paylaşımı açıkken kamera değiştirilemez", "err");
+    const next = CALL.facing === "user" ? "environment" : "user";
+    let ns;
+    try {
+      ns = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: next } } });
+    } catch (e) {
+      try { ns = await navigator.mediaDevices.getUserMedia({ video: { facingMode: next } }); }
+      catch (e2) { return toast("Bu cihazda diğer kamera bulunamadı", "err"); }
+    }
+    const newTrack = ns.getVideoTracks()[0]; if (!newTrack) return;
+    // SES İZİNE DOKUNMA: görüşme boyunca tek MediaStreamTrack olarak kalır
+    const audioTracks = CALL.stream.getAudioTracks();
+    const oldTracks = CALL.stream.getVideoTracks();
+    oldTracks.forEach(t => { CALL.stream.removeTrack(t); t.stop(); });
+    CALL.stream.addTrack(newTrack);
+    if (CALL.camOff) newTrack.enabled = false;
+    CALL.facing = next;
+    Object.values(CALL.calls).forEach(c => {
+      try { const s = c.peerConnection.getSenders().find(x => x.track && x.track.kind === "video") || c.peerConnection.getSenders().find(x => x.track === null); s && s.replaceTrack(newTrack); } catch (e) {}
+    });
+    $("selfVideo").srcObject = CALL.stream;
+    $("selfVideo").play().catch(() => {});
+    // ses izleri hâlâ yerinde mi? (kesinti koruması)
+    if (audioTracks.length && CALL.stream.getAudioTracks().length === 0) {
+      audioTracks.forEach(t => { try { CALL.stream.addTrack(t); } catch (e) {} });
+    }
+    applyZoom();
+    toast(next === "environment" ? "Arka kamera" : "Ön kamera", "ok");
+  }
+
+  function updateCallTimer() {
+    const s = Math.floor((Date.now() - CALL.start) / 1000);
+    $("callTimer").textContent = pad2(Math.floor(s / 60)) + ":" + pad2(s % 60);
+  }
+  function endCall(send) {
+    if (window.P2PFeat && CALL.on && CALL.logPeer) {
+      const answered = !!CALL.logAnswered;
+      const durSec = answered && CALL.start ? (Date.now() - CALL.start) / 1000 : 0;
+      window.P2PFeat.logCall({ peer: CALL.logPeer, dir: CALL.logDir || "out", answered, durSec, kind: CALL.logKind || "audio" });
+      CALL.logPeer = null;
+    }
+    if (send !== false) {
+      Object.keys(CALL.calls).forEach(pid => sendTo(pid, { t: "call-end", cid: CALL.cid }));
+      if (CALL.cid) broadcast({ t: "call-end", cid: CALL.cid });
+    }
+    Object.keys(CALL.calls).forEach(pid => { try { CALL.calls[pid].close(); } catch (e) {} });
+    Object.keys(CALL.tiles).forEach(removeTile);
+    if (CALL.stream) CALL.stream.getTracks().forEach(t => t.stop());
+    if (CALL.screen) CALL.screen.getTracks().forEach(t => t.stop());
+    clearInterval(CALL.timer);
+    Object.assign(CALL, { on: false, cid: null, stream: null, screen: null, calls: {}, tiles: {}, timer: null, state: "" });
+    $("callOverlay").classList.add("hidden");
+    $("callChatPanel").classList.add("hidden");
+    SND.ring("audio", false);
+  }
+  function toggleMic() {
+    if (!CALL.stream) return;
+    CALL.muted = !CALL.muted;
+    CALL.stream.getAudioTracks().forEach(t => t.enabled = !CALL.muted);
+    $("micBtn").classList.toggle("off", CALL.muted);
+    $("micBtn").textContent = CALL.muted ? "🔇" : "🎙️";
+  }
+  function toggleCam() {
+    if (!CALL.stream) return;
+    CALL.camOff = !CALL.camOff;
+    CALL.stream.getVideoTracks().forEach(t => t.enabled = !CALL.camOff);
+    $("camBtn").classList.toggle("off", CALL.camOff);
+    $("camBtn").textContent = CALL.camOff ? "🚫" : "📹";
+    $("selfVideo").classList.toggle("off", CALL.camOff);
+  }
+  async function toggleShare() {
+    if (!CALL.on) return;
+    if (CALL.screen) { // kapat
+      CALL.screen.getTracks().forEach(t => t.stop());
+      CALL.screen = null;
+      const cam = CALL.stream.getVideoTracks()[0];
+      Object.values(CALL.calls).forEach(c => { try { const s = c.peerConnection.getSenders().find(x => x.track && x.track.kind === "video"); s && cam && s.replaceTrack(cam); } catch (e) {} });
+      if (cam) $("selfVideo").srcObject = CALL.stream;
+      $("shareBtn").classList.remove("on");
+      broadcast({ t: "call-hand", cid: CALL.cid, from: P.id, on: false, name: P.nick });
+      toast(T("shareOff"));
+      return;
+    }
+    try {
+      CALL.screen = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+    } catch (e) { return; }
+    const track = CALL.screen.getVideoTracks()[0];
+    Object.values(CALL.calls).forEach(c => { try { const s = c.peerConnection.getSenders().find(x => x.track && x.track.kind === "video"); s && s.replaceTrack(track); } catch (e) {} });
+    $("selfVideo").srcObject = CALL.screen;
+    $("shareBtn").classList.add("on");
+    track.onended = () => { if (CALL.screen) toggleShare(); };
+    toast(T("shareOn"), "ok");
+  }
+  function toggleHand() {
+    CALL.hand = !CALL.hand;
+    $("handBtn").classList.toggle("on", CALL.hand);
+    broadcast({ t: "call-hand", cid: CALL.cid, from: P.id, on: CALL.hand, name: P.nick });
+    setHand(P.id, CALL.hand, "Siz");
+  }
+  function setHand(pid, on, name) {
+    const t = CALL.tiles[pid];
+    if (t) {
+      let h = t.el.querySelector(".hand");
+      if (on && !h) { h = document.createElement("div"); h.className = "hand"; h.textContent = "✋"; t.el.appendChild(h); }
+      if (!on && h) h.remove();
+    }
+    if (on) toast((name || "Katılımcı") + " el kaldırdı ✋");
+  }
+  function addCallChat(name, text, mine) {
+    const d = document.createElement("div"); d.className = "cm";
+    d.innerHTML = "<b>" + esc(name) + "</b>" + esc(text);
+    $("callChatList").appendChild(d);
+    $("callChatList").scrollTop = 1e9;
+  }
+  function applySink() {
+    const sel = $("speakerSelect"); if (!sel || !sel.value) return;
+    Object.values(CALL.tiles).forEach(t => {
+      if (t.audio.setSinkId) t.audio.setSinkId(sel.value).catch(() => {});
+      if (t.video.setSinkId) t.video.setSinkId(sel.value).catch(() => {});
+    });
+  }
+  async function fillSpeakers() {
+    const sel = $("speakerSelect");
+    try {
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      const outs = devs.filter(d => d.kind === "audiooutput");
+      sel.innerHTML = outs.map((d, i) => '<option value="' + d.deviceId + '">' + esc(d.label || ("Çıkış " + (i + 1))) + "</option>").join("") || '<option value="">Varsayılan</option>';
+      sel.classList.toggle("hidden", outs.length < 2);
+    } catch (e) { sel.classList.add("hidden"); }
+  }
+
+  /* ---------------- PIN / kilit ---------------- */
+  function lockScreen() {
+    if (!P.pin) { toast("Önce profil ayarlarından PIN belirleyin", "err"); return; }
+    S.locked = true; S.pinBuf = "";
+    $("lockScreen").classList.remove("hidden");
+    paintPin();
+  }
+  function paintPin() {
+    $$("#pinDots i").forEach((i, k) => i.classList.toggle("on", k < S.pinBuf.length));
+    $("pinErr").textContent = "";
+  }
+  function unlockCheck() {
+    if (S.pinBuf === P.pin) {
+      S.locked = false; $("lockScreen").classList.add("hidden"); S.pinBuf = ""; paintPin();
+    } else {
+      $("pinErr").textContent = T("pinWrong"); S.pinBuf = ""; paintPin();
+      setTimeout(() => paintPin(), 400);
+    }
+  }
+
+  /* ---------------- modal yardımcı ---------------- */
+  function openModal(id) { const el = $(id); if (el) el.classList.remove("hidden"); }
+  function closeModal(id) { const el = $(id); if (el) el.classList.add("hidden"); }
+  function closeAllModals() { $$(".modal").forEach(m => m.classList.add("hidden")); }
+
+  let menuItems = [];
+  function openMenu(anchor, items) {
+    const m = $("chatMenu");
+    m.innerHTML = "";
+    items.forEach(it => {
+      const b = document.createElement("button");
+      b.textContent = it.label; if (it.cls) b.className = it.cls;
+      b.onclick = () => { m.classList.add("hidden"); it.fn(); };
+      m.appendChild(b);
+    });
+    const r = anchor.getBoundingClientRect();
+    m.classList.remove("hidden");
+    const mw = m.offsetWidth, mh = m.offsetHeight;
+    m.style.left = Math.min(window.innerWidth - mw - 10, Math.max(8, r.right - mw)) + "px";
+    m.style.top = Math.min(window.innerHeight - mh - 10, r.bottom + 6) + "px";
+  }
+
+  /* ---------------- profil ---------------- */
+  // Gerçek ağ durumu: navigator.onLine + PeerJS open/disconnected
+  function netState() {
+    const on = (typeof navigator !== "undefined") ? navigator.onLine !== false : true;
+    const peerOk = !!(S.peer && S.peer.open && !S.peer.disconnected);
+    if (!on || !peerOk) return { online: false, label: "🔴 Çevrimdışı (Bağlanıyor...)", cls: "off" };
+    if (P && P.presence === "invisible") return { online: true, label: "🟢 Çevrimiçi · Görünmez", cls: "on" };
+    return { online: true, label: "🟢 Çevrimiçi", cls: "on" };
+  }
+  function paintNetBadge() {
+    const info = document.querySelector(".me-info"); if (!info) return;
+    let b = document.getElementById("meNetBadge");
+    if (!b) { b = document.createElement("div"); b.id = "meNetBadge"; b.className = "me-net"; info.appendChild(b); }
+    const st = netState();
+    b.textContent = st.label;
+    b.className = "me-net " + st.cls;
+    const foot = $("peerState");
+    if (foot) foot.textContent = st.online ? "bağlı" : "bağlanıyor…";
+  }
+  function paintProfileUI() {
+    if (!P) return;
+    paintPfp($("meAvatar"), P.avatar, P.nick);
+    $("meName").textContent = P.nick || "—";
+    $("meSlogan").textContent = P.slogan || "";
+    const s = st(P.status);
+    $("meStatusDot").style.background = s.dot;
+    $("statusChipDot").className = "dot " + s.color;
+    $("statusChipText").textContent = T(s.label);
+    $("meName").style.opacity = "1";
+    if (P.status === "dnd") $("meSlogan").title = T("dndOn");
+    paintNetBadge();
+    renderQR();
+  }
+  function openProfile(tab) {
+    $("profNick").value = P.nick || "";
+    $("profSlogan").value = P.slogan || "";
+    $("profPhone").value = P.phone || "";
+    paintPfp($("profAvatar"), P.avatar, P.nick);
+    $$("#profStatusPicker .st-opt").forEach(b => b.classList.toggle("on", b.dataset.status === P.status));
+    $$("#themeSeg button").forEach(b => b.classList.toggle("on", b.dataset.themeVal === meta.theme));
+    $("profLang").value = I18N.getLang() || "tr";
+    $("locToggle").checked = !!P.shareLoc;
+    $("sndMsg").value = (P.sounds && P.sounds.msg) || "crystal";
+    $("sndCall").value = (P.sounds && P.sounds.call) || "corporate";
+    $("sndVideo").value = (P.sounds && P.sounds.video) || "meeting";
+    $("pinToggle").checked = !!P.pin;
+    $("autoLockToggle").checked = !!P.autoLock;
+    $("pinInput").value = "";
+    renderBlockedList();
+    renderQR();
+    switchTab(tab || "tabProfile");
+    openModal("profileModal");
+  }
+  function switchTab(id) {
+    $$("#profTabs .tab").forEach(t => t.classList.toggle("active", t.dataset.tab === id));
+    $$(".tab-panel").forEach(p => p.classList.toggle("active", p.id === id));
+  }
+  function renderBlockedList() {
+    const ul = $("blockedList"); if (!ul) return;
+    const ids = Object.keys(blocked);
+    if (!ids.length) { ul.innerHTML = '<li class="muted" style="background:transparent;padding-left:0">Engellenen yok</li>'; return; }
+    ul.innerHTML = "";
+    ids.forEach(id => {
+      const li = document.createElement("li");
+      li.innerHTML = "<span>" + esc(blocked[id].nick || id) + '</span><button class="btn ghost sm">' + T("unblock") + "</button>";
+      li.querySelector("button").onclick = () => { delete blocked[id]; save("p2p_blocked", blocked); renderBlockedList(); renderAll(); };
+      ul.appendChild(li);
+    });
+  }
+  async function saveProfile() {
+    const nick = $("profNick").value.trim() || P.nick;
+    const phone = $("profPhone").value.trim();
+    const slogan = $("profSlogan").value.trim();
+    const oldId = P.id;
+    P.nick = nick; P.slogan = slogan;
+    if ($("profPresence")) P.presence = $("profPresence").value === "invisible" ? "invisible" : "online";
+    if (P.avatarTemp) { P.avatar = P.avatarTemp; P.avatarTemp = null; }
+    if (phone !== (P.phone || "")) {
+      P.phone = phone;
+      const nid = await phoneToId(phone);
+      if (nid && nid !== P.id) {
+        P.id = nid;
+        broadcast({ t: "idchg", oldId: oldId, newId: nid });
+        setTimeout(() => { startPeer(); }, 350);
+      }
+    }
+    save("p2p_profile_v2", P);
+    broadcast({ t: "prof", nick: P.nick, avatar: P.avatar, slogan: P.slogan, status: P.status });
+    paintProfileUI(); renderAll();
+    toast("Profil kaydedildi", "ok");
+  }
+  function setStatus(k) {
+    P.status = k; save("p2p_profile_v2", P);
+    paintProfileUI();
+    broadcast({ t: "prof", nick: P.nick, avatar: P.avatar, slogan: P.slogan, status: P.status });
+  }
+  async function setLocation(on) {
+    if (on) {
+      if (!confirm(T("locConfirm"))) { $("locToggle").checked = false; return; }
+      P.shareLoc = true;
+    } else P.shareLoc = false;
+    save("p2p_profile_v2", P);
+    if (P.shareLoc) { startLoc(); toast(T("locOn"), "ok"); } else { stopLoc(); toast(T("locOff")); }
+  }
+
+  /* ---------------- engelle / sil ---------------- */
+  function blockChat(cid) {
+    if (cid.indexOf("g:") === 0) return leaveGroup(cid);
+    blocked[cid] = { id: cid, nick: (contacts[cid] || {}).nick || cid };
+    save("p2p_blocked", blocked);
+    delete contacts[cid]; save("p2p_contacts", contacts);
+    if (S.conns[cid]) { try { S.conns[cid].send({ t: "blocked" }); S.conns[cid].close(); } catch (e) {} delete S.conns[cid]; }
+    closeChat(); toast(T("blocked"), "ok"); renderAll();
+  }
+  let delTarget = null;
+  function openDeleteContact(cid) {
+    if (!cid) return;
+    if (cid.indexOf("g:") === 0) return removeChat(cid);   // gruplarda onay gerekmez
+    delTarget = cid;
+    openModal("deleteContactModal");
+  }
+  function deleteContactConfirm(alsoBlock) {
+    const cid = delTarget; delTarget = null;
+    closeModal("deleteContactModal");
+    if (!cid) return;
+    if (alsoBlock) { blockChat(cid); return; }   // blockChat: kişiyi siler + engeller
+    removeChat(cid);                             // sadece sil (tekrar istek atılabilir)
+  }
+  function removeChat(cid) {
+    if (cid.indexOf("g:") === 0) { delete groups[cid.slice(2)]; }
+    else { delete contacts[cid]; if (S.conns[cid]) { try { S.conns[cid].close(); } catch (e) {} delete S.conns[cid]; } }
+    delete msgs[cid]; delete unread[cid];
+    saveAll(); closeChat(); renderAll(); toast(T("removed"), "ok");
+  }
+
+  /* ---------------- QR tarama ---------------- */
+  let scanStream = null, scanRaf = null;
+  async function startScan() {
+    if (scanStream) return stopScan();
+    try { scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }); }
+    catch (e) { return toast(T("camErr"), "err"); }
+    const v = $("qrVideo");
+    v.classList.remove("hidden"); $("scanHint").classList.remove("hidden");
+    v.srcObject = scanStream;
+    try { await v.play(); } catch (e) {}
+    const cv = document.createElement("canvas"), ctx = cv.getContext("2d");
+    let frames = 0;
+    const tick = () => {
+      if (!scanStream) return;
+      if (v.readyState === v.HAVE_ENOUGH_DATA && window.jsQR) {
+        cv.width = v.videoWidth; cv.height = v.videoHeight;
+        ctx.drawImage(v, 0, 0, cv.width, cv.height);
+        const img = ctx.getImageData(0, 0, cv.width, cv.height);
+        const code = jsQR(img.data, img.width, img.height);
+        if (code && code.data) {
+          const data = code.data.trim();
+          const id = data.indexOf("P2PS:") === 0 ? data.slice(5) : data.indexOf("P2PT:") === 0 ? data.slice(5) : null;
+          if (id) { stopScan(); closeModal("addContactModal"); toast(T("scanOk"), "ok"); requestConnect(id); return; }
+        }
+      }
+      if (++frames > 2200) { stopScan(); toast(T("scanNone"), "err"); return; }
+      scanRaf = requestAnimationFrame(tick);
+    };
+    tick();
+  }
+  function stopScan() {
+    if (scanRaf) cancelAnimationFrame(scanRaf);
+    if (scanStream) scanStream.getTracks().forEach(t => t.stop());
+    scanStream = null;
+    $("qrVideo").classList.add("hidden"); $("scanHint").classList.add("hidden");
+  }
+
+  /* ---------------- render ---------------- */
+  window.P2PRefresh = function () {
+    try { contacts = load("p2p_contacts", {}); } catch (e) {}
+    renderAll(); renderChatList();
+  };
+  function renderAll() {
+    if (!P) return;
+    paintProfileUI();
+    renderChatList();
+    if (S.activeChat) { renderChatHead(); renderSchedStrip(); }
+    I18N.applyI18n();
+  }
+
+  /* ---------------- olaylar ---------------- */
+  function wire() {
+    // dil
+    $$(".lang-btn").forEach(b => b.onclick = () => { I18N.setLang(b.dataset.lang); showScreen(P ? "appScreen" : "onboardScreen"); if (P) enterApp(); });
+
+    // onboarding
+    $("onboardAvatarPick").onclick = () => pickImage(src => { $("onboardAvatar").src = src; $("onboardAvatar").style.display = "block"; S.avatarTemp = src; });
+    $("onboardSave").onclick = async () => {
+      const nick = $("onboardNick").value.trim();
+      if (!nick) return toast("Lütfen bir ad girin", "err");
+      const phone = $("onboardPhone").value.trim();
+      const id = (await phoneToId(phone)) || randId(10);
+      P = { id, nick, avatar: S.avatarTemp || "", slogan: "", status: "available", phone,
+        shareLoc: false, pin: "", autoLock: false, sounds: { msg: "crystal", call: "corporate", video: "meeting" } };
+      save("p2p_profile_v2", P);
+      enterApp();
+    };
+
+    // tema
+    $("themeBtn").onclick = () => applyTheme(meta.theme === "dark" ? "light" : "dark");
+
+    // profil
+    $("profileBtn").onclick = () => openProfile();
+    $("myQrBtn").onclick = () => { renderQR(); openModal("qrModal"); };
+    $("profAvatarPick").onclick = () => pickImage(src => { P.avatarTemp = src; setAvatar($("profAvatar"), src, P.nick); });
+    $("profSave").onclick = saveProfile;
+    $$("#profStatusPicker .st-opt").forEach(b => b.onclick = () => {
+      P.status = b.dataset.status; save("p2p_profile_v2", P);
+      $$("#profStatusPicker .st-opt").forEach(x => x.classList.toggle("on", x === b));
+      paintProfileUI(); broadcast({ t: "prof", nick: P.nick, avatar: P.avatar, slogan: P.slogan, status: P.status });
+    });
+    $$("#profTabs .tab").forEach(t => t.onclick = () => switchTab(t.dataset.tab));
+    $$("#themeSeg button").forEach(b => b.onclick = () => applyTheme(b.dataset.themeVal));
+    $("profLang").onchange = e => { I18N.setLang(e.target.value); renderAll(); };
+    $("copyIdBtn").onclick = () => copyText(P.id);
+    $("shareQrBtn").onclick = () => { renderQR(); openModal("qrModal"); };
+    $("locToggle").onchange = e => setLocation(e.target.checked);
+    $("sndMsg").onchange = e => { P.sounds.msg = e.target.value; save("p2p_profile_v2", P); SND.msg(e.target.value); };
+    $("sndCall").onchange = e => { P.sounds.call = e.target.value; save("p2p_profile_v2", P); };
+    $("sndVideo").onchange = e => { P.sounds.video = e.target.value; save("p2p_profile_v2", P); };
+    $$("[data-preview]").forEach(b => b.onclick = () => {
+      const k = b.dataset.preview;
+      if (k === "msg") SND.msg(P.sounds.msg);
+      else { SND.ring(k, true); setTimeout(() => SND.ring(k, false), 3600); }
+    });
+    $("pinToggle").onchange = e => { if (!e.target.checked) { P.pin = ""; save("p2p_profile_v2", P); } else { $("pinInput").focus(); } };
+    $("pinSaveBtn").onclick = () => {
+      const v = $("pinInput").value.replace(/\D/g, "");
+      if (v.length !== 4) return toast(T("pinBad"), "err");
+      P.pin = v; save("p2p_profile_v2", P); $("pinToggle").checked = true; $("pinInput").value = "";
+      toast(T("pinSaved"), "ok");
+    };
+    $("autoLockToggle").onchange = e => { P.autoLock = e.target.checked; save("p2p_profile_v2", P); };
+    $("wipeBtn").onclick = () => { if (confirm(T("wipe"))) { localStorage.clear(); indexedDB.deleteDatabase("p2p_files_v1"); location.reload(); } };
+    $("lockBtn").onclick = () => lockScreen();
+
+    // durum çipi
+    $("statusChip").onclick = e => openMenu($("statusChip"), ["available", "busy", "occupied", "dnd"].map(k => ({
+      label: (k === "dnd" ? "🔴 " : k === "busy" ? "🟡 " : k === "occupied" ? "🟠 " : "🟢 ") + T(st(k).label),
+      fn: () => setStatus(k)
+    })));
+
+    // arama
+    $("chatSearch").oninput = e => { S.search = e.target.value; renderChatList(); };
+
+    // yeni kişi
+    $("addContactBtn").onclick = () => { $("addPhone").value = ""; openModal("addContactModal"); setTimeout(() => $("addPhone").focus(), 100); };
+    $("addByPhoneBtn").onclick = async () => { const v = $("addPhone").value.trim(); if (!v) return; await addByPhone(v); closeModal("addContactModal"); };
+    $("addPhone").onkeydown = e => { if (e.key === "Enter") $("addByPhoneBtn").click(); };
+    $("scanQrBtn").onclick = startScan;
+
+    // yeni grup
+    $("newGroupBtn").onclick = () => openGroupModal();
+    $("createGroupBtn").onclick = createGroup;
+    $("groupAvatarPick").onclick = () => pickImage(src => { S.groupAvatarTemp = src; $("groupAvatar").src = src; });
+
+    // gelen istek
+    $("acceptBtn").onclick = () => {
+      const r = S.pendingReq; if (!r) return;
+      contacts[r.id] = { id: r.id, nick: r.nick, avatar: r.avatar, slogan: r.slogan, status: "available", ts: Date.now() };
+      save("p2p_contacts", contacts);
+      if (r.conn) { S.conns[r.id] = r.conn; try { r.conn.send({ t: "accept", nick: P.nick, avatar: P.avatar, slogan: P.slogan, status: P.status }); } catch (e) {} }
+      S.reqs = S.reqs.filter(x => x.id !== r.id);
+      closeModal("incomingReqModal"); renderAll(); openChat(r.id);
+    };
+    $("rejectBtn").onclick = () => {
+      const r = S.pendingReq; if (!r) return;
+      try { r.conn.send({ t: "reject" }); setTimeout(() => r.conn.close(), 250); } catch (e) {}
+      S.reqs = S.reqs.filter(x => x.id !== r.id);
+      closeModal("incomingReqModal");
+    };
+
+    // sohbet üst bar
+    $("flipCamBtn").onclick = () => flipCamera();
+    const bind = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
+    bind("zoomOutBtn", () => zoomBy(-0.5));
+    bind("zoomInBtn", () => zoomBy(+0.5));
+    bind("fitBtn", () => setVideoFit(CALL.fit === "cover" ? "contain" : "cover"));
+    bind("speakerBtn", () => toggleSpeaker());
+    bind("swapBtn", () => swapSelfMain());
+    try { initSelfDrag(); setVideoFit("contain"); } catch (e) {}
+    $("audioCallBtn").onclick = () => startCall("audio");
+    $("videoCallBtn").onclick = () => startCall("video");
+    $("chatInfoBtn").onclick = () => S.activeChat && openInfo(S.activeChat);
+    $("chatMenuBtn").onclick = e => {
+      e.stopPropagation();
+      openMenu($("chatMenuBtn"), [
+        { label: "ℹ️ Kişi / Grup Bilgisi", fn: () => openInfo(S.activeChat) },
+        { label: "🧹 Sohbeti temizle", fn: () => { const c = S.activeChat; if (c) { msgs[c] = []; saveAll(); renderMessages(); toast(T("cleared"), "ok"); } } },
+        { label: "🔒 Ekranı kilitle", fn: lockScreen },
+        { label: "🗑 Kişiyi listeden sil", cls: "danger", fn: () => openDeleteContact(S.activeChat) },
+        { label: "🚫 Engelle", cls: "danger", fn: () => blockChat(S.activeChat) }
+      ]);
+    };
+
+    if ($("locPinBtn")) $("locPinBtn").onclick = () => openLocationDuration();
+    if ($("importContactsBtn")) $("importContactsBtn").onclick = () => importContacts();
+    if ($("manualPhoneBtn")) $("manualPhoneBtn").onclick = () => runManualPhones();
+    $("delOnlyBtn").onclick = () => deleteContactConfirm(false);
+    $("delBlockBtn").onclick = () => deleteContactConfirm(true);
+    $("delMsgMeBtn").onclick = () => confirmDeleteMsg("me");
+    $("delMsgAllBtn").onclick = () => confirmDeleteMsg("all");
+    $("delMsgCancelBtn").onclick = () => { delMsgTarget = null; closeModal("deleteMsgModal"); };
+
+    // 2) Geri butonu + donanım geri tuşu
+    $("backBtn").onclick = () => mobileBack(true);
+
+    // zamanlanmış
+    $("schedStrip").onclick = openSchedList;
+    $("scheduleBtn").onclick = openScheduleModal;
+    $("schedConfirm").onclick = confirmSchedule;
+    $$("#scheduleModal [data-quick]").forEach(b => b.onclick = () => {
+      const q = b.dataset.quick;
+      let d;
+      if (q === "tomorrow") { d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); }
+      else d = new Date(Date.now() + parseInt(q, 10) * 60000);
+      const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+      $("schedDate").value = local.toISOString().slice(0, 16);
+    });
+
+    // besteci
+    $("sendBtn").onclick = sendText;
+    $("msgInput").addEventListener("keydown", e => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendText(); }
+      else { const c = S.activeChat; if (c && Date.now() - (S.typing["_me_" + c] || 0) > 1500) { S.typing["_me_" + c] = Date.now(); if (c.indexOf("g:") < 0) sendTo(c, { t: "typing" }); } }
+    });
+    $("msgInput").addEventListener("input", e => {
+      const el = e.target; el.style.height = "auto"; el.style.height = Math.min(132, el.scrollHeight) + "px";
+    });
+    $("attachBtn").onclick = () => $("fileInput").click();
+    $("fileInput").onchange = e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) sendFiles(f); };
+    $("replyCancel").onclick = hideReply;
+
+    // sürükle-bırak
+    const drop = $("chatPane");
+    ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.style.outline = "2px dashed var(--accent)"; drop.style.outlineOffset = "-10px"; }));
+    ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.style.outline = "none"; }));
+    drop.addEventListener("drop", e => { if (S.activeChat && e.dataTransfer.files.length) sendFiles([...e.dataTransfer.files]); });
+    document.addEventListener("paste", e => {
+      if (!S.activeChat || !e.clipboardData) return;
+      const items = [...e.clipboardData.items].filter(i => i.kind === "file");
+      if (!items.length) return;
+      const files = items.map(i => { const f = i.getAsFile(); if (!f) return null; const ext = (f.type.split("/")[1] || "png").replace("jpeg", "jpg"); return new File([f], "ekran-" + Date.now() + "." + ext, { type: f.type }); }).filter(Boolean);
+      if (files.length) { e.preventDefault(); sendFiles(files); }
+    });
+
+    // ses kaydı
+    let rec = null, chunks = [];
+    $("recordBtn").onclick = async () => {
+      if (rec && rec.state === "recording") { rec.stop(); return; }
+      if (!S.activeChat) return;
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { return toast(T("recDenied"), "err"); }
+      chunks = [];
+      rec = new MediaRecorder(stream);
+      rec.ondataavailable = ev => { if (ev.data && ev.data.size) chunks.push(ev.data); };
+      rec.onstop = () => {
+        stream.getTracks().forEach(t => t.stop());
+        const type = rec.mimeType || "audio/webm";
+        const ext = type.indexOf("ogg") > -1 ? "ogg" : type.indexOf("mp4") > -1 ? "m4a" : "webm";
+        $("recordBtn").textContent = "🎤"; $("recordBtn").classList.remove("off");
+        sendFiles([new File(chunks, "ses-" + Date.now() + "." + ext, { type })]);
+      };
+      rec.start();
+      $("recordBtn").textContent = "⏹"; $("recordBtn").classList.add("off");
+      toast(T("recStart"));
+    };
+
+    // görüşme
+    $("hangupBtn").onclick = () => endCall(true);
+    $("micBtn").onclick = toggleMic;
+    $("camBtn").onclick = toggleCam;
+    $("shareBtn").onclick = toggleShare;
+    $("handBtn").onclick = toggleHand;
+    $("callChatBtn").onclick = () => { $("callChatPanel").classList.toggle("hidden"); fillSpeakers(); };
+    $("callMinBtn").onclick = () => toast("Görüşme arka planda devam ediyor");
+    $("callChatSend").onclick = () => {
+      const v = $("callChatInput").value.trim(); if (!v) return;
+      addCallChat("Siz", v, true);
+      broadcast({ t: "call-chat", cid: CALL.cid, name: P.nick, text: v });
+      $("callChatInput").value = "";
+    };
+    $("callChatInput").onkeydown = e => { if (e.key === "Enter") $("callChatSend").click(); };
+    $("incAccept").onclick = acceptCall;
+    $("incReject").onclick = rejectCall;
+    $("speakerSelect").onchange = applySink;
+    $$("[data-close-callchat]").forEach(b => b.onclick = () => $("callChatPanel").classList.add("hidden"));
+
+    // kilit
+    $$("#keypad button").forEach(b => b.onclick = () => {
+      const k = b.dataset.k;
+      if (k === "clear") S.pinBuf = S.pinBuf.slice(0, -1);
+      else if (k === "ok") { if (S.pinBuf.length === 4) unlockCheck(); }
+      else if (S.pinBuf.length < 4) S.pinBuf += k;
+      paintPin();
+      if (S.pinBuf.length === 4 && k !== "ok") setTimeout(unlockCheck, 140);
+    });
+
+    // modal kapatma
+    $$("[data-close]").forEach(b => b.onclick = () => { closeModal(b.dataset.close); if (b.dataset.close === "addContactModal") stopScan(); });
+    $$(".modal").forEach(m => m.addEventListener("mousedown", e => { if (e.target === m && m.dataset.lock !== "1") m.classList.add("hidden"); }));
+    $("lbClose").onclick = () => $("lightbox").classList.add("hidden");
+    $("lightbox").onclick = e => { if (e.target.id === "lightbox") $("lightbox").classList.add("hidden"); };
+    document.addEventListener("click", e => { if (!e.target.closest("#chatMenu") && !e.target.closest("#chatMenuBtn") && !e.target.closest("#statusChip")) $("chatMenu").classList.add("hidden"); });
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape") { $$(".modal").forEach(m => m.classList.add("hidden")); $("chatMenu").classList.add("hidden"); $("lightbox").classList.add("hidden"); }
+      S.lastAct = Date.now();
+    });
+    document.addEventListener("mousemove", () => S.lastAct = Date.now());
+    // otomatik kilit
+    setInterval(() => {
+      if (P && P.pin && P.autoLock && !S.locked && Date.now() - S.lastAct > 180000) lockScreen();
+    }, 15000);
+    setInterval(schedTick, 1000);
+    setInterval(() => { if (S.activeChat) renderChatHead(); }, 30000);
+  }
+
+  function pickImage(cb) {
+    const inp = document.createElement("input");
+    inp.type = "file"; inp.accept = "image/*";
+    inp.onchange = () => {
+      const f = inp.files && inp.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = () => { resizeImage(r.result, 220, out => cb(out)); };
+      r.readAsDataURL(f);
+    };
+    inp.click();
+  }
+  function resizeImage(dataUrl, max, cb) {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const cv = document.createElement("canvas");
+      cv.width = Math.round(img.width * scale); cv.height = Math.round(img.height * scale);
+      cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+      cb(cv.toDataURL("image/jpeg", 0.82));
+    };
+    img.onerror = () => cb(dataUrl);
+    img.src = dataUrl;
+  }
+
+  /* ---------------- mobil geri tuşu / geri butonu ---------------- */
+  function anyOpenLayer() {
+    const modal = Array.from(document.querySelectorAll(".modal")).find(m => !m.classList.contains("hidden"));
+    if (modal) return { kind: "modal", el: modal };
+    if (!$("lightbox").classList.contains("hidden")) return { kind: "lightbox" };
+    if (!$("chatMenu").classList.contains("hidden")) return { kind: "menu" };
+    if (CALL.on) return { kind: "call" };
+    if (S.activeChat) return { kind: "chat" };
+    return null;
+  }
+  function closeLayer(layer) {
+    if (!layer) return false;
+    if (layer.kind === "modal") {
+      layer.el.classList.add("hidden");
+      if (layer.el.id === "addContactModal") stopScan();
+    } else if (layer.kind === "lightbox") $("lightbox").classList.add("hidden");
+    else if (layer.kind === "menu") $("chatMenu").classList.add("hidden");
+    else if (layer.kind === "call") { if (CALL.on) endCall(true); }
+    else if (layer.kind === "chat") closeChat();
+    return true;
+  }
+  function mobileBack(fromButton) {
+    const layer = anyOpenLayer();
+    if (!layer) return false;
+    if (layer.kind === "chat" && fromButton) { closeLayer(layer); return true; }
+    closeLayer(layer);
+    return true;
+  }
+  function setupHistory() {
+    // Uygulama açılışında bir geçmiş girdisi bırak; geri tuşu bu girdiyi tüketir
+    try { history.replaceState({ p2p: "root" }, ""); history.pushState({ p2p: "guard" }, ""); } catch (e) {}
+    window.addEventListener("popstate", () => {
+      if (!P) return;
+      const layer = anyOpenLayer();
+      if (layer) {
+        // açık katmanı kapat ve guard'ı yeniden kur (uygulama kapanmasın)
+        closeLayer(layer);
+        try { history.pushState({ p2p: "guard" }, ""); } catch (e) {}
+      } else {
+        // hiçbir katman yoksa: guard'ı yeniden bırak (çıkış yalnızca ikinci kez basılırsa)
+        if (!S.exitArmed) {
+          S.exitArmed = true; toast("Çıkmak için tekrar geri tuşuna basın", "err");
+          try { history.pushState({ p2p: "guard" }, ""); } catch (e) {}
+          setTimeout(() => { S.exitArmed = false; }, 2000);
+        } else {
+          // ikinci basış: tarayıcının varsayılan davranışına bırak
+          try { history.back(); } catch (e) {}
+        }
+      }
+    });
+    // Sohbet / modal açıldığında history girdisi ekle (geri ile kapatılabilsin)
+    const origOpen = openModal;
+    window.__p2pPushLayer = () => { try { if (!history.state || history.state.p2p !== "layer") history.pushState({ p2p: "layer" }, ""); } catch (e) {} };
+  }
+
+  function showScreen(id) { $$(".screen").forEach(s => s.classList.toggle("active", s.id === id)); }
+
+  // Supabase'den çevrimdışı mesajları çek ve yerel listeye ekle
+  async function startCloudSync() {
+    if (!(window.P2PCloud && window.P2PCloud.configured())) return;
+    const pull = async () => {
+      try {
+        const rows = await window.P2PCloud.pullQueue();
+        if (!rows || !rows.length) return;
+        const me = P.id;
+        let added = 0;
+        rows.forEach(r => {
+          if (r.sender_id === me) return;
+          const cid = r.sender_id;
+          const list = msgs[cid] = msgs[cid] || [];
+          if (list.some(x => x.id === r.client_msg_id || x.cloudId === r.id)) return;
+          list.push({ id: r.client_msg_id || r.id, cloudId: r.id, me: false, senderId: cid,
+            type: r.kind === "file" ? "file" : (r.kind === "loc" ? "loc" : "text"),
+            text: r.body || "", name: (r.meta && r.meta.fileName) || "",
+            mime: (r.meta && r.meta.mime) || "", fileId: (r.meta && r.meta.fileId) || null,
+            lat: r.meta && r.meta.lat, lng: r.meta && r.meta.lng, addr: r.meta && r.meta.addr,
+            ts: new Date(r.created_at).getTime(), read: !!r.read_at });
+          added++;
+        });
+        if (added) { saveAll(); renderAll(); if (S.activeChat) renderMessages(); }
+        const unreadIds = rows.filter(r => r.sender_id !== me && !r.read_at).map(r => r.id);
+        if (unreadIds.length) window.P2PCloud.markRead(unreadIds).catch(() => {});
+      } catch (e) {}
+    };
+    pull();
+    setInterval(pull, 20000);
+    /* --- varlik (presence): kendim online, arkadaslarin durumunu cek --- */
+    const beat = async () => {
+      try { if (window.P2PCloud.touchPresence) await window.P2PCloud.touchPresence(); } catch (e) {}
+      try {
+        const ids = Object.keys(contacts || {}).filter(x => x.indexOf("g:") !== 0);
+        if (ids.length && window.P2PCloud.presenceMap) {
+          const map = await window.P2PCloud.presenceMap(ids);
+          window.__p2pCloudOnline = map || {};
+          renderChatList(); if (S.activeChat) renderChatHead();
+        }
+      } catch (e) {}
+    };
+    beat();
+    setInterval(beat, 25000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) beat(); });
+    try {
+      window.P2PCloud.subscribe({
+        onMessage: m => { if (m && m.sender_id !== P.id) pull(); },
+        onFriendship: () => {
+          try {
+            if (window.P2PDiscover) {
+              if (window.P2PDiscover.refreshBadge) window.P2PDiscover.refreshBadge();
+              if (window.P2PDiscover.renderFriends) window.P2PDiscover.renderFriends();
+            }
+          } catch (e) {}
+        },
+        onStatus: async st => {
+          try {
+            if (!st || !st.owner_id || st.owner_id === P.id) return;
+            if (!window.P2PFeat || !window.P2PFeat.dbPut) return;
+            const url = await window.P2PCloud.signedUrl(st.media_path);
+            if (!url) return;
+            const resp = await fetch(url);
+            const blob = await resp.blob();
+            await window.P2PFeat.dbPut({
+              id: st.id, owner: st.owner_id, ownerPeer: st.owner_id,
+              kind: st.media_type === "video" ? "video" : (st.media_type === "audio" ? "audio" : "image"),
+              blob, mime: blob.type || "", name: "",
+              ts: new Date(st.created_at).getTime(),
+              expiresAt: new Date(st.expires_at).getTime(),
+              viewers: [], reactions: [], comments: []
+            });
+            if (window.P2PFeat.renderStatusPane) window.P2PFeat.renderStatusPane();
+            else if (window.P2PFeat.renderStatusTab) window.P2PFeat.renderStatusTab();
+            if (window.P2PFeat.refreshBadges) window.P2PFeat.refreshBadges();
+            if (window.P2PFeat.decorateChatRings) window.P2PFeat.decorateChatRings();
+          } catch (e) {}
+        }
+      });
+    } catch (e) {}
+  }
+  function enterApp() {
+    showScreen("appScreen");
+    applyTheme(meta.theme || "dark");
+    startCloudSync();
+    paintProfileUI();
+    window.addEventListener("online", () => { try { paintNetBadge(); } catch (e) {} });
+    window.addEventListener("offline", () => { try { paintNetBadge(); } catch (e) {} });
+    setInterval(() => { try { paintNetBadge(); } catch (e) {} }, 3000);
+    try { startPeer(); } catch (e) { console.warn(e); }
+    renderAll();
+    if (P.shareLoc) startLoc();
+  }
+
+  function init() {
+    applyTheme(meta.theme || "dark");
+    wire();
+    setupHistory();
+    if (!I18N.hasLang()) {
+    const pendingAuth = !!(window.P2PCloud && window.P2PCloud.hasAuthRedirect && window.P2PCloud.hasAuthRedirect());
+    if (!pendingAuth) showScreen("langScreen");
+    else { const _ls = document.getElementById("langScreen"); if (_ls) _ls.classList.remove("active"); }
+  }
+    else if (!P) showScreen("onboardScreen");
+    else enterApp();
+    if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+  document.addEventListener("DOMContentLoaded", init);
+})();
+
+/* =====================================================================
+   ADMIN AYARLARINI UYGULA  (app_settings tablosundan)
+   - theme.custom_css  : siteye ek stil
+   - texts.maintenance : ust duyuru bandi
+   - calls.max_minutes : gorüsme suresi limiti (window.P2P_CALL_MAX_MIN)
+   ===================================================================== */
+(function () {
+  function ready() { return window.P2PCloud && typeof window.P2PCloud.getSettings === "function"; }
+  function banner(txt) {
+    var old = document.getElementById("p2pAdminBanner");
+    if (old) old.remove();
+    if (!txt) return;
+    var d = document.createElement("div");
+    d.id = "p2pAdminBanner";
+    d.textContent = txt;
+    d.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:9998;padding:8px 14px;font:13px/1.4 system-ui,sans-serif;" +
+      "background:#1d3a5c;color:#dceaff;text-align:center;border-bottom:1px solid rgba(120,170,255,.35)";
+    var x = document.createElement("button");
+    x.textContent = "✕";
+    x.setAttribute("aria-label", "Kapat");
+    x.style.cssText = "position:absolute;right:10px;top:6px;background:none;border:0;color:#9fc4f0;font-size:15px;cursor:pointer";
+    x.onclick = function () { d.remove(); };
+    d.appendChild(x);
+    document.body.appendChild(d);
+  }
+  function apply(s) {
+    window.P2P_SETTINGS = s || {};
+    var th = s.theme || {}, tx = s.texts || {}, calls = s.calls || {}, feat = s.features || {};
+    window.P2P_CALL_MAX_MIN = Number(calls.max_minutes || 0);
+    window.P2P_FEATURES = feat;
+    if (th.custom_css) {
+      var st = document.getElementById("p2pAdminCss");
+      if (!st) { st = document.createElement("style"); st.id = "p2pAdminCss"; document.head.appendChild(st); }
+      st.textContent = th.custom_css;
+    }
+    if (tx.maintenance) banner(tx.maintenance);
+    if (feat.statuses === false) {
+      var sb = document.getElementById("statusTab") || document.querySelector('[data-tab="status"]');
+      if (sb) sb.style.display = "none";
+    }
+  }
+  var tries = 0;
+  function run() {
+    if (!ready()) {
+      if (++tries < 20) return setTimeout(run, 1200);
+      return;
+    }
+    try {
+      window.P2PCloud.getSettings().then(apply).catch(function () {});
+    } catch (e) {}
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run);
+  else run();
+})();

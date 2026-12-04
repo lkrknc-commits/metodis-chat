@@ -1,0 +1,786 @@
+/* ==========================================================
+   Modül: 6 (alt sekmeler) · 7 (durum halkası + IndexedDB 24sa)
+          · 10 (arama geçmişi)
+   app.js'in yanında yüklenir; ana dosyaya yalnızca kanca eklenir.
+   Dış bağımlılık yok, Vanilla JS.
+   ========================================================== */
+(function () {
+  "use strict";
+
+  /* ---------- küçük yardımcılar ---------- */
+  const $ = id => document.getElementById(id);
+  // basit bildirim (app.js'teki toast IIFE içinde olduğu için burada yerel)
+  function toastMsg(msg, kind) {
+    try {
+      let el = document.getElementById("featToast");
+      if (!el) {
+        el = document.createElement("div");
+        el.id = "featToast";
+        el.style.cssText = "position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:9999;padding:9px 14px;border-radius:12px;font:600 12.5px/1.3 system-ui,sans-serif;color:#fff;background:#1f2b3d;box-shadow:0 8px 24px rgba(0,0,0,.45);transition:opacity .2s;pointer-events:none;max-width:88vw;text-align:center";
+        document.body.appendChild(el);
+      }
+      el.textContent = msg;
+      el.style.background = kind === "err" ? "#b91c1c" : kind === "ok" ? "#15803d" : "#1f2b3d";
+      el.style.opacity = "1";
+      clearTimeout(el._t);
+      el._t = setTimeout(() => { el.style.opacity = "0"; }, 2200);
+    } catch (e) {}
+  }
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const LS = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  };
+
+  /* =====================================================
+     7) IndexedDB durum deposu (24 saat)
+     ===================================================== */
+  const DAY = 24 * 60 * 60 * 1000;
+  const DB_NAME = "p2p_status_db", STORE = "statuses";
+  let dbp = null;
+  function openDB() {
+    if (dbp) return dbp;
+    dbp = new Promise((res, rej) => {
+      const r = indexedDB.open(DB_NAME, 1);
+      r.onupgradeneeded = () => {
+        const db = r.result;
+        if (!db.objectStoreNames.contains(STORE)) {
+          const st = db.createObjectStore(STORE, { keyPath: "id" });
+          st.createIndex("owner", "owner", { unique: false });
+          st.createIndex("expiresAt", "expiresAt", { unique: false });
+        }
+      };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+    return dbp;
+  }
+  async function tx(mode, fn) {
+    const db = await openDB();
+    return new Promise((res, rej) => {
+      const t = db.transaction(STORE, mode);
+      const st = t.objectStore(STORE);
+      let out; try { out = fn(st); } catch (e) { rej(e); return; }
+      t.oncomplete = () => res(out && out.result !== undefined ? out.result : out);
+      t.onerror = () => rej(t.error);
+    });
+  }
+  const dbPut = rec => tx("readwrite", st => st.put(rec));
+  const dbDel = id => tx("readwrite", st => st.delete(id));
+  const dbGetAll = () => tx("readonly", st => st.getAll());
+
+  // Medya kaydı: { id, owner, kind, blob, mime, ts, expiresAt, viewers:[], reactions:[], comments:[] }
+  // Not: yorum/reaksiyon sohbet mesajlarında da tutulur; durum silinince sohbet kayıtları SİLİNMEZ.
+  async function purgeExpired() {
+    const now = Date.now();
+    const all = await dbGetAll();
+    for (const r of all) if (r.expiresAt <= now) await dbDel(r.id);
+    return all.filter(r => r.expiresAt > now);
+  }
+
+  /* =====================================================
+     7) Dilimli SVG halka (1–10 dilim; izlenen=gri, izlenmeyen=yeşil)
+     ===================================================== */
+  function ringSVG(total, viewedCount, size) {
+    size = size || 56;
+    if (!total) return "";
+    total = Math.max(1, Math.min(10, total));
+    const r = size / 2 - 2.5, cx = size / 2, cy = size / 2;
+    const gap = total === 1 ? 0 : 6;               // derece cinsinden boşluk
+    const seg = 360 / total;
+    let paths = "";
+    for (let i = 0; i < total; i++) {
+      const viewed = i < viewedCount;
+      const color = viewed ? "#8b96a8" : "#25d366";
+      if (total === 1) {
+        // tek medya: kesintisiz tam halka
+        paths += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="3"/>`;
+        continue;
+      }
+      // stroke-dasharray ile her dilim için ayrı kesik yay; aralarında belirgin boşluk
+      const C = 2 * Math.PI * r, arcLen = C / total;
+      const dash = Math.max(1, arcLen - 6), offset = -(i * arcLen);
+      paths += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="3" ` +
+               `stroke-dasharray="${dash.toFixed(2)} ${(C - dash).toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" ` +
+               `transform="rotate(-90 ${cx} ${cy})"/>`;
+    }
+    return `<svg class="status-ring" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true">${paths}</svg>`;
+  }
+  function arc(cx, cy, r, a0, a1) {
+    const rad = a => (a - 90) * Math.PI / 180;
+    const x0 = cx + r * Math.cos(rad(a0)), y0 = cy + r * Math.sin(rad(a0));
+    const x1 = cx + r * Math.cos(rad(a1)), y1 = cy + r * Math.sin(rad(a1));
+    const large = a1 - a0 > 180 ? 1 : 0;
+    return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${large} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+  }
+
+  /* =====================================================
+     6) Alt sekme çubuğu (Sohbetler / Durum / Aramalar)
+     ===================================================== */
+  const TABS = { chats: "chats", status: "status", calls: "calls" };
+  let curTab = "chats";
+  function injectTabBar() {
+    const side = document.querySelector(".sidebar");
+    if (!side || $("tabBar")) return;
+    const bar = document.createElement("nav");
+    bar.id = "tabBar"; bar.className = "tab-bar";
+    bar.innerHTML =
+      '<button class="tb-item active" data-tab="chats"><span class="tb-ico">💬</span><span class="tb-lbl">Sohbetler</span><span class="tb-badge hidden" id="tbChatsBadge">0</span></button>' +
+      '<button class="tb-item" data-tab="status"><span class="tb-ico">⭕</span><span class="tb-lbl">Durum</span><i class="tb-dot hidden" id="tbStatusDot"></i></button>' +
+      '<button class="tb-item" data-tab="calls"><span class="tb-ico">📞</span><span class="tb-lbl">Aramalar</span><span class="tb-badge red hidden" id="tbMissedBadge">0</span></button>';
+    side.appendChild(bar);
+    bar.querySelectorAll(".tb-item").forEach(b => b.addEventListener("click", e => {
+      if (b.dataset.tab === "calls" && e.target.id === "tbMissedBadge") {}
+      showTab(b.dataset.tab);
+    }));
+    // Kırmızı cevapsız rozetine tıklanınca doğrudan Aramalar sekmesi + sayaç sıfırlansın
+    $("tbMissedBadge").addEventListener("click", e => {
+      e.stopPropagation();
+      clearMissed();
+      showTab("calls");
+    });
+    // Durum/Arama içerik paneli
+    const panel = document.createElement("section");
+    panel.id = "tabPanel"; panel.className = "tab-panel-wrap hidden";
+    side.insertBefore(panel, bar);
+    showTab("chats");
+  }
+  function showTab(t) {
+    curTab = t;
+    document.querySelectorAll(".tb-item").forEach(b => b.classList.toggle("active", b.dataset.tab === t));
+    const chatList = $("chatList"), search = document.querySelector(".search-wrap"), panel = $("tabPanel");
+    const isChats = t === "chats";
+    if (chatList) chatList.classList.toggle("hidden", !isChats);
+    if (search) search.classList.toggle("hidden", !isChats);
+    panel.classList.toggle("hidden", isChats);
+    if (t === "status") renderStatusTab();
+    if (t === "calls") renderCallsTab();
+  }
+
+  /* ---------- rozetler ---------- */
+  function setBadge(id, n) {
+    const el = $(id); if (!el) return;
+    el.textContent = n > 99 ? "99+" : String(n);
+    el.classList.toggle("hidden", !n);
+  }
+  function refreshBadges() {
+    // Sohbet okunmamış sayacı: ana uygulamanın unread objesi (localStorage "p2p_unread")
+    const unread = LS.get("p2p_unread", {});
+    const total = Object.values(unread).reduce((a, b) => a + (+b || 0), 0);
+    setBadge("tbChatsBadge", total);
+    setBadge("tbMissedBadge", LS.get("p2p_missed_unread", 0));
+    refreshStatusDot();
+  }
+  async function refreshStatusDot() {
+    const items = await purgeExpired();
+    const mine = ((LS.get("p2p_profile_v2", {}) || {}).id || "");
+    const others = items.filter(x => x.owner !== mine);
+    const unseen = others.some(x => !(x.viewers || []).includes(mine));
+    const dot = $("tbStatusDot"); if (dot) dot.classList.toggle("hidden", !unseen);
+  }
+  function clearMissed() { LS.set("p2p_missed_unread", 0); setBadge("tbMissedBadge", 0); }
+
+  /* =====================================================
+     7) Durum sekmesi: "Durumum" + "Son Güncellemeler"
+     ===================================================== */
+  async function renderStatusTab() {
+    const panel = $("tabPanel"); if (!panel) return;
+    const items = await purgeExpired();
+    const mine = ((LS.get("p2p_profile_v2", {}) || {}).id || "");
+    const contacts = LS.get("p2p_contacts", {});
+    // --- BULUT durumları (arkadaşım çevrimdışı olsa da görünür) ---
+    let cloudItems = [];
+    if (window.P2PCloud && window.P2PCloud.configured()) {
+      try {
+        const rows = await window.P2PCloud.friendStatuses();
+        for (const r of rows) {
+          if (items.some(x => x.id === r.id)) continue;         // yerelde varsa tekrar ekleme
+          const url = await window.P2PCloud.signedUrl(r.media_path);
+          if (!url) continue;
+          const blob = await (await fetch(url)).blob();
+          cloudItems.push({ id: r.id, owner: r.owner_id, kind: r.media_type, blob: blob,
+            mime: blob.type, name: "", ts: new Date(r.created_at).getTime(),
+            expiresAt: new Date(r.expires_at).getTime(), viewers: [], reactions: [], comments: [], cloud: true });
+        }
+      } catch (e) { /* ağ yoksa yerel liste kalır */ }
+    }
+    const allItems = items.concat(cloudItems);
+    const myItems = allItems.filter(x => x.owner === mine);
+    const others = allItems.filter(x => x.owner !== mine);
+
+    // gruplama: sahibe göre
+    const byOwner = {};
+    others.forEach(x => { (byOwner[x.owner] = byOwner[x.owner] || []).push(x); });
+    const owners = Object.keys(byOwner).sort((a, b) => Math.max(...byOwner[b].map(z => z.ts)) - Math.max(...byOwner[a].map(z => z.ts)));
+
+    const myAvatar = (LS.get("p2p_profile_v2", {}) || {}).avatar || "";
+    let h = '<div class="st-section-title">Durumum (My Status)</div>';
+    h += '<div class="st-row mine" id="stMine">' +
+         '<div class="st-avatar-wrap">' +
+           (myItems.length ? ringSVG(myItems.length, 0, 56) : "") +
+           '<div class="st-avatar">' + (myAvatar ? '<img src="' + esc(myAvatar) + '" alt="">' : "🙂") + "</div>" +
+           '<span class="st-plus" data-act="addStatus">＋</span>' +
+         "</div>" +
+         '<div class="st-info"><div class="st-name">Durumum</div>' +
+         '<div class="st-sub">' + (myItems.length ? myItems.length + " durum · " + timeAgo(Math.max(...myItems.map(z => z.ts))) : "Durum ekleyin") + "</div></div>" +
+         (myItems.length ? '<button class="btn ghost xs" data-act="manageStatus">Yönet</button>' : "") +
+         "</div>";
+
+    h += '<div class="st-section-title">Son Güncellemeler</div>';
+    if (!owners.length) h += '<div class="empty-list">Henüz güncelleme yok</div>';
+    owners.forEach(o => {
+      const list = byOwner[o].sort((a, b) => a.ts - b.ts);
+      const viewed = list.filter(x => (x.viewers || []).includes(mine)).length;
+      const c = contacts[o] || {};
+      const latest = list[list.length - 1];
+      h += '<div class="st-row" data-owner="' + esc(o) + '">' +
+           '<div class="st-avatar-wrap">' + ringSVG(list.length, viewed, 56) +
+           '<div class="st-avatar">' + (c.avatar ? '<img src="' + esc(c.avatar) + '" alt="">' : esc((c.nick || "?").slice(0, 1).toUpperCase())) + "</div></div>" +
+           '<div class="st-info"><div class="st-name">' + esc(c.nick || o) + '</div>' +
+           '<div class="st-sub">' + timeAgo(latest.ts) + " · " + list.length + " medya</div></div></div>";
+    });
+    panel.innerHTML = h;
+
+    panel.querySelectorAll("[data-act='addStatus']").forEach(b => b.onclick = e => { e.stopPropagation(); openAddStatusMenu(); });
+    panel.querySelectorAll("[data-act='manageStatus']").forEach(b => b.onclick = () => manageMyStatus(myItems));
+    panel.querySelectorAll(".st-row[data-owner]").forEach(r => r.onclick = () => openStatusViewer(r.dataset.owner, byOwner[r.dataset.owner]));
+    try { decorateChatRings(); } catch (e) {}
+    const mineRow = panel.querySelector("#stMine");
+    if (mineRow) mineRow.onclick = e => {
+      if (e.target.closest("[data-act]") || e.target.closest("button")) return;
+      if (myItems.length) openStatusViewer(mine, myItems.slice().sort((a, b) => a.ts - b.ts));
+      else pickStatusMedia();
+    };
+  }
+  function timeAgo(ts) {
+    const m = Math.floor((Date.now() - ts) / 60000);
+    if (m < 1) return "Az önce";
+    if (m < 60) return m + " dk önce";
+    const h = Math.floor(m / 60); if (h < 24) return h + " sa önce";
+    return Math.floor(h / 24) + " gün önce";
+  }
+
+  /* ---- durum ekleme (max 10 medya; video 10 sn) ---- */
+  function pickStatusMedia(capture) {
+    const inp = document.createElement("input");
+    inp.type = "file"; inp.multiple = !capture;
+    inp.accept = capture === "photo" ? "image/*" : capture === "video" ? "video/*" : "image/*,video/*";
+    if (capture) inp.setAttribute("capture", "environment");
+    inp.onchange = async () => {
+      const mine = ((LS.get("p2p_profile_v2", {}) || {}).id || "");
+      const cur = (await purgeExpired()).filter(x => x.owner === mine);
+      let room = 10 - cur.length;
+      if (room <= 0) return toastMsg("En fazla 10 medya ekleyebilirsiniz", "err");
+      for (const f of Array.from(inp.files).slice(0, room)) {
+        if (f.type.startsWith("video/")) {
+          const dur = await videoDuration(f);
+          if (dur > 50.5) { toastMsg("Videolar en fazla 50 saniye olabilir: " + f.name, "err"); continue; }
+        }
+        const rec = { id: "st_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7), owner: mine,
+          kind: f.type.startsWith("video/") ? "video" : "image", blob: f, mime: f.type, name: f.name,
+          ts: Date.now(), expiresAt: Date.now() + DAY, viewers: [], reactions: [], comments: [] };
+        await dbPut(rec);
+        // P2P: alıcı çevrimiçiyse doğrudan aktar
+        if (typeof window.__p2pBroadcastStatus === "function") window.__p2pBroadcastStatus(rec);
+        // BULUT: 24 saat herkese açık (gönderici çevrimdışı olsa da izlenir)
+        if (window.P2PCloud && window.P2PCloud.configured()) {
+          window.P2PCloud.uploadStatus({ blob: f, type: rec.kind, durationSec: rec.durationSec || 0, musicUrl: rec.musicUrl || "", caption: "" })
+            .catch(e => toastMsg("Durum buluta yüklenemedi: " + (e.message || e), "err"));
+        }
+      }
+      toastMsg("Durum eklendi", "ok");
+      refreshBadges(); renderStatusTab();
+    };
+    inp.click();
+  }
+  function replaceStatusMedia(old) {
+    const inp = document.createElement("input");
+    inp.type = "file"; inp.accept = "image/*,video/*";
+    inp.onchange = async () => {
+      const f0 = inp.files && inp.files[0]; if (!f0) return;
+      if (f0.type.startsWith("video/")) {
+        const dur = await videoDuration(f0);
+        if (dur > 50.5) return toastMsg("Videolar en fazla 50 saniye olabilir", "err");
+      }
+      const mine = ((LS.get("p2p_profile_v2", {}) || {}).id || "");
+      if (old) await dbDel(old.id);
+      const rec = { id: "st_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7), owner: mine,
+        kind: f0.type.startsWith("video/") ? "video" : "image", blob: f0, mime: f0.type, name: f0.name,
+        ts: Date.now(), expiresAt: old ? old.expiresAt : Date.now() + DAY, viewers: [], reactions: [], comments: [] };
+      await dbPut(rec);
+      if (typeof window.__p2pBroadcastStatus === "function") window.__p2pBroadcastStatus(rec);
+      toastMsg("Durum güncellendi", "ok");
+      refreshBadges(); renderStatusTab();
+    };
+    inp.click();
+  }
+  function openAddStatusMenu() {
+    const wrap = document.createElement("div"); wrap.className = "modal";
+    wrap.innerHTML = '<div class="sheet glass narrow"><header class="sheet-head"><h2>Durum ekle</h2>' +
+      '<button class="icon-btn" data-x>✕</button></header><div class="sheet-body">' +
+      '<button class="btn ghost block" data-a="gallery">🖼 Galeriden seç</button>' +
+      '<button class="btn ghost block" data-a="photo">📷 Anlık Fotoğraf Çek</button>' +
+      '<button class="btn ghost block" data-a="video">🎥 Anlık Video Çek</button></div></div>';
+    document.body.appendChild(wrap);
+    wrap.querySelector("[data-x]").onclick = () => wrap.remove();
+    wrap.querySelectorAll("[data-a]").forEach(b => b.onclick = () => { wrap.remove(); pickStatusMedia(b.dataset.a === "gallery" ? undefined : b.dataset.a); });
+  }
+  function videoDuration(f) {
+    return new Promise(res => {
+      const v = document.createElement("video"); v.preload = "metadata";
+      v.onloadedmetadata = () => { URL.revokeObjectURL(v.src); res(v.duration || 0); };
+      v.onerror = () => res(0);
+      v.src = URL.createObjectURL(f);
+    });
+  }
+
+  /* ---- kendi durumlarını yönet (sil) ---- */
+  function manageMyStatus(list) {
+    const box = $("statusViewerModalBody") || null;
+    const wrap = document.createElement("div");
+    wrap.className = "modal";
+    wrap.innerHTML = '<div class="sheet glass narrow"><header class="sheet-head"><h2>Durumumu yönet</h2>' +
+      '<button class="icon-btn" data-x>✕</button></header><div class="sheet-body">' +
+      list.map(x => '<div class="st-manage-row"><span>' + (x.kind === "video" ? "🎬" : "🖼") + " " + esc(x.name || "medya") +
+        '</span><span class="st-manage-btns"><button class="btn ghost xs" data-rep="' + esc(x.id) + '">🔄 Değiştir</button>' +
+        '<button class="btn danger xs" data-del="' + esc(x.id) + '">Sil</button></span></div>').join("") +
+      '<button class="btn ghost block" data-add>＋ Yeni medya ekle</button></div></div>';
+    document.body.appendChild(wrap);
+    wrap.querySelector("[data-x]").onclick = () => wrap.remove();
+    wrap.querySelector("[data-add]").onclick = () => { wrap.remove(); pickStatusMedia(); };
+    // Değiştir: eski kaydı silip seçilen yeni medyayı aynı yer için ekler (yayın de yenilenir)
+    wrap.querySelectorAll("[data-rep]").forEach(b => b.onclick = () => {
+      const old = list.find(z => z.id === b.dataset.rep);
+      wrap.remove();
+      replaceStatusMedia(old);
+    });
+    wrap.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+      await dbDel(b.dataset.del); toastMsg("Durum silindi", "ok");
+      wrap.remove(); refreshBadges(); renderStatusTab();
+    });
+  }
+
+  /* ---- tam ekran durum oynatıcı (fotoğraf/video, otomatik ilerleme, izleyenler, reaksiyon) ---- */
+  function openStatusViewer(owner, list) {
+    const mine = ((LS.get("p2p_profile_v2", {}) || {}).id || "");
+    const contacts = LS.get("p2p_contacts", {});
+    const c = contacts[owner] || {};
+    const ov = document.createElement("div");
+    ov.className = "status-viewer";
+    ov.dataset.idx = "0"; ov.dataset.paused = "0";
+    ov.innerHTML =
+      '<div class="sv-top"><div class="sv-bars"></div>' +
+      '<div class="sv-head"><button class="sv-btn" data-x>← Geri</button>' +
+      '<span class="sv-who">' + esc(c.nick || owner) + '</span>' +
+      '<button class="sv-btn" data-x2>✕ Kapat</button></div></div>' +
+      '<div class="sv-stage"></div>' +
+      '<div class="sv-foot">' +
+        (owner === mine
+          ? '<button class="sv-btn" data-viewers>👁️ İzleyenler (<span data-vc>0</span>)</button>'
+          : '<div class="sv-react">' + ["❤️", "👍", "🔥", "😂", "😍", "👏", "😮"].map(e => '<button data-emo="' + e + '">' + e + "</button>").join("") + "</div>" +
+            '<div class="sv-cmtrow"><input class="sv-cmt" placeholder="💬 Duruma yorum yaz..." maxlength="200"><button class="btn primary xs" data-send>Gönder</button></div>') +
+      "</div>";
+    document.body.appendChild(ov);
+
+    const SEG = 10000;                     // video: 10 sn'lik dilim
+    const IMG_MS = 5000;                   // fotoğraf: gösterim süresi
+    let i = 0, timer = null, remain = 0, startedAt = 0, rafId = null, music = null;
+
+    const bars = ov.querySelector(".sv-bars");
+    bars.innerHTML = list.map(x => {
+      const n = x.kind === "video" ? Math.min(5, Math.max(1, Math.ceil((x.durSec || 10) / 10))) : 1;
+      return '<div class="sv-group">' + Array.from({ length: n }, () => '<div class="sv-bar"><i></i></div>').join("") + "</div>";
+    }).join("");
+
+    const stage = ov.querySelector(".sv-stage");
+    let url = null;
+
+    function stopTimer() { if (timer) { clearTimeout(timer); timer = null; } }
+    function startTimer(ms) { stopTimer(); remain = ms; startedAt = Date.now(); timer = setTimeout(() => next(), ms); }
+    function pauseTimer() { if (timer) { clearTimeout(timer); timer = null; remain = Math.max(0, remain - (Date.now() - startedAt)); } }
+    function resumeTimer() { if (!timer && remain > 0) { startedAt = Date.now(); timer = setTimeout(() => next(), remain); } }
+
+    const close = () => { stopTimer(); if (rafId) cancelAnimationFrame(rafId); if (url) URL.revokeObjectURL(url); ov.remove(); };
+    ov.querySelector("[data-x]").onclick = close;
+    ov.querySelector("[data-x2]").onclick = close;
+
+    function markViewed(x) {
+      if (owner === mine) return;
+      x.views = x.views || [];
+      if (!x.views.some(v => v.by === mine)) {
+        x.views.push({ by: mine, ts: Date.now() });
+        x.viewers = (x.viewers || []).concat([mine]);
+        dbPut(x);
+        if (typeof window.__p2pSendTo === "function")
+          window.__p2pSendTo(owner, { t: "status-view", sid: x.id, from: mine, ts: Date.now() });
+      }
+    }
+    function setPaused(on) {
+      ov.dataset.paused = on ? "1" : "0";
+      const vid = stage.querySelector("video");
+      if (vid) { on ? vid.pause() : vid.play().catch(() => {}); }
+      if (music) { on ? music.pause() : music.play().catch(() => {}); }
+      if (!vid) { on ? pauseTimer() : resumeTimer(); }
+    }
+    function restartCurrent() {
+      const vid = stage.querySelector("video");
+      if (vid) { try { vid.currentTime = 0; } catch (e) {} vid.play().catch(() => {}); }
+      else if (!timer) startTimer(remain || IMG_MS);
+      else startTimer(IMG_MS);
+      ov.dataset.paused = "0";
+    }
+    function next() {
+      const vid = stage.querySelector("video");
+      if (vid && isFinite(vid.duration) && vid.currentTime + SEG / 1000 < vid.duration - 0.4) {
+        try { vid.currentTime = Math.min(vid.duration, vid.currentTime + SEG / 1000); } catch (e) {}
+        vid.play().catch(() => {});
+        return;
+      }
+      if (i + 1 < list.length) show(i + 1);
+      else if (vid || true) restartCurrent();     // son medya: baştan başlat
+    }
+    function prev() {
+      const vid = stage.querySelector("video");
+      if (vid && vid.currentTime > SEG / 1000 + 0.4) {
+        try { vid.currentTime = Math.max(0, vid.currentTime - SEG / 1000); } catch (e) {}
+        vid.play().catch(() => {});
+        return;
+      }
+      if (i > 0) show(i - 1);
+      else restartCurrent();                       // ilk medyada: baştan
+    }
+
+    function show(idx) {
+      if (idx >= list.length) return close();
+      if (idx < 0) idx = 0;
+      i = idx; ov.dataset.idx = String(idx); ov.dataset.paused = "0";
+      const x = list[i];
+      markViewed(x);
+      stopTimer(); if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+      if (url) URL.revokeObjectURL(url);
+      url = URL.createObjectURL(x.blob);
+      stage.innerHTML = x.kind === "video"
+        ? '<video src="' + url + '" playsinline muted></video>'
+        : '<img src="' + url + '" alt="">';
+      // timeline: öncekiler dolu, mevcut boş
+      const groups = bars.querySelectorAll(".sv-group");
+      groups.forEach((g, k) => g.querySelectorAll("i").forEach(b => {
+        b.style.transition = "none";
+        b.style.width = k < idx ? "100%" : "0%";
+      }));
+      if (x.kind === "video") {
+        const vid = stage.querySelector("video");
+        const cur = groups[idx] ? groups[idx].querySelector("i") : null;
+        const playVideo = () => {
+          try { vid.currentTime = 0; } catch (e) {}
+          vid.play().catch(() => {});
+          const tick = () => {
+            if (!vid.isConnected) return;
+            const d = vid.duration || 10;
+            if (cur) { cur.style.transition = "none"; cur.style.width = Math.min(100, (vid.currentTime / d) * 100) + "%"; }
+            if (!vid.ended) rafId = requestAnimationFrame(tick);
+          };
+          tick();
+          vid.onended = () => next();
+        };
+        if (vid.readyState >= 1) playVideo(); else vid.onloadedmetadata = playVideo;
+      } else {
+        const cur = groups[idx] ? groups[idx].querySelector("i") : null;
+        if (cur) { cur.style.transition = "none"; cur.style.width = "0%"; }
+        if (cur) { void cur.offsetWidth; cur.style.transition = "width " + IMG_MS + "ms linear"; cur.style.width = "100%"; }
+        startTimer(IMG_MS);
+      }
+      if (music) music.play().catch(() => {});
+      if (owner === mine) { const vc = ov.querySelector("[data-vc]"); if (vc) vc.textContent = (x.viewers || []).length; }
+    }
+
+    /* ---- dokunmatik kontroller: sağ = ileri, sol = geri, basılı tut = duraklat ---- */
+    let pressAt = 0, longTimer = null, longFired = false, tracking = false;
+    const ignored = t => !!(t && t.closest && t.closest(".sv-head,.sv-foot,.sv-btn,.sv-cmt,input,button,a"));
+
+    function onDown(e) {
+      if (ignored(e.target)) return;
+      tracking = true; pressAt = Date.now(); longFired = false;
+      if (longTimer) clearTimeout(longTimer);
+      longTimer = setTimeout(() => { longFired = true; setPaused(true); }, 250);
+    }
+    function onUp(e) {
+      if (!tracking) return;
+      tracking = false;
+      if (longTimer) { clearTimeout(longTimer); longTimer = null; }
+      if (longFired) { setPaused(false); return; }        // basılı tut → bırakınca devam
+      const dt = Date.now() - pressAt;
+      if (dt > 450) return;
+      const r = ov.getBoundingClientRect();
+      let x = r.width / 2;
+      if (e.clientX != null) x = e.clientX - r.left;
+      else if (e.changedTouches && e.changedTouches[0]) x = e.changedTouches[0].clientX - r.left;
+      if (x >= r.width * 0.45) next(); else prev();
+    }
+    function onCancel() {
+      if (longTimer) { clearTimeout(longTimer); longTimer = null; }
+      if (longFired) { setPaused(false); longFired = false; }
+      tracking = false;
+    }
+    if (window.PointerEvent) {
+      ov.addEventListener("pointerdown", onDown);
+      ov.addEventListener("pointerup", onUp);
+      ov.addEventListener("pointercancel", onCancel);
+    } else {
+      ov.addEventListener("touchstart", onDown, { passive: true });
+      ov.addEventListener("touchend", onUp);
+      ov.addEventListener("mousedown", onDown);
+      ov.addEventListener("mouseup", onUp);
+    }
+    ov.addEventListener("contextmenu", e => e.preventDefault());
+
+    const vbtn = ov.querySelector("[data-viewers]");
+    if (vbtn) vbtn.onclick = e => { e.stopPropagation(); openStatusInsights(list[i]); };
+    ov.querySelectorAll("[data-emo]").forEach(b => b.onclick = e => { e.stopPropagation(); sendReaction(owner, list[i], b.dataset.emo); });
+    const sb = ov.querySelector("[data-send]");
+    if (sb) sb.onclick = e => {
+      e.stopPropagation();
+      const t = ov.querySelector(".sv-cmt").value.trim(); if (!t) return;
+      sendReaction(owner, list[i], t); ov.querySelector(".sv-cmt").value = "";
+    };
+    window.P2PStatusViewer = openStatusViewer;
+    show(0);
+  }
+
+  const REACTIONS = ["❤️", "👍", "🔥", "😂", "😍", "👏", "😮"];
+  function sendReaction(owner, x, text) {
+    if (!x) return;
+    const mine = ((LS.get("p2p_profile_v2", {}) || {}).id || "");
+    const isEmoji = REACTIONS.indexOf(text) >= 0;
+    const now = Date.now();
+    // yerel kopyaya da işle
+    if (isEmoji) {
+      x.reactions = (x.reactions || []).filter(r => r.by !== mine);
+      x.reactions.push({ by: mine, emoji: text, ts: now });
+    } else {
+      x.comments = (x.comments || []).concat([{ by: mine, text: text, ts: now }]);
+    }
+    dbPut(x);
+    const payload = { t: isEmoji ? "status-react" : "status-comment", sid: x.id, from: mine,
+      emoji: isEmoji ? text : "", text: isEmoji ? "" : text, ts: now };
+    if (typeof window.__p2pSendTo === "function") window.__p2pSendTo(owner, payload);
+    // sohbette durum alıntılı mesaj (karşı taraf da görsün diye aynı paket)
+    if (typeof window.__p2pSendTo === "function")
+      window.__p2pSendTo(owner, { t: isEmoji ? "status-reply" : "status-reply", sid: x.id, text: text, ts: now, emoji: isEmoji ? text : "" });
+    toastMsg(isEmoji ? "Tepki gönderildi " + text : "Yorum gönderildi", "ok");
+  }
+
+  /* ---- sahip paneli: izleyenler + tepkiler + yorumlar ---- */
+  function openStatusInsights(x) {
+    if (!x) return;
+    if (document.getElementById("stInsight")) document.getElementById("stInsight").remove();
+    const contacts = LS.get("p2p_contacts", {});
+    const profile = LS.get("p2p_profile_v2", {}) || {};
+    const views = (x.views || (x.viewers || []).map(id => ({ by: id, ts: x.ts }))).slice().sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    const reactions = x.reactions || [], comments = x.comments || [];
+    const byOf = id => {
+      if (id === profile.id) return { nick: profile.nick || "Siz", username: profile.username || "", avatar: profile.avatar || "" };
+      const c = contacts[id] || {};
+      return { nick: c.nick || c.username || id.slice(0, 10), username: c.username || "", avatar: c.avatar || "" };
+    };
+    const avatar = p => p.avatar ? '<img src="' + esc(p.avatar) + '" alt="">' : '<div class="avatar-fallback">' + esc((p.nick || "?").slice(0, 1).toUpperCase()) + "</div>";
+    const rows = views.map(v => {
+      const p = byOf(v.by);
+      const r = reactions.filter(z => z.by === v.by).map(z => z.emoji).join(" ");
+      const cm = comments.filter(z => z.by === v.by).map(z => z.text);
+      return '<div class="ins-row"><div class="avatar">' + avatar(p) + "</div>" +
+        '<div class="ins-info"><div class="ins-name">' + esc(p.nick) + (p.username ? ' <span class="ins-u">@' + esc(p.username) + "</span>" : "") + "</div>" +
+        '<div class="ins-sub">' + (v.ts ? timeStrShort(v.ts) : "") + "</div>" +
+        (r ? '<div class="ins-react">' + esc(r) + "</div>" : "") +
+        cm.map(t => '<div class="ins-cmt">💬 ' + esc(t) + "</div>").join("") +
+        "</div></div>";
+    }).join("");
+    const unreacted = reactions.filter(r => !views.some(v => v.by === r.by));
+    const panel = document.createElement("div");
+    panel.id = "stInsight"; panel.className = "status-viewer insights";
+    panel.innerHTML = '<div class="ins-head"><button class="sv-btn" data-close>← Geri</button>' +
+      '<span class="sv-who">👁️ İzleyenler (' + views.length + ' Kişi)</span><span style="width:64px"></span></div>' +
+      '<div class="ins-body">' +
+        (views.length ? rows : '<div class="empty-list">Henüz kimse izlemedi</div>') +
+        (unreacted.length ? '<div class="st-section-title">Tepkiler</div>' + unreacted.map(r => {
+          const p = byOf(r.by);
+          return '<div class="ins-row"><div class="avatar">' + avatar(p) + '</div><div class="ins-info"><div class="ins-name">' + esc(p.nick) + '</div><div class="ins-react">' + esc(r.emoji) + "</div></div></div>";
+        }).join("") : "") +
+      "</div>";
+    document.body.appendChild(panel);
+    panel.querySelector("[data-close]").onclick = () => panel.remove();
+  }
+  function timeStrShort(ts) {
+    const d = new Date(ts), p = n => String(n).padStart(2, "0");
+    return p(d.getHours()) + ":" + p(d.getMinutes()) + " · " + p(d.getDate()) + "." + p(d.getMonth() + 1);
+  }
+
+  /* =====================================================
+     10) Arama geçmişi (Aramalar sekmesi)
+     Kayıt: { id, peer, dir: "out"|"in", answered, start, durSec, ts }
+     ===================================================== */
+  const CALLS_KEY = "p2p_calls";
+  function logCall(entry) {
+    const list = LS.get(CALLS_KEY, []);
+    list.unshift(Object.assign({ id: "c_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6), ts: Date.now(), durSec: 0, answered: false }, entry));
+    LS.set(CALLS_KEY, list.slice(0, 500));
+    if (entry.dir === "in" && !entry.answered) {
+      LS.set("p2p_missed_unread", (LS.get("p2p_missed_unread", 0) || 0) + 1);
+    }
+    refreshBadges();
+    if (curTab === "calls") renderCallsTab();
+  }
+  // gelen cevapsız; giden cevaplanmadı; cevaplanan toplam süresi
+  function fmtDur(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    const p = n => String(n).padStart(2, "0");
+    return h ? h + ":" + p(m) + ":" + p(s) : p(m) + ":" + p(s);
+  }
+  function callIcon(c) {
+    // 4 durum: giden/gelen × cevaplandı/cevapsız
+    const ok = c.answered;
+    const color = ok ? "#25d366" : "#ef4444";
+    const arrow = c.dir === "out" ? "↗" : "↙";    // giden: sağa, gelen: sola
+    const phone = ok ? "📞" : "📞";
+    return '<span class="call-ico" style="color:' + color + '">' + phone + '<b class="call-arrow">' + arrow + "</b></span>";
+  }
+  function renderCallsTab() {
+    const panel = $("tabPanel"); if (!panel) return;
+    setBadge("tbMissedBadge", LS.get("p2p_missed_unread", 0));
+    const list = LS.get(CALLS_KEY, []);
+    const contacts = LS.get("p2p_contacts", {});
+    let h = '<div class="calls-head"><div class="st-section-title">Aramalar</div>' +
+      (list.length ? '<button class="btn ghost xs" id="callsClearAll">🗑️ Tümünü Temizle</button>' : "") + '</div>';
+    if (!list.length) h += '<div class="empty-list">Henüz arama yok</div>';
+    list.forEach(c => {
+      const k = contacts[c.peer] || {};
+      const statusTxt = c.answered
+        ? (c.durSec ? fmtDur(c.durSec) : "Cevaplandı")
+        : (c.dir === "out" ? "Cevap verilmedi" : "Cevapsız arama");
+      const dirTxt = c.dir === "out" ? "Giden" : "Gelen";
+      h += '<div class="call-row' + (!c.answered && c.dir === "in" ? " missed" : "") + '">' +
+        '<div class="avatar">' + (k.avatar ? '<img src="' + esc(k.avatar) + '" alt="">' : '<div class="avatar-fallback">' + esc((k.nick || "?").slice(0, 1).toUpperCase()) + "</div>") + "</div>" +
+        '<div class="call-info"><div class="call-name">' + esc(k.nick || c.peer) + '</div>' +
+        '<div class="call-meta">' + callIcon(c) + '<span>' + dirTxt + " · " + timeStr(c.ts) + "</span></div>" +
+        '<div class="call-status">' + esc(statusTxt) + "</div></div>" +
+        '<button class="call-del" data-del="' + esc(c.id) + '" title="Bu kaydı sil">🗑️</button>' +
+        '<button class="call-back" data-peer="' + esc(c.peer) + '" data-kind="' + esc(c.kind || "audio") + '" title="' + (c.kind === "video" ? "Görüntülü ara" : "Sesli ara") + '">' + (c.kind === "video" ? "📹" : "📞") + "</button></div>";
+    });
+    panel.innerHTML = h;
+    panel.querySelectorAll(".call-back").forEach(b => b.onclick = () => {
+      if (window.P2PCallBack) window.P2PCallBack(b.dataset.peer, b.dataset.kind);
+    });
+    panel.querySelectorAll(".call-del").forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      deleteCall(b.dataset.del);
+    });
+    const clr = $("callsClearAll");
+    if (clr) clr.onclick = () => askClearCalls(LS.get(CALLS_KEY, []).length);
+  }
+  function deleteCall(id) {
+    const list = LS.get(CALLS_KEY, []).filter(c => c.id !== id);
+    LS.set(CALLS_KEY, list);
+    toastMsg("Arama kaydı silindi", "ok");
+    renderCallsTab(); refreshBadges();
+  }
+  function askClearCalls(n) {
+    let m = $("callClearModal");
+    if (!m) {
+      m = document.createElement("div");
+      m.id = "callClearModal"; m.className = "modal";
+      m.innerHTML = '<div class="sheet glass narrow"><header class="sheet-head"><h2>Tüm aramaları temizle</h2>' +
+        '<button class="icon-btn" id="ccCancel2">✕</button></header><div class="sheet-body">' +
+        '<p class="confirm-txt" id="ccText"></p><div class="confirm-row">' +
+        '<button class="btn ghost" id="ccCancel">Vazgeç</button>' +
+        '<button class="btn danger" id="ccOk">🗑️ Tümünü Sil</button></div></div></div>';
+      document.body.appendChild(m);
+      $("ccCancel").onclick = () => m.classList.add("hidden");
+      $("ccCancel2").onclick = () => m.classList.add("hidden");
+      $("ccOk").onclick = () => {
+        LS.set(CALLS_KEY, []);
+        LS.set("p2p_missed_unread", 0);
+        m.classList.add("hidden");
+        setBadge("tbMissedBadge", 0);
+        toastMsg("Arama geçmişi temizlendi", "ok");
+        renderCallsTab(); refreshBadges();
+      };
+    }
+    $("ccText").textContent = "Tüm arama geçmişiniz (" + n + " kayıt) kalıcı olarak silinecek. Emin misiniz?";
+    m.classList.remove("hidden");
+  }
+  function timeStr(ts) {
+    const d = new Date(ts); const p = n => String(n).padStart(2, "0");
+    const today = new Date(); const same = d.toDateString() === today.toDateString();
+    return (same ? "" : p(d.getDate()) + "." + p(d.getMonth() + 1) + " ") + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+
+  /* ---------- dışa açılan kancalar (app.js'ten çağrılır) ---------- */
+
+  /* ---- sohbet listesinde izlenmemiş durum halkası ---- */
+  async function decorateChatRings() {
+    const mine = ((LS.get("p2p_profile_v2", {}) || {}).id || "");
+    const all = await purgeExpired();
+    const byOwner = {};
+    all.forEach(x => { if (x.owner !== mine) (byOwner[x.owner] = byOwner[x.owner] || []).push(x); });
+    try { LS.set("p2p_status_ring", Object.fromEntries(Object.keys(byOwner).map(k => {
+      const l = byOwner[k]; return [k, { total: l.length, seen: l.filter(x => (x.views || []).some(v => v.by === mine)).length }];
+    }))); } catch (e) {}
+    document.querySelectorAll(".chat-item").forEach(li => {
+      const cid = li.dataset.cid;
+      const av = li.querySelector(".avatar");
+      if (!av) return;
+      const old = av.querySelector(".chat-ring"); if (old) old.remove();
+      const list = byOwner[cid];
+      if (!list) return;
+      const seen = list.filter(x => (x.views || []).some(v => v.by === mine)).length;
+      const svg = ringSVG(list.length, seen, 48);
+      if (!svg) return;
+      const wrap = document.createElement("div");
+      wrap.className = "chat-ring";
+      wrap.innerHTML = svg;
+      wrap.style.cssText = "position:absolute;inset:-3px;width:calc(100% + 6px);height:calc(100% + 6px);pointer-events:none";
+      av.appendChild(wrap);
+    });
+  }
+  async function listMyStatuses() {
+    const mine = ((LS.get("p2p_profile_v2", {}) || {}).id || "");
+    const all = await purgeExpired();
+    return all.filter(x => x.owner === mine).map(x => ({ id: x.id, kind: x.kind, name: x.name, ts: x.ts, expiresAt: x.expiresAt }));
+  }
+  async function getStatusRec(id) { const all = await purgeExpired(); return all.find(x => x.id === id) || null; }
+  async function deleteStatus(id) {
+    const rec = await getStatusRec(id);
+    await dbDel(id);
+    if (rec && typeof window.__p2pSendTo === "function") {
+      const contacts = LS.get("p2p_contacts", {});
+      Object.keys(contacts).forEach(cid => window.__p2pSendTo(cid, { t: "status-del", sid: id, from: rec.owner }));
+    }
+    refreshBadges(); renderStatusTab();
+  }
+  async function mergeInteraction(kind, sid, data) {
+    const rec = await getStatusRec(sid); if (!rec) return;
+    rec.views = rec.views || []; rec.reactions = rec.reactions || []; rec.comments = rec.comments || [];
+    if (kind === "view") { if (!rec.views.some(v => v.by === data.by)) rec.views.push({ by: data.by, ts: data.ts || Date.now() }); }
+    else if (kind === "react") { rec.reactions = rec.reactions.filter(r => r.by !== data.by); rec.reactions.push({ by: data.by, emoji: data.emoji, ts: data.ts || Date.now() }); }
+    else if (kind === "comment") { rec.comments.push({ by: data.by, text: data.text, ts: data.ts || Date.now() }); }
+    await dbPut(rec);
+  }
+  const renderStatusPane = renderStatusTab;
+  window.P2PFeat = { renderStatusPane, decorateChatRings, logCall, refreshBadges, showTab, renderStatusTab, renderCallsTab, ringSVG, purgeExpired, dbPut,
+    listMyStatuses, getStatusRec, deleteStatus, mergeInteraction, openStatusInsights, REACTIONS };
+
+  /* ---------- başlatma ---------- */
+  function boot() {
+    injectTabBar();
+    refreshBadges();
+    setInterval(refreshBadges, 15000);
+    setInterval(() => { decorateChatRings().catch(() => {}); }, 4000);
+    setTimeout(() => { decorateChatRings().catch(() => {}); }, 1200);
+    // 24 saat dolanları periyodik temizle
+    setInterval(purgeExpired, 60 * 60 * 1000);
+    purgeExpired();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
+})();
