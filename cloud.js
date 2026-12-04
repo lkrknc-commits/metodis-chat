@@ -174,6 +174,36 @@
     if (error) throw error;
     return data.user;
   }
+  /* ---------------- sikayetler ---------------- */
+  async function sendComplaint(o) {
+    const c = client(); if (!c) throw new Error("Baglanti yok");
+    const u = await c.auth.getUser();
+    const uid = u && u.data && u.data.user ? u.data.user.id : null;
+    if (!uid) throw new Error("Oturum bulunamadi");
+    const row = {
+      reporter_id: uid,
+      target_id: String((o && o.targetId) || ""),
+      reporter_name: String((o && o.reporterName) || "").slice(0, 120),
+      reporter_avatar: String((o && o.reporterAvatar) || "").slice(0, 400),
+      target_avatar: String((o && o.targetAvatar) || "").slice(0, 400),
+      target_name: String((o && o.targetName) || ""),
+      target_email: String((o && o.targetEmail) || ""),
+      target_phone: String((o && o.targetPhone) || ""),
+      body: String((o && o.body) || "").slice(0, 4000)
+    };
+    const { data, error } = await c.from("complaints").insert(row).select("id").single();
+    if (error) throw error;
+    return data;
+  }
+  async function myComplaints() {
+    const c = client(); if (!c) return [];
+    const { data, error } = await c.from("complaints")
+      .select("id,body,status,admin_reply,created_at,answered_at")
+      .order("created_at", { ascending: false }).limit(50);
+    if (error) return [];
+    return data || [];
+  }
+
   async function signOut() {
     const c = client(); if (!c) return;
     try { await c.auth.signOut(); } catch (e) {}
@@ -527,7 +557,7 @@
   window.P2PCloud = {
     checkEmail, resendConfirm, getSettings,
     configured, ready, client,
-    currentUser, signUp, signIn, signOut, myProfile,
+    currentUser, signUp, signIn, signOut, myProfile, sendComplaint, myComplaints,
     search, matchContacts,
     signInWithOAuth, signInEmailOtp, sendEmailOtp, verifyEmailOtp, telegramVerify, telegramBotName,
     handleRedirect, hasAuthRedirect, cleanAuthUrl, isRecovery,
