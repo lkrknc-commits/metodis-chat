@@ -1079,3 +1079,25 @@ body { height: 100%; min-height: 100%; margin: 0; overflow: hidden; overscroll-b
 #appScreen.screen.active .composer {
   padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
 }
+
+/* ===== ALT SEKMELER + ARAMA GECMISI + SATIR MENUSU (ui_extras.js) ===== */
+.side-tabs { display:flex; gap:6px; padding:8px 10px; border-top:1px solid var(--stroke); background:var(--surface-2); }
+.side-tab { flex:1; display:flex; align-items:center; justify-content:center; gap:7px; padding:9px 6px;
+  border-radius:10px; border:1px solid transparent; background:transparent; color:var(--fg-dim);
+  font:inherit; font-size:12.5px; font-weight:600; cursor:pointer; }
+.side-tab:hover { background:rgba(255,255,255,.05); }
+.side-tab.on { background:var(--surface-3); border-color:var(--stroke); color:var(--fg); }
+.call-list { flex:1; }
+.acall { color:#93a7c0; }
+.acall.ok .arw { color:#34d399; }
+.acall.missed, .acall.missed .arw { color:#ef4444; }
+.chat-item { position:relative; }
+.chat-item .rowmenu { position:absolute; right:8px; top:50%; transform:translateY(-50%);
+  display:none; gap:2px; align-items:center; background:var(--surface-3,#1b2942);
+  border:1px solid var(--stroke); border-radius:9px; padding:3px; box-shadow:0 8px 20px rgba(0,0,0,.45); z-index:3; }
+.chat-item:hover .rowmenu, .chat-item:focus-within .rowmenu, .chat-item .rowmenu.show { display:flex; }
+.chat-item .rowmenu button { background:none; border:0; cursor:pointer; font-size:13px; line-height:1; padding:4px 5px; border-radius:6px; color:#cfe0f7; }
+.chat-item .rowmenu button:hover { background:rgba(255,255,255,.09); }
+.chat-item .rowmenu button[data-del], .chat-item .rowmenu button[data-act="cdel"] { color:#ff6b6b; }
+.chat-item.pinned { box-shadow:inset 2px 0 0 var(--accent, #6d5efc); }
+@media (hover:none) { .chat-item .rowmenu { display:flex; } }
