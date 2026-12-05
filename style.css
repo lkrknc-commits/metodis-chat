@@ -1016,7 +1016,6 @@ html.silent-mode .snd-mute { display: none; }
 /* ustte kalan buton icerigi ormesin */
 body.has-openapp #authOverlay .pane{padding-bottom:84px}
 body.has-openapp #authOverlay{overscroll-behavior:contain}
-border-color:rgba(255,170,90,.5);color:#ffd9b0;font-weight:500}
 
 /* ===== SABİT EKRAN: sayfa kaymaz, kaydırma sohbet içinde ===== */
 html, body { height: 100%; max-height: 100%; overflow: hidden; overscroll-behavior: none; }
@@ -1029,4 +1028,54 @@ html, body { height: 100%; max-height: 100%; overflow: hidden; overscroll-behavi
 .chat-head, .composer, .reply-bar, .sched-strip { flex: 0 0 auto; }
 @supports (height: 100dvh) {
   html, body, #appScreen, .app-shell { height: 100dvh; max-height: 100dvh; }
+}
+
+/* ===== TAM EKRAN ZORLAMA: yazma alani her zaman gorunur, sayfa kaymaz ===== */
+html { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { height: 100%; min-height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+
+/* Uygulama ekrani: ebeveyn yuksekligine bagimli DEGIL, dogrudan pencereye oturur */
+#appScreen.screen.active {
+  position: fixed !important;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+}
+@supports (height: 100dvh) {
+  #appScreen.screen.active { height: 100dvh !important; max-height: 100dvh !important; }
+}
+
+#appScreen.screen.active .app-shell {
+  height: 100% !important; max-height: 100% !important; min-height: 0;
+  overflow: hidden; box-sizing: border-box;
+}
+#appScreen.screen.active .sidebar,
+#appScreen.screen.active .chat-pane { min-height: 0; overflow: hidden; }
+#appScreen.screen.active .chat {
+  height: 100% !important; min-height: 0; overflow: hidden;
+  display: flex; flex-direction: column;
+}
+#appScreen.screen.active .chat-head,
+#appScreen.screen.active .composer,
+#appScreen.screen.active .reply-bar,
+#appScreen.screen.active .sched-strip { flex: 0 0 auto; }
+
+/* Kaydirma YALNIZ mesaj alaninda */
+#appScreen.screen.active .messages {
+  flex: 1 1 auto;
+  min-height: 0 !important;
+  max-height: none;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+}
+
+/* Alt guvenli alan (iPhone cizgisi / Android gezinme cubugu) */
+#appScreen.screen.active .composer {
+  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
 }
