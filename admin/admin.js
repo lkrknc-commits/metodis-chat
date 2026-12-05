@@ -60,13 +60,13 @@
     show("admin");
     await loadAll();
     var _ab=document.getElementById("uAddBtn"); if(_ab) _ab.remove();
-    ensureReportsTab();
-    ensureComplaintsTab();
-    ensureAppBtn();
+    if (typeof ensureComplaintsTab === "function") ensureComplaintsTab();
+    if (typeof ensureAppBtn === "function") ensureAppBtn();
     if (window.__admTimer) clearInterval(window.__admTimer);
     window.__admTimer = setInterval(function () {
       if (document.getElementById("adminView").classList.contains("hidden")) return;
-      loadUsers(); loadReports(true); if (document.getElementById("cList")) loadComplaints();
+      loadUsers();
+      if (document.getElementById("cList") && typeof loadComplaints === "function") loadComplaints();
     }, 7000);
   }
 
