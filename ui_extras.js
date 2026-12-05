@@ -1,10 +1,10 @@
-/* ui_extras.js — v5
-   1) Uygulamanin KENDI alt sekme cubugu var (#tabBar) -> ikinci cubuk OLUSTURULMAZ.
+/* ui_extras.js — v6
+   1) Alt sekme cubugu OLUSTURULMAZ (uygulamanin kendi #tabBar'i kullanilir).
    2) Eski surumlerin biraktigi kalinti cubuklar temizlenir.
    3) Sohbet satirlarina "sabitle / sabitlemeyi kaldir / sil" menusu.
    4) Ust bardaki aksiyon butonlari (+, grup, tema, kilit, Davet Et ...) profil
-      penceresinde ADIN yanindaki alana tasinir. Butonlar DOM'da tasindigi icin
-      mevcut tiklamalari korunur.
+      penceresinin ISIM SATIRINA (#profTopBar) tasinir; "Cikis Yap" en sagda kalir.
+      Butonlar DOM'da tasindigi icin mevcut tiklama isleyicileri korunur.
 */
 (function () {
   "use strict";
@@ -15,27 +15,26 @@
     set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   };
 
-  /* ---------- stil (tek dosya kalsin diye buradan enjekte edilir) ---------- */
   function injectCss() {
     if (document.getElementById("ueCss")) return;
     var s = document.createElement("style");
     s.id = "ueCss";
     s.textContent =
-      ".prof-quick{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}" +
-      ".prof-quick .icon-btn{width:34px;height:34px;border-radius:10px;background:var(--surface-3,#1b2942);border:1px solid var(--stroke);color:var(--fg);font-size:15px;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}" +
-      ".prof-quick .icon-btn:hover{background:rgba(255,255,255,.07)}" +
-      ".prof-quick .invite-top{height:34px;padding:0 12px;border-radius:10px;border:1px solid var(--stroke);background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;font-size:13px;font-weight:600;cursor:pointer}" +
+      ".prof-topbar{flex-wrap:nowrap!important;gap:6px!important}" +
+      ".prof-topbar-me{flex:0 1 auto!important;min-width:0!important}" +
+      ".prof-quick{display:flex;align-items:center;gap:3px;flex:1 1 auto;justify-content:flex-end;flex-wrap:nowrap;min-width:0;overflow:visible}" +
+      ".prof-quick .icon-btn{width:26px!important;height:26px!important;min-width:26px;border-radius:7px;background:var(--surface-3,#1b2942);border:1px solid var(--stroke,rgba(255,255,255,.12));color:var(--fg,#e6edf7);font-size:13px;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;line-height:1}" +
+      ".prof-quick .icon-btn:hover{background:rgba(255,255,255,.08)}" +
+      ".prof-quick .invite-top{height:26px!important;padding:0 8px!important;border-radius:7px!important;border:1px solid var(--stroke,rgba(255,255,255,.12))!important;background:linear-gradient(135deg,#6366f1,#8b5cf6)!important;color:#fff!important;font-size:11.5px!important;font-weight:600;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:4px}" +
       ".prof-quick .rowmenu{position:static}";
     document.head.appendChild(s);
   }
 
-  /* ---------- 1) kalinti cubuklar ---------- */
   function killBars() {
     ["sideTabs", "callList"].forEach(function (id) { var e = document.getElementById(id); if (e) e.remove(); });
     Array.prototype.forEach.call(document.querySelectorAll(".side-tabs, .side-tabbar"), function (e) { e.remove(); });
   }
 
-  /* ---------- 2) sohbet satirlari ---------- */
   function decorate() {
     var ul = document.getElementById("chatList"); if (!ul) return;
     var pins = LS.get(K_PIN, []) || [], hid = LS.get(K_HIDE, []) || [];
@@ -78,23 +77,24 @@
     LS.set(K_HIDE, hid); decorate();
   }
 
-  /* ---------- 3) ust bar butonlarini profile tasi ---------- */
+  /* ---- butonlari ISIM SATIRINA tasi ---- */
   function moveActions() {
-    var fields = document.querySelector("#tabProfile .prof-fields");
-    if (!fields) return false;
+    var bar = document.getElementById("profTopBar");
+    if (!bar) return false;
     var q = document.getElementById("profQuick");
-    if (!q) {
-      q = document.createElement("div");
-      q.id = "profQuick"; q.className = "prof-quick";
-      fields.appendChild(q);
+    if (!q) { q = document.createElement("div"); q.id = "profQuick"; q.className = "prof-quick"; }
+    var lo = document.getElementById("logoutBtn");
+    if (q.parentNode !== bar) {
+      if (lo && lo.parentNode === bar) bar.insertBefore(q, lo);
+      else bar.appendChild(q);
     }
-    /* a) side-head icindeki 4 ikon butonu */
+    /* a) ust bar ikonlari */
     var box = document.querySelector(".side-head .side-actions");
     if (box) {
       Array.prototype.slice.call(box.querySelectorAll("button")).forEach(function (b) { q.appendChild(b); });
       if (!box.querySelector("button")) box.remove();
     }
-    /* b) Davet Et / Arkadaslar gibi sonradan eklenen butonlar (yalnizca sidebar icinde) */
+    /* b) Davet Et / Arkadaslar & Teklifler: sidebar icinde, modal disinda */
     var side = document.querySelector(".sidebar");
     if (side) {
       Array.prototype.forEach.call(side.querySelectorAll("button"), function (b) {
@@ -107,16 +107,10 @@
           q.appendChild(b);
         }
       });
-      /* bosalan satirlari temizle */
-      Array.prototype.forEach.call(side.querySelectorAll("div"), function (d) {
-        if (d.id === "profQuick") return;
-        if (d.children.length === 0 && !d.textContent.trim() && d.className && /invite|quick|actions/.test(d.className)) d.remove();
-      });
     }
     return !!q.children.length;
   }
 
-  /* ---------- 4) kurulum ---------- */
   function boot() {
     injectCss();
     killBars();
@@ -133,11 +127,7 @@
     }
   }
   var n = 0;
-  function retry() {
-    boot();
-    /* profil penceresi / davet butonu sonradan gelebilir: sinirli deneme */
-    if (++n < 20) setTimeout(retry, 500);
-  }
+  function retry() { boot(); if (++n < 20) setTimeout(retry, 500); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", retry); else retry();
 
   G.UiExtras = { decorate: decorate, killBars: killBars, moveActions: moveActions, togglePin: togglePin, delChat: delChat };
