@@ -207,3 +207,25 @@ tr:last-child td{border-bottom:none}
   .ib-thread{max-height:none;min-height:200px}
   .ib-emopop{max-width:min(288px,92vw);grid-template-columns:repeat(7,1fr)}
 }
+
+/* ===== gelen kutusu v3: composer düzeni (onaylı tasarım) ===== */
+.ib-left{display:flex;flex-direction:column;min-height:0}
+.ib-thread{flex:1 1 auto;min-height:260px;max-height:none;overflow-y:auto}
+.ib-comp{display:flex;gap:14px;align-items:flex-start;width:100%}
+.ib-rcol{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:7px}
+.ib-ncol{flex:0 0 258px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.ib-reply{width:100%;height:74px;min-height:74px;max-height:180px;overflow:auto;resize:none;
+  background:#0f1724;border:1px solid rgba(120,150,200,.28);color:#e9eef7;border-radius:10px;
+  padding:9px 11px;font:inherit;font-size:13px;line-height:1.5;box-sizing:border-box}
+.ib-reply::placeholder{color:#6f839c}
+.ib-actions{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:nowrap}
+.ib-hint{font-size:10.5px;color:#6f839c;margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib-auto{color:#4ade80;font-size:10px;font-weight:400}
+.ib-act .ib-note{width:100%;height:58px;min-height:58px;max-height:180px;resize:none;overflow:auto;box-sizing:border-box}
+.ib-act .ib-sel{width:100%;max-height:34px}
+.ib-act .ib-pend{margin:0}
+@media (max-width:900px){
+  .ib-comp{flex-direction:column;gap:10px}
+  .ib-ncol{flex:1 1 auto;width:100%}
+  .ib-hint{display:none}
+}
