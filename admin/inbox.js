@@ -194,6 +194,7 @@
     ensurePane(kind);
     var list = $("ibList-" + kind);
     if (!list) return;
+    var _st0 = list.scrollTop;
     document.querySelectorAll('.ibt[data-k="' + kind + '"]').forEach(function (b) {
       b.classList.toggle("active", b.dataset.sub === s.sub);
     });
@@ -227,6 +228,7 @@
     list.querySelectorAll(".ib-stat").forEach(function (sel) {
       sel.onchange = function () { setStatus(kind, sel.dataset.rid, sel.value); };
     });
+    list.scrollTop = _st0;
   }
 
   function threadOf(kind, conv) {
@@ -296,23 +298,29 @@
     th += '</div>';
 
     var act =
-      '<div class="ib-divider"></div>' +
-      '<div class="ib-act">' +
-        '<div class="ib-notewrap"><div class="ib-lbl">Admin notu</div>' +
-        '<textarea class="ib-note" id="ibNote-' + kind + '" placeholder="Admin notu…" rows="3">' + esc(s.draft.note || conv.note || "") + '</textarea></div>' +
-        '<select class="ib-sel" id="ibSet-' + kind + '">' +
-        '<option value="open"' + ((s.draft.stat || conv.status) === "open" ? " selected" : "") + '>Çözüm bekliyor</option>' +
-        '<option value="waiting"' + ((s.draft.stat || conv.status) === "waiting" ? " selected" : "") + '>Cevap bekleniyor</option>' +
-        '<option value="solved"' + ((s.draft.stat || conv.status) === "solved" ? " selected" : "") + '>Çözüldü</option></select>' +
-        '<div class="ib-replyrow">' +
-          '<input class="ib-repin" id="ibReply-' + kind + '" placeholder="Cevap yaz…" value="' + esc(s.draft.reply || "") + '">' +
-          '<button type="button" class="ib-ico" id="ibEmo-' + kind + '" title="Emoji">😊</button>' +
-          '<button type="button" class="ib-ico" id="ibFil-' + kind + '" title="Dosya ekle">📎</button>' +
-          '<button type="button" class="ib-ico" id="ibVoc-' + kind + '" title="Ses kaydı">🎤</button>' +
-          '<button type="button" class="btn primary" id="ibSend-' + kind + '">Cevapla</button>' +
+      '<div class="ib-comp">' +
+        '<div class="ib-rcol">' +
+          '<div class="ib-pend" id="ibPend-' + kind + '"></div>' +
+          '<textarea class="ib-reply" id="ibReply-' + kind + '" rows="2" placeholder="Cevabınızı yazın…">' + esc(s.draft.reply || "") + '</textarea>' +
+          '<div class="ib-actions">' +
+            '<span class="ib-hint">Enter = yeni satır · göndermek için Cevapla</span>' +
+            '<button type="button" class="ib-ico" id="ibEmo-' + kind + '" title="Emoji">😊</button>' +
+            '<button type="button" class="ib-ico" id="ibFil-' + kind + '" title="Dosya ekle">📎</button>' +
+            '<button type="button" class="ib-ico" id="ibVoc-' + kind + '" title="Ses kaydı">🎤</button>' +
+            '<button type="button" class="btn primary" id="ibSend-' + kind + '">Cevapla</button>' +
+          '</div>' +
+          '<input type="file" id="ibFile-' + kind + '" hidden>' +
         '</div>' +
-        '<div class="ib-pend" id="ibPend-' + kind + '"></div>' +
-        '<input type="file" id="ibFile-' + kind + '" hidden>' +
+        '<div class="ib-ncol">' +
+          '<div class="ib-lbl">Admin notu <span class="ib-auto">● otomatik kaydedilir</span></div>' +
+          '<textarea class="ib-note" id="ibNote-' + kind + '" placeholder="Admin notu…" rows="2">' + esc(s.draft.note || conv.note || "") + '</textarea>' +
+          '<div class="ib-lbl">Durum <span class="ib-auto">● otomatik</span></div>' +
+          '<select class="ib-sel" id="ibSet-' + kind + '">' +
+            '<option value="open"' + ((s.draft.stat || conv.status) === "open" ? " selected" : "") + '>Çözüm bekliyor</option>' +
+            '<option value="waiting"' + ((s.draft.stat || conv.status) === "waiting" ? " selected" : "") + '>Cevap bekleniyor</option>' +
+            '<option value="solved"' + ((s.draft.stat || conv.status) === "solved" ? " selected" : "") + '>Çözüldü</option>' +
+          '</select>' +
+        '</div>' +
       '</div>';
 
     left.innerHTML = head + th + act;
@@ -326,18 +334,27 @@
     if (thEl && atBottom) thEl.scrollTop = thEl.scrollHeight;
 
     var n = $("ibNote-" + kind), r = $("ibReply-" + kind), sl = $("ibSet-" + kind);
-    if (n) n.addEventListener("input", function () { st(kind).draft.note = n.value; st(kind).dirty = true; });
-    if (r) r.addEventListener("input", function () { st(kind).draft.reply = r.value; st(kind).dirty = true; });
-    if (sl) sl.addEventListener("change", function () { st(kind).draft.stat = sl.value; st(kind).dirty = true; });
+    function grow(el) {
+      if (!el) return;
+      el.style.height = "auto";
+      el.style.height = Math.min(el.scrollHeight + 2, 180) + "px";
+    }
+    if (n) {
+      grow(n);
+      n.addEventListener("input", function () { st(kind).draft.note = n.value; grow(n); autoNote(kind); });
+      n.addEventListener("blur", function () { flushNote(kind); });
+    }
+    if (r) {
+      grow(r);
+      r.addEventListener("input", function () { st(kind).draft.reply = r.value; grow(r); });
+    }
+    if (sl) sl.addEventListener("change", function () { st(kind).draft.stat = sl.value; autoStatus(kind, sl.value); });
 
     $("ibSend-" + kind).onclick = function () { send(kind, conv); };
     $("ibEmo-" + kind).onclick = function (e) { e.stopPropagation(); toggleEmoji(kind); };
     $("ibFil-" + kind).onclick = function () { $("ibFile-" + kind).click(); };
     $("ibFile-" + kind).onchange = function () { uploadFile(kind, this); };
     $("ibVoc-" + kind).onclick = function () { toggleRec(kind); };
-    $("ibReply-" + kind).addEventListener("keydown", function (e) {
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(kind, conv); }
-    });
     left.querySelectorAll("[data-rxp]").forEach(function (b) {
       b.onclick = function (e) { e.stopPropagation(); reactPicker(kind, b.dataset.rxp, b); };
     });
@@ -346,6 +363,63 @@
     });
     renderPending(kind);
     signAttachments(left);
+  }
+
+  /* ---------------- otomatik kayıt ---------------- */
+  var _autoT = {};
+  function autoNote(kind) {
+    clearTimeout(_autoT["n" + kind]);
+    _autoT["n" + kind] = setTimeout(function () { flushNote(kind); }, 800);
+  }
+  function autoStatus(kind, val) {
+    clearTimeout(_autoT["s" + kind]);
+    _autoT["s" + kind] = setTimeout(function () { flushStatus(kind, val); }, 250);
+  }
+  async function flushNote(kind) {
+    var sb = sbx(); if (!sb) return;
+    var s = st(kind), conv = convOf(kind, s.sel); if (!conv) return;
+    var el = $("ibNote-" + kind); if (!el) return;
+    var note = el.value;
+    if (note === (conv.note || "")) return;
+    var ids = convRows(kind, conv.rid).map(function (x) { return x.id; });
+    if (!ids.length) return;
+    var r = await sb.from("complaints").update({ admin_note: note }).in("id", ids);
+    if (r.error) { toast("Not kaydedilemedi: " + (r.error.message || r.error.code), true); return; }
+    convRows(kind, conv.rid).forEach(function (x) { x.admin_note = note; });
+    conv.note = note; s.draft.note = note;
+    var card = document.querySelector('.ib-item[data-rid="' + conv.rid + '"] .ib-note');
+    if (card) { card.textContent = "Not: " + note; card.style.display = ""; }
+    else renderList(kind);
+    toast("Not kaydedildi");
+  }
+  async function flushStatus(kind, val) {
+    var sb = sbx(); if (!sb) return;
+    var s = st(kind), conv = convOf(kind, s.sel); if (!conv) return;
+    if (val === conv.status) return;
+    var ids = convRows(kind, conv.rid).map(function (x) { return x.id; });
+    if (!ids.length) return;
+    var patch = { status: val };
+    if (val === "solved") patch.solved_at = new Date().toISOString();
+    var r = await sb.from("complaints").update(patch).in("id", ids);
+    if (r.error) { toast("Durum yazılamadı: " + (r.error.message || r.error.code), true); return; }
+    convRows(kind, conv.rid).forEach(function (x) { x.status = val; });
+    conv.status = val;
+    toast("Durum: " + statusLabel(val));
+    renderList(kind); badge(kind); renderThread(kind, true);
+  }
+  function appendBubble(kind, m) {
+    var th = $("ibThread-" + kind); if (!th) return;
+    var d = document.createElement("div");
+    d.className = "ib-msg " + (m.role === "admin" ? "admin" : "user");
+    d.innerHTML = (m.role === "admin" ? '<div class="ib-t2">🛡 Admin · ' + esc(dt(m.ts)) + '</div>' : '') +
+      (m.body ? '<div class="ib-b">' + esc(m.body) + '</div>' : '') +
+      (m.file_url ? attachHtml(m) : '') +
+      (m.role === "user" ? '<div class="ib-t">' + esc(dt(m.ts)) + '</div>' : '') +
+      '<div class="ib-rx"><button type="button" class="rx add" data-rxp="' + esc(m.rxkey || m.id) + '" title="Tepki ekle">＋</button></div>';
+    th.appendChild(d);
+    th.scrollTop = th.scrollHeight;
+    var b = d.querySelector("[data-rxp]");
+    if (b) b.onclick = function (e) { e.stopPropagation(); reactPicker(kind, b.dataset.rxp, b); };
   }
 
   /* ---------------- tepkiler ---------------- */
@@ -520,7 +594,7 @@
     var stat = statEl ? statEl.value : conv.status;
     var txt = ((repEl && repEl.value) || "").trim();
     var pend = s.pending;
-    if (!txt && !pend && !note && stat === conv.status) { toast("Not, durum veya cevap girin", true); return; }
+    if (!txt && !pend) { toast("Cevap yazın veya dosya ekleyin (not ve durum otomatik kaydedilir)", true); return; }
     if (btn) { btn.disabled = true; btn.textContent = "…"; }
     var sent = false;
     try {
@@ -556,11 +630,17 @@
           }
         }
       }
-      s.pending = null; s.draft = { note: note, reply: "", stat: "" }; s.dirty = false; s.ver++;
+      if (sent) {
+        appendBubble(kind, { id: "loc" + Date.now(), rxkey: "cm:" + (now + Math.random()), role: "admin",
+          body: txt || "", ts: now, file_url: pend && pend.url, file_name: pend && pend.name, file_kind: pend && pend.kind });
+        var thx = $("ibThread-" + kind); if (thx) signAttachments(thx);
+      }
+      var rp = $("ibReply-" + kind); if (rp) { rp.value = ""; rp.style.height = "auto"; rp.focus(); }
+      s.pending = null; s.draft = { note: note, reply: "", stat: stat }; s.dirty = false; s.ver++;
+      conv.note = note; conv.status = stat;
       toast(sent ? "Cevap gönderildi" : "Not ve durum kaydedildi");
+      renderPending(kind);
       renderList(kind);
-      renderThread(kind, true);
-      var t = $("ibThread-" + kind); if (t) t.scrollTop = t.scrollHeight;
       badge(kind);
     } catch (err) {
       toast("Hata: " + ((err && err.message) || err), true);
