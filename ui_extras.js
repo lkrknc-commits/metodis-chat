@@ -51,7 +51,8 @@
     var sidebar = document.querySelector(".sidebar");
     var ul = document.getElementById("chatList");
     if (!sidebar || !ul) return false;
-    var oldBar = document.getElementById("sideTabs"); if (oldBar) oldBar.remove();
+    /* her turlu kalinti cubugu temizle (id'li veya sinifli, onceki surumlerden kalan) */
+    Array.prototype.forEach.call(document.querySelectorAll("#sideTabs, .side-tabs, .side-tabbar"), function (e) { e.remove(); });
     var oldCalls = document.getElementById("callList"); if (oldCalls) oldCalls.remove();
     var calls = document.createElement("ul");
     calls.id = "callList"; calls.className = "chat-list call-list"; calls.style.display = "none";
