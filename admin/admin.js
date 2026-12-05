@@ -362,241 +362,27 @@
   boot();
 
   /* ---------------- sikayetler ---------------- */
-  var repCache = [];
-  function ensureReportsTab() {
-    var tabs = document.querySelector(".tabs");
-    if (!tabs) return;
-    if (!document.getElementById("tabReports")) {
-      var b = document.createElement("button");
-      b.className = "tab"; b.id = "tabReports"; b.type = "button";
-      b.innerHTML = "Kullanıcı Şikayetleri <span id=\"repBadge\" style=\"display:none;background:#e5484d;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;margin-left:6px\"></span>";
-      b.onclick = function () {
-        document.querySelectorAll(".tab").forEach(function (x) { x.classList.toggle("active", x === b); });
-        document.querySelectorAll(".pane").forEach(function (pn) { pn.classList.toggle("hidden", pn.id !== "pane-reports"); });
-        loadReports();
-      };
-      tabs.appendChild(b);
-    }
-    if (!document.getElementById("pane-reports")) {
-      var sec = document.createElement("section");
-      sec.className = "pane hidden"; sec.id = "pane-reports";
-      sec.innerHTML = '<h3>Kullanıcı Şikayetleri</h3><div id="repList" style="display:flex;flex-direction:column;gap:10px"></div>';
-      var main = document.querySelector("main");
-      if (main) main.appendChild(sec);
-    }
-    loadReports(true);
-  }
-
-  async function loadReports(quiet) {
-    if (!sb) return;
-    var r = await sb.from("complaints")
-      .select("id,reporter_id,reporter_name,target_id,target_name,body,status,admin_reply,created_at")
-      .order("created_at", { ascending: false }).limit(200);
-    if (r.error) {
-      repCache = [];
-      var bd0 = document.getElementById("repBadge"); if (bd0) bd0.style.display = "none";
-      var box0 = document.getElementById("repList");
-      if (box0) box0.innerHTML = '<p class="tiny">Genel şikayetler okunamadı: ' +
-        esc(String((r.error && (r.error.message || r.error.code)) || r.error)) +
-        '<br>Supabase\'de supabase_complaints.sql çalıştırıldı mı?</p>';
-      return;
-    }
-    repCache = (r.data || []).filter(function (x) { return !x.target_id || String(x.target_id) === ""; });
-    var unread = repCache.filter(function (x) { return x.status !== "answered"; }).length;
-    var bd = document.getElementById("repBadge");
-    if (bd) { bd.textContent = unread; bd.style.display = unread ? "inline-block" : "none"; }
-    drawReports();
-  }
-
-  function drawReports() {
-    var box = document.getElementById("repList");
-    if (!box) return;
-    if (!repCache.length) { box.innerHTML = '<div class="tiny">Şikayet yok.</div>'; return; }
-    box.innerHTML = repCache.map(function (r) {
-      var dt = "";
-      try { dt = new Date(r.created_at).toLocaleString("tr-TR"); } catch (e) {}
-      return '<div style="border:1px solid #26334a;border-radius:12px;padding:12px">' +
-        '<div style="display:flex;justify-content:space-between;gap:10px;font-size:12px;opacity:.75"><span>' +
-        esc(r.reporter_email || r.reporter_name || "kullanıcı") + '</span><span>' + esc(dt) + '</span></div>' +
-        '<div style="margin:8px 0;white-space:pre-wrap;font-size:13.5px">' + esc(r.body || "") + '</div>' +
-        (r.admin_reply ? '<div style="margin:8px 0;padding:8px 10px;background:rgba(90,176,255,.1);border-radius:8px;font-size:12.5px"><b>Yanıt:</b> ' + esc(r.admin_reply) + '</div>' : '') +
-        '<div style="display:flex;gap:6px"><input id="rp_' + r.id + '" placeholder="Yanıt yaz…" style="flex:1"><button class="btn primary xs" data-rep="' + r.id + '">Gönder</button></div>' +
-        '</div>';
-    }).join("");
-    box.querySelectorAll("button[data-rep]").forEach(function (btn) {
-      btn.onclick = async function () {
-        var id = btn.dataset.rep;
-        var inp = document.getElementById("rp_" + id);
-        var txt = ((inp && inp.value) || "").trim();
-        if (txt.length < 2) return;
-        btn.disabled = true;
-        var rr = await sb.rpc("admin_reply_complaint", { p_id: id, p_reply: txt });
-        if (rr.error) { var fu = await sb.from("complaints").update({ admin_reply: txt, status: "answered", answered_at: new Date().toISOString() }).eq("id", id); rr = fu; }
-        btn.disabled = false;
-        if (rr.error) { toast("Yanıt gönderilemedi: " + String((rr.error && rr.error.message) || rr.error), true); return; }
-        toast("Yanıt gönderildi");
-        loadReports();
-      };
-    });
-  }
-
-  /* ================= SIKAYETLER + PROFIL KARTLARI + OTO YENILEME ================= */
-  var cPane = null, cBadge = null;
-
-  function av(url, name) {
-    var ini = String(name || "?").trim().charAt(0).toUpperCase() || "?";
-    if (url) {
-      return '<img src="' + esc(url) + '" alt="" style="width:34px;height:34px;border-radius:50%;object-fit:cover;flex:none;background:#22324a" onerror="this.style.visibility=\'hidden\'">';
-    }
-    return '<span style="width:34px;height:34px;border-radius:50%;background:#22324a;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none;color:#cfe0f7">' + esc(ini) + "</span>";
-  }
-
-  function ensureComplaintsTab() {
-    if (document.getElementById("tabComplaints")) return;
-    var last = document.querySelector('.tab[data-tab="settings"]');
-    if (!last) return;
-    var btn = document.createElement("button");
-    btn.className = "tab"; btn.id = "tabComplaints"; btn.type = "button";
-    btn.innerHTML = 'Üyeyi Şikayet <span id="cmpBadge" style="display:none;background:#ef4444;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;margin-left:6px">0</span>';
-    last.parentNode.insertBefore(btn, last.nextSibling);
-    cBadge = document.getElementById("cmpBadge");
-
-    cPane = document.createElement("section");
-    cPane.className = "pane hidden"; cPane.id = "pane-complaints";
-    cPane.innerHTML = '<h3>Üyeyi Şikayet</h3><div id="cList" class="mini">Yükleniyor…</div>';
-    var main = document.querySelector("main");
-    if (main) main.appendChild(cPane);
-
-    btn.onclick = function () {
-      document.querySelectorAll(".tab").forEach(function (x) { x.classList.remove("active"); });
-      btn.classList.add("active");
-      document.querySelectorAll(".pane").forEach(function (x) { x.classList.add("hidden"); });
-      cPane.classList.remove("hidden");
-      loadComplaints();
-    };
-  }
-
-  /* ---- profil karti (yalnizca herkese acik alanlar) ---- */
-  async function openProfileCard(id) {
-    var old = document.getElementById("pfCard"); if (old) old.remove();
-    var m = document.createElement("div");
-    m.id = "pfCard"; m.className = "modal";
-    m.innerHTML = '<div class="sheet glass" style="max-width:420px"><header class="sheet-head">' +
-      '<h2>Profil</h2><button class="icon-btn" id="pfX">✕</button></header>' +
-      '<div class="sheet-body" id="pfBody">Yükleniyor…</div></div>';
-    document.body.appendChild(m);
-    m.classList.remove("hidden");
-    document.getElementById("pfX").onclick = function () { m.remove(); };
-    m.addEventListener("click", function (e) { if (e.target === m) m.remove(); });
-
-    var body = document.getElementById("pfBody");
-    var card = null;
-    var r = await sb.rpc("admin_profile_card", { p_id: id });
-    if (!r.error && r.data) card = r.data;
-    if (!card) {
-      var f = await sb.from("profiles").select("*").eq("id", id).maybeSingle();
-      if (f.data) card = f.data;
-    }
-    if (!card) { body.textContent = "Profil bulunamadı."; return; }
-    var av0 = card.avatar_url || card.avatar || card.photo_url || card.photo || "";
-    body.innerHTML =
-      '<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">' + av(av0, card.full_name || card.username) +
-      '<div><b style="font-size:15px">' + esc(card.full_name || card.username || "—") + '</b>' +
-      '<div class="tiny mono">@' + esc(card.username || "—") + "</div></div></div>" +
-      '<div class="tiny" style="line-height:1.9">' +
-      'Durum: <b>' + esc(card.status || "—") + "</b><br>" +
-      'Rol: <b>' + esc(card.role || "user") + "</b><br>" +
-      'Telefon: <b>' + esc(card.phone_masked || "—") + "</b><br>" +
-      'Çevrimiçi: <b>' + (card.is_online ? "evet" : "hayır") + "</b><br>" +
-      'Son görülme: <b>' + esc(card.last_seen ? new Date(card.last_seen).toLocaleString("tr-TR") : "—") + "</b><br>" +
-      'Kayıt: <b>' + esc(card.created_at ? new Date(card.created_at).toLocaleString("tr-TR") : "—") + "</b>" +
-      "</div>";
-  }
-
-  async function loadComplaints() {
-    if (!cPane) return;
-    var box = document.getElementById("cList");
-    var r = await sb.from("complaints")
-      .select("id,reporter_id,reporter_name,reporter_avatar,target_id,target_name,target_avatar,target_email,target_phone,body,status,admin_reply,created_at")
-      .order("created_at", { ascending: false }).limit(200);
-    if (r.error) { box.textContent = "Hata: " + (r.error.message || r.error.code); return; }
-    var rows = (r.data || []).filter(function (x) { return x.target_id && String(x.target_id) !== ""; });
-    var open = rows.filter(function (x) { return x.status !== "answered"; }).length;
-    if (cBadge) { cBadge.textContent = String(open); cBadge.style.display = open ? "inline" : "none"; }
-    if (!rows.length) { box.innerHTML = '<p class="tiny">Şikayet yok.</p>'; return; }
-
-    box.innerHTML = rows.map(function (x) {
-      var st = x.status === "answered" ? '<span class="pill ok">cevaplandı</span>' : '<span class="pill warn">yeni</span>';
-      var rep = x.reporter_name || "@" + String(x.reporter_id || "").slice(0, 8);
-      var tgt = x.target_name || "—";
-      return '<div class="card" style="background:#131c2b;border:1px solid rgba(120,150,200,.22);border-radius:12px;padding:12px;margin-bottom:10px">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">' +
-          '<span class="tiny">' + esc(x.created_at ? new Date(x.created_at).toLocaleString("tr-TR") : "") + "</span>" + st + "</div>" +
-        '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">' +
-          '<span class="tiny" style="width:74px;color:#93a4bd">Şikayet eden</span>' +
-          '<button type="button" data-prof="' + esc(x.reporter_id) + '" style="display:flex;align-items:center;gap:8px;background:transparent;border:0;color:#e9eef7;cursor:pointer;padding:0;font:inherit">' +
-            av(x.reporter_avatar, rep) + "<b>" + esc(rep) + "</b></button>" +
-        "</div>" +
-        '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">' +
-          '<span class="tiny" style="width:74px;color:#93a4bd">Şikayet edilen</span>' +
-          '<button type="button" data-prof="' + esc(x.target_id || "") + '" style="display:flex;align-items:center;gap:8px;background:transparent;border:0;color:#e9eef7;cursor:pointer;padding:0;font:inherit">' +
-            av(x.target_avatar, tgt) + "<b>" + esc(tgt) + "</b></button>" +
-        "</div>" +
-        '<div class="tiny mono" style="margin-bottom:8px">' + esc(x.target_email || "") + " · " + esc(x.target_phone || "") + "</div>" +
-        '<div style="white-space:pre-wrap;font-size:13px;margin:8px 0;color:#dce8f8">' + esc(x.body) + "</div>" +
-        (x.admin_reply ? '<div style="background:rgba(90,176,255,.1);border:1px solid rgba(90,176,255,.3);border-radius:9px;padding:8px;font-size:12.5px;margin-bottom:8px"><b>Yanıtınız:</b> ' + esc(x.admin_reply) + "</div>" : "") +
-        '<textarea id="cr_' + x.id + '" rows="2" style="width:100%;border-radius:9px;background:#0f1724;border:1px solid rgba(120,150,200,.28);color:#e9eef7;padding:8px;font-size:13px" placeholder="Cevabınız…"></textarea>' +
-        '<div style="text-align:right;margin-top:6px"><button class="btn primary xs" data-reply="' + x.id + '" data-reporter="' + esc(x.reporter_id) + '">Cevapla</button></div>' +
-        "</div>";
-    }).join("");
-
-    box.querySelectorAll("button[data-prof]").forEach(function (b) {
-      b.onclick = function () {
-        var id = b.getAttribute("data-prof");
-        if (!id) return toast("Bu kişinin profili yok (davetli / kayıtsız).", true);
-        openProfileCard(id);
-      };
-    });
-
-    box.querySelectorAll("button[data-reply]").forEach(function (b) {
-      b.onclick = async function () {
-        var id = b.dataset.reply, rep = b.dataset.reporter;
-        var ta = document.getElementById("cr_" + id);
-        var txt = (ta && ta.value || "").trim();
-        if (!txt) return toast("Cevap yazın", true);
-        b.disabled = true;
-        try {
-          var rr = await sb.rpc("admin_reply_complaint", { p_id: id, p_reply: txt });
-          if (rr.error) {
-            var fu = await sb.from("complaints").update({ admin_reply: txt, status: "answered" }).eq("id", id);
-            if (fu.error) throw rr.error;
-          }
-          try { await sb.from("messages").insert({ sender_id: me.id, recipient_id: rep, body: "🛡️ [Admin] " + txt, kind: "text" }); } catch (e) {}
-          toast("Cevap gönderildi");
-          await loadComplaints();
-        } catch (e) { toast("Hata: " + ((e && e.message) || e), true); b.disabled = false; }
-      };
-    });
-  }
+  /* ==== eski sikayet/profil kodu kaldirildi -> inbox.js ==== */
+  window.__admSb = sb;
 
   function autoRefresh() {
     var av2 = document.getElementById("adminView");
     if (!av2 || av2.classList.contains("hidden")) return;
-    if (cPane && !cPane.classList.contains("hidden")) loadComplaints();
+    if (window.AdminInbox) window.AdminInbox.refreshAll();
     loadUsers();
     sb.rpc("admin_live").then(function (r) {
       if (r && !r.error && r.data) {
         var el = document.getElementById("liveBox");
         if (!el) {
-          var st = document.getElementById("stats");
-          if (st && st.parentNode) {
+          var stt = document.getElementById("stats");
+          if (stt && stt.parentNode) {
             el = document.createElement("div");
             el.id = "liveBox";
             el.style.cssText = "margin:8px 0;font-size:12.5px;color:#93a4bd";
-            st.parentNode.insertBefore(el, st.nextSibling);
+            stt.parentNode.insertBefore(el, stt.nextSibling);
           }
         }
-        if (el) el.innerHTML = "🟢 Çevrimiçi: <b>" + (r.data.online || 0) + "</b> · 📹 Görüşmede: <b>" + (r.data.calls || 0) + "</b>";
+        if (el) el.innerHTML = "\uD83D\uDFE2 Çevrimiçi: <b>" + (r.data.online || 0) + "</b> · \uD83D\uDCF9 Görüşmede: <b>" + (r.data.calls || 0) + "</b>";
       }
     }).catch(function () {});
   }
@@ -605,9 +391,14 @@
     var c = e.target && e.target.closest ? e.target.closest("td[data-prof]") : null;
     if (!c) return;
     var id = c.getAttribute("data-prof");
-    if (id) openProfileCard(id);
+    if (id && window.AdminProfile) window.AdminProfile.open(id);
   });
 
-  setTimeout(function () { try { ensureComplaintsTab(); autoRefresh(); setInterval(autoRefresh, 10000); } catch (e) {} }, 800);
+  setTimeout(function () {
+    try {
+      if (window.AdminInbox) window.AdminInbox.init();
+      autoRefresh(); setInterval(autoRefresh, 10000);
+    } catch (e) {}
+  }, 800);
 
 })();
