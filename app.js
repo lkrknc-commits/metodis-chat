@@ -1085,6 +1085,7 @@
     return { name: c.nick, avatar: c.avatar, isGroup: false, members: [cid], status: c.status, loc: c.loc, slogan: c.slogan };
   }
   function openChat(cid) {
+    try { window.__p2pActiveChat = cid; } catch (e) {}
     S.activeChat = cid; S.replyTo = null; hideReply();
     unread[cid] = 0; save("p2p_unread", unread);
     try { if (window.P2PRefreshBadge) setTimeout(window.P2PRefreshBadge, 300); } catch (e) {}
@@ -2453,16 +2454,16 @@
   function netState() {
     const on = (typeof navigator !== "undefined") ? navigator.onLine !== false : true;
     const peerOk = !!(S.peer && S.peer.open && !S.peer.disconnected);
-    if (!on || !peerOk) return { online: false, label: "🔴 Çevrimdışı (Bağlanıyor...)", cls: "off" };
-    if (P && P.presence === "invisible") return { online: true, label: "🟢 Çevrimiçi · Görünmez", cls: "on" };
-    return { online: true, label: "🟢 Çevrimiçi", cls: "on" };
+    if (!on || !peerOk) return { online: false, label: "", cls: "off" };
+    if (P && P.presence === "invisible") return { online: true, label: "", cls: "on" };
+    return { online: true, label: "", cls: "on" };
   }
   function paintNetBadge() {
     const info = document.querySelector(".me-info"); if (!info) return;
     let b = document.getElementById("meNetBadge");
     if (!b) { b = document.createElement("div"); b.id = "meNetBadge"; b.className = "me-net"; info.appendChild(b); }
     const st = netState();
-    b.textContent = st.label;
+    b.textContent = "";
     b.className = "me-net " + st.cls;
     const foot = $("peerState");
     if (foot) foot.textContent = st.online ? "bağlı" : "bağlanıyor…";
@@ -2473,7 +2474,7 @@
     $("meName").textContent = P.nick || "—";
     $("meSlogan").textContent = P.slogan || "";
     const s = st(P.status);
-    $("meStatusDot").style.background = s.dot;
+    try { $("meStatusDot").style.background = netState().online ? "#22c55e" : "#ef4444"; } catch (e) {}
     $("statusChipDot").className = "dot " + s.color;
     $("statusChipText").textContent = T(s.label);
     $("meName").style.opacity = "1";

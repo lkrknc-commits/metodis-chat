@@ -113,26 +113,51 @@
     b.disabled = false; b.textContent = L.to;
   }
 
-  /* --- bilgi panelinde avatar altina buton --- */
-  function injectInfoBtn() {
-    var body = el("infoBody");
-    if (!body || el("cmpOpenBtn")) return;
-    var host = body.querySelector(".label-mini") || body;
-    var b = document.createElement("button");
-    b.id = "cmpOpenBtn"; b.type = "button";
-    b.className = "btn ghost block";
-    b.style.cssText = "margin-top:8px;border-color:rgba(251,191,36,.45);color:#ffd48a";
-    b.textContent = t().btn;
-    b.onclick = function () {
-      var cid = (window.S && window.S.activeChat) || "";
-      if (!cid) { var info = el("infoModal"); cid = info && info.dataset ? (info.dataset.cid || "") : ""; }
-      if (cid) open(cid);
-    };
-    if (host && host.parentNode) host.parentNode.insertBefore(b, host);
-    else body.appendChild(b);
+  function currentCid() {
+    try {
+      if (window.__p2pActiveChat) return window.__p2pActiveChat;
+      var li = document.querySelector(".chat-item.active");
+      if (li && li.dataset && li.dataset.cid) return li.dataset.cid;
+      var im = el("infoModal");
+      if (im && im.dataset && im.dataset.cid) return im.dataset.cid;
+      if (window.S && window.S.activeChat) return window.S.activeChat;
+    } catch (e) {}
+    return "";
   }
 
-  /* --- engelleme/onay kutusuna "sikayet et" --- */
+  /* --- sohbet basligina "Admine sikayet et" --- */
+  function injectChatBtn() {
+    var tools = document.querySelector(".chat-tools");
+    if (!tools) return;
+    var b = el("cmpChatBtn");
+    if (!b) {
+      b = document.createElement("button");
+      b.id = "cmpChatBtn"; b.type = "button";
+      b.className = "icon-btn";
+      b.textContent = "\u26a0\ufe0f";
+      b.onclick = function () { var cid = currentCid(); if (cid) open(cid); };
+      tools.insertBefore(b, tools.firstChild);
+    }
+    b.title = t().btn;
+  }
+
+  /* --- kisi bilgi panelinde buton --- */
+  function injectInfoBtn() {
+    var body = el("infoBody");
+    if (!body) return;
+    var b = el("cmpOpenBtn");
+    if (!b) {
+      b = document.createElement("button");
+      b.id = "cmpOpenBtn"; b.type = "button";
+      b.className = "btn ghost block";
+      b.style.cssText = "margin-top:8px;border-color:rgba(251,191,36,.45);color:#ffd48a";
+      b.onclick = function () { var cid = currentCid(); if (cid) open(cid); };
+      body.appendChild(b);
+    }
+    b.textContent = t().btn;
+  }
+
+  /* --- engelleme onay kutusuna "sikayet et" --- */
   function injectBlockCheck() {
     var m = el("deleteContactModal");
     if (!m || el("cmpAlso")) return;
@@ -142,13 +167,14 @@
     var w = document.createElement("label");
     w.id = "cmpAlsoWrap";
     w.style.cssText = "display:flex;align-items:center;gap:8px;margin:10px 0 0;font-size:13px;color:#ffd48a";
-    w.innerHTML = '<input type="checkbox" id="cmpAlso" style="width:16px;height:16px"> <span>' + L.also + " <small style='color:#93a4bd'>" + L.alsoSub + "</small></span>";
+    w.innerHTML = '<input type="checkbox" id="cmpAlso" style="width:16px;height:16px"> <span>' + L.also +
+      " <small style='color:#93a4bd'>" + L.alsoSub + "</small></span>";
     row.parentNode.insertBefore(w, row);
   }
 
-  var tmr = setInterval(function () { injectInfoBtn(); injectBlockCheck(); }, 1200);
-  window.P2PComplaint = { open: open, close: close, lang: lang };
+  setInterval(function () { injectChatBtn(); injectInfoBtn(); injectBlockCheck(); }, 1000);
+  window.P2PComplaint = { open: open, close: close, lang: lang, currentCid: currentCid };
   document.addEventListener("DOMContentLoaded", function () {
-    injectInfoBtn(); injectBlockCheck();
+    injectChatBtn(); injectInfoBtn(); injectBlockCheck();
   });
 })();

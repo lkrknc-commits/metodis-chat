@@ -59,14 +59,14 @@
     $("whoMail").textContent = user.email || "";
     show("admin");
     await loadAll();
+    var _ab=document.getElementById("uAddBtn"); if(_ab) _ab.remove();
     ensureReportsTab();
     ensureComplaintsTab();
-    ensureAddUserBtn();
     ensureAppBtn();
     if (window.__admTimer) clearInterval(window.__admTimer);
     window.__admTimer = setInterval(function () {
       if (document.getElementById("adminView").classList.contains("hidden")) return;
-      loadUsers(); loadReports(true); loadReports(false);
+      loadUsers(); loadReports(true); if (document.getElementById("cList")) loadComplaints();
     }, 7000);
   }
 
@@ -259,96 +259,6 @@
     out.parentNode.insertBefore(a2, out);
   }
 
-  /* ---------------- kullanici ekle ---------------- */
-  function ensureAddUserBtn() {
-    if (document.getElementById("uAddBtn")) return;
-    var rel = document.getElementById("uReload");
-    if (!rel || !rel.parentNode) return;
-    var b = document.createElement("button");
-    b.id = "uAddBtn"; b.className = "btn primary xs"; b.type = "button";
-    b.textContent = "+ Kullanıcı Ekle"; b.style.marginRight = "8px";
-    rel.parentNode.insertBefore(b, rel);
-    b.onclick = openAddUser;
-  }
-
-  function openAddUser() {
-    var old = document.getElementById("nuModal"); if (old) old.remove();
-    var m = document.createElement("div");
-    m.id = "nuModal"; m.className = "modal";
-    m.innerHTML = '<div class="sheet glass" style="max-width:440px">' +
-      '<header class="sheet-head"><h2>Kullanıcı Ekle</h2>' +
-      '<button class="icon-btn" id="nuX" type="button">✕</button></header>' +
-      '<div class="sheet-body" style="display:flex;flex-direction:column;gap:10px">' +
-      '<label class="tiny">Adı Soyadı</label><input id="nuName" placeholder="Adı Soyadı">' +
-      '<label class="tiny">Telefon Numarası</label><input id="nuPhone" inputmode="tel" placeholder="+90 5xx xxx xx xx">' +
-      '<label class="tiny">E-posta</label><input id="nuMail" type="email" placeholder="kisi@ornek.com">' +
-      '<label class="tiny">Şifre</label><input id="nuPass" type="text" placeholder="En az 6 karakter">' +
-      '<div id="nuMsg" class="tiny" style="color:#ff9b9b;display:none"></div>' +
-      '<div style="display:flex;gap:8px;margin-top:6px">' +
-      '<button class="btn primary" id="nuOk" type="button">Ekle</button>' +
-      '<button class="btn" id="nuNo" type="button">Vazgeç</button></div></div></div>';
-    document.body.appendChild(m);
-    function close() { m.remove(); }
-    m.querySelector("#nuX").onclick = close;
-    m.querySelector("#nuNo").onclick = close;
-    m.addEventListener("click", function (e) { if (e.target === m) close(); });
-    m.querySelector("#nuOk").onclick = async function () {
-      var btn = m.querySelector("#nuOk"), err = m.querySelector("#nuMsg");
-      err.style.display = "none";
-      var name = (m.querySelector("#nuName").value || "").trim();
-      var phone = (m.querySelector("#nuPhone").value || "").trim();
-      var mail = (m.querySelector("#nuMail").value || "").trim().toLowerCase();
-      if (name.length < 3) { err.textContent = "Adı Soyadı girin."; err.style.display = "block"; return; }
-      if (phone.replace(/\D/g, "").length < 10) { err.textContent = "Geçerli telefon numarası girin."; err.style.display = "block"; return; }
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { err.textContent = "Geçerli e-posta girin."; err.style.display = "block"; return; }
-      var pw0 = (m.querySelector("#nuPass").value || "").trim();
-      if (pw0.length < 6) { err.textContent = "Şifre en az 6 karakter olmalı."; err.style.display = "block"; return; }
-      btn.disabled = true; btn.textContent = "Ekleniyor…";
-      try {
-        var res = await createUserByAdmin(mail, name, phone, pw0);
-        close();
-        toast(res.note || "Kullanıcı eklendi");
-        await loadUsers();
-      } catch (e2) {
-        btn.disabled = false; btn.textContent = "Ekle";
-        err.textContent = String((e2 && (e2.message || e2.error_description)) || e2);
-        err.style.display = "block";
-      }
-    };
-  }
-
-  var createClientTmp = null;
-  async function createUserByAdmin(mail, name, phone, pwdIn) {
-    var tmpKey = "adm-create-" + Date.now();
-    createClientTmp = window.supabase.createClient(CFG.url, CFG.anonKey, {
-      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: tmpKey }
-    });
-    var pwd = (pwdIn && pwdIn.length >= 6) ? pwdIn : ("Ms" + Math.random().toString(36).slice(2, 9) + "#7aK");
-    var su = await createClientTmp.auth.signUp({ email: mail, password: pwd });
-    if (su.error) throw su.error;
-    var uid = su.data && su.data.user && su.data.user.id;
-    if (!uid) throw new Error("Kullanıcı oluşturulamadı (e-posta zaten kayıtlı olabilir).");
-    var masked = "";
-    var d = phone.replace(/\D/g, "");
-    masked = d.length > 4 ? "…" + d.slice(-4) : d;
-    var tries = 0, upd = null;
-    while (tries < 8) {
-      upd = await sb.from("profiles").update({ full_name: name, phone_masked: masked }).eq("id", uid);
-      if (!upd.error) break;
-      await new Promise(function (r) { setTimeout(r, 400); });
-      tries++;
-    }
-    if (upd && upd.error) note("Kullanıcı açıldı ama profil alanları yazılamadı: " + errText(upd.error));
-    await setStatus(uid, "approved");
-    try { await sb.rpc("admin_confirm_email", { p_email: mail }); } catch (e3) {}
-    if (createClientTmp) { try { await createClientTmp.auth.signOut(); } catch (e) {} createClientTmp = null; }
-    return {
-      note: "Kullanıcı eklendi: " + mail +
-        " · Belirlenen şifre: " + pwd +
-        " — e-posta onayı otomatik yapıldı, kullanıcı hemen giriş yapabilir."
-    };
-  }
-
   /* ---------------- davetler ---------------- */
   async function loadInvites() {
     if (!$("invList")) return;
@@ -479,11 +389,20 @@
 
   async function loadReports(quiet) {
     if (!sb) return;
-    var r = await sb.rpc("admin_list_reports");
-    var rows = (!r.error && r.data) ? r.data : [];
-    if (r.error && !quiet) note("Şikayetler okunamadı: " + String((r.error && (r.error.message || r.error.code)) || r.error));
-    repCache = rows;
-    var unread = rows.filter(function (x) { return x.status === "new"; }).length;
+    var r = await sb.from("complaints")
+      .select("id,reporter_id,reporter_name,target_id,target_name,body,status,admin_reply,created_at")
+      .order("created_at", { ascending: false }).limit(200);
+    if (r.error) {
+      repCache = [];
+      var bd0 = document.getElementById("repBadge"); if (bd0) bd0.style.display = "none";
+      var box0 = document.getElementById("repList");
+      if (box0) box0.innerHTML = '<p class="tiny">Genel şikayetler okunamadı: ' +
+        esc(String((r.error && (r.error.message || r.error.code)) || r.error)) +
+        '<br>Supabase\'de supabase_complaints.sql çalıştırıldı mı?</p>';
+      return;
+    }
+    repCache = (r.data || []).filter(function (x) { return !x.target_id || String(x.target_id) === ""; });
+    var unread = repCache.filter(function (x) { return x.status !== "answered"; }).length;
     var bd = document.getElementById("repBadge");
     if (bd) { bd.textContent = unread; bd.style.display = unread ? "inline-block" : "none"; }
     drawReports();
@@ -511,7 +430,8 @@
         var txt = ((inp && inp.value) || "").trim();
         if (txt.length < 2) return;
         btn.disabled = true;
-        var rr = await sb.rpc("admin_reply_report", { p_id: id, p_reply: txt });
+        var rr = await sb.rpc("admin_reply_complaint", { p_id: id, p_reply: txt });
+        if (rr.error) { var fu = await sb.from("complaints").update({ admin_reply: txt, status: "answered", answered_at: new Date().toISOString() }).eq("id", id); rr = fu; }
         btn.disabled = false;
         if (rr.error) { toast("Yanıt gönderilemedi: " + String((rr.error && rr.error.message) || rr.error), true); return; }
         toast("Yanıt gönderildi");
@@ -600,7 +520,7 @@
       .select("id,reporter_id,reporter_name,reporter_avatar,target_id,target_name,target_avatar,target_email,target_phone,body,status,admin_reply,created_at")
       .order("created_at", { ascending: false }).limit(200);
     if (r.error) { box.textContent = "Hata: " + (r.error.message || r.error.code); return; }
-    var rows = r.data || [];
+    var rows = (r.data || []).filter(function (x) { return x.target_id && String(x.target_id) !== ""; });
     var open = rows.filter(function (x) { return x.status !== "answered"; }).length;
     if (cBadge) { cBadge.textContent = String(open); cBadge.style.display = open ? "inline" : "none"; }
     if (!rows.length) { box.innerHTML = '<p class="tiny">Şikayet yok.</p>'; return; }
