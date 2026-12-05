@@ -97,6 +97,7 @@
   }
   function returningUserPane() {
     try {
+      if (window.__p2pApplySingleLogin) window.__p2pApplySingleLogin();
       const ov = $("authOverlay"); if (!ov) return;
       const blocked = ["completePane", "newPassPane"].some(function (id) {
         const e = $(id); return e && !e.classList.contains("hidden");
@@ -105,7 +106,7 @@
       let em = "";
       try { em = localStorage.getItem("p2p_last_email") || ""; } catch (e) {}
       if (!em || typeof window.__p2pShowPwd !== "function") return;
-      window.__p2pShowPwd(false);
+      window.__p2pShowPwd(true);
       const pe = $("pwdEmail"); if (pe && !pe.value) pe.value = em;
       setTimeout(function () { try { const pw = $("pwdPass"); if (pw) pw.focus(); } catch (e) {} }, 160);
       const sub = ov.querySelector(".auth-sub");
@@ -116,6 +117,7 @@
     if (window.P2PCloud && window.P2PCloud.configured()) { buildCloudOverlay(); }
     else { buildLocalOverlay(); setMode("register"); }
     const o = $("authOverlay"); if (o) o.classList.remove("hidden");
+    if (typeof window.__p2pSimpleLogin === "function") window.__p2pSimpleLogin();
     returningUserPane();
   }
   function hideOverlay() { const o = $("authOverlay"); if (o) o.classList.add("hidden"); }
@@ -194,18 +196,20 @@
           '<div class="auth-row"><button class="btn ghost xs" id="emailBack">\u2190 Geri</button></div>' +
         '</div>' +
         '<div id="pwdPane" class="hidden">' +
-          '<label class="field"><span>E-posta</span><input id="pwdEmail" type="email" placeholder="ornek@mail.com" autocomplete="email"></label>' +
-          '<label class="field"><span>Şifre</span><input id="pwdPass" type="password" placeholder="••••••••" autocomplete="current-password"></label>' +
-          '<div id="pwdRegOnly">' +
-            '<label class="field"><span>Kullanıcı adı (@)</span><input id="pwdUser" maxlength="20" placeholder="ornek_kullanici" spellcheck="false"></label>' +
-            '<label class="field"><span>Ad Soyad</span><input id="pwdName" placeholder="Adınız Soyadınız"></label>' +
-            '<label class="field"><span>Telefon (opsiyonel)</span><input id="pwdPhone" placeholder="+90 5xx xxx xx xx"></label>' +
+          '<label class="field"><span>E-posta</span><input id="pwdEmail" type="email" placeholder="ornek@mail.com" autocomplete="email" spellcheck="false"></label>' +
+          '<div id="pwdRegOnly" class="hidden">' +
+            '<label class="field"><span>Ad Soyad</span><input id="pwdName" placeholder="Adınız Soyadınız" autocomplete="name"></label>' +
+            '<label class="field"><span>Telefon numarası</span><input id="pwdPhone" maxlength="20" inputmode="tel" placeholder="+90 5xx xxx xx xx" autocomplete="tel"></label>' +
           '</div>' +
-          '<button class="btn primary block" id="btnPwdGo">Kayıt Ol</button>' +
+          '<label class="field"><span>Şifre</span><input id="pwdPass" type="password" placeholder="En az 6 karakter" autocomplete="current-password"></label>' +
+          '<label class="field hidden" id="pwdPass2Wrap"><span>Şifre (tekrar)</span><input id="pwdPass2" type="password" placeholder="Şifreyi tekrar girin" autocomplete="new-password"></label>' +
+          '<button class="btn primary block" id="btnPwdGo">Giriş Yap</button>' +
           '<div id="pwdErr" class="err hidden"></div>' +
-          '<div class="auth-row"><button class="btn ghost xs" id="btnPwdToggle">Zaten hesabım var → Giriş</button>' +
-          '<button class="btn ghost xs" id="pwdBack">← Geri</button></div>' +
-          '<div class="auth-row" style="margin-top:6px"><button class="btn ghost xs" id="btnForgot">🔑 Şifremi Unuttum</button></div>' +
+          '<div class="auth-row" style="margin-top:8px">' +
+            '<button class="btn ghost xs" id="btnPwdToggle">Hesabınız yok mu? → Üye Ol</button>' +
+            '<button class="btn ghost xs" id="btnForgot">🔑 Parolamı Unuttum</button>' +
+          '</div>' +
+          '<div class="auth-row" style="margin-top:4px"><button class="btn ghost xs" id="pwdBack">← Geri</button></div>' +
         '</div>' +
         '<div id="tgPane" class="hidden">' +
           '<p class="hint" id="tgHint">Telegram uygulamasında botu açıp <b>/start</b> yazın. Bot size 6 haneli kodu gönderecek.</p>' +
@@ -256,6 +260,19 @@
     const showPane = id => ["providerPane","emailPane","tgPane","pwdPane","forgotPane","newPassPane","completePane"].forEach(x => { const e=$(x); if (e) e.classList.toggle("hidden", x !== id); });
     const pErr = m => { const e=$("pwdErr"); if(!e) return; e.textContent=m||""; e.classList.toggle("hidden", !m); };
     $("btnPwd").onclick = () => { cErr(""); pErr(""); showPane("pwdPane"); $("pwdEmail").focus(); };
+    window.__p2pSimpleLogin = function () {
+      const pp = $("providerPane"); if (pp) pp.classList.add("hidden");
+      const pb = $("pwdBack"); if (pb) pb.style.display = "none";
+      const uf = $("pwdUser");
+      if (uf) { const w = uf.closest("label"); if (w) w.style.display = "none"; }
+      PWD_REG = false;
+      const ro = $("pwdRegOnly"); if (ro) ro.classList.add("hidden");
+      const g = $("btnPwdGo"); if (g) g.textContent = "Giriş Yap";
+      const tg = $("btnPwdToggle"); if (tg) tg.textContent = "Üye Ol";
+      showPane("pwdPane");
+      const sub = document.querySelector("#authOverlay .auth-sub");
+      if (sub) sub.textContent = "E-posta ve şifrenizle giriş yapın";
+    };
     window.__p2pShowNewPass = function (title) {
       cErr(""); showPane("newPassPane");
       const paneEl = $("newPassPane");
@@ -267,13 +284,14 @@
       }
       setTimeout(function () { try { const e = $("npwPass"); if (e) e.focus(); } catch (e) {} }, 150);
     };
-    window.__p2pShowPwd = function (loginMode) {
-      if (loginMode === false) {
-        PWD_REG = false;
-        const ro = $("pwdRegOnly"); if (ro) ro.classList.add("hidden");
-        const g = $("btnPwdGo"); if (g) g.textContent = "Giriş Yap";
-        const t = $("btnPwdToggle"); if (t) t.textContent = "Yeni hesap oluştur → Kayıt";
-      }
+    window.__p2pShowPwd = function (mode) {
+      const login = (mode === true || mode === "login");
+      PWD_REG = !login;
+      const ro = $("pwdRegOnly"); if (ro) ro.classList.toggle("hidden", login);
+      const w2 = $("pwdPass2Wrap"); if (w2) w2.classList.toggle("hidden", login);
+      const g = $("btnPwdGo"); if (g) g.textContent = login ? "Giriş Yap" : "Üye Ol";
+      const t = $("btnPwdToggle"); if (t) t.textContent = login ? "Hesabınız yok mu? → Üye Ol" : "Zaten üyeyim → Giriş Yap";
+      const pa = $("pwdPass"); if (pa) pa.setAttribute("autocomplete", login ? "current-password" : "new-password");
       showPane("pwdPane");
     };
     $("pwdBack").onclick = () => { cErr(""); pErr(""); showPane("providerPane"); };
@@ -327,9 +345,13 @@
       btn.textContent = PWD_REG ? "Kayıt olunuyor…" : "Giriş yapılıyor…";
       try {
         if (PWD_REG) {
-          const un = ($("pwdUser").value||"").trim(), nm = ($("pwdName").value||"").trim(), ph = ($("pwdPhone").value||"").trim();
-          if (!/^[a-z0-9_.]{3,20}$/i.test(un)) { pErr("Kullanıcı adı 3-20 karakter (harf, rakam, _ .)"); return; }
-          if (nm.length < 2) { pErr("Ad Soyad girin."); return; }
+          const nm = ($("pwdName").value||"").trim(), ph = ($("pwdPhone").value||"").trim();
+          const pw2 = ($("pwdPass2") ? $("pwdPass2").value || "" : "");
+          if (nm.length < 3) { pErr("Ad Soyad girin."); return; }
+          if (ph.replace(/\D/g, "").length < 6) { pErr("Geçerli bir telefon numarası girin."); return; }
+          if (pw2 && pw2 !== pw) { pErr("Şifreler eşleşmiyor."); return; }
+          const base = (em.split("@")[0] || "user").toLowerCase().replace(/[^a-z0-9_.]/g, "").slice(0, 14) || "user";
+          const un = (base.length >= 3 ? base : "user" + base).slice(0, 20);
           const r = await window.P2PCloud.signUp({ email: em, password: pw, username: un, fullName: nm, phone: ph });
           if (r.needsEmailConfirm) { pErr("Kayıt alındı. E-postanızdaki onay bağlantısına tıklayıp giriş yapın."); return; }
         } else {
@@ -342,7 +364,8 @@
         if (e && e.code === "PHONE_TAKEN") pErr("Bu telefon numarası zaten kayıtlı.");
         else if (/PHONE_TAKEN/.test(m)) pErr("Bu telefon numarası zaten kayıtlı.");
         else if (/already registered|already exists|duplicate/i.test(m)) pErr("Bu e-posta veya kullanıcı adı zaten kayıtlı.");
-        else if (/Invalid login credentials/i.test(m)) pErr("E-posta veya şifre hatalı.");
+        else if (/invalid login credentials/i.test(m)) pErr("E-posta veya şifre hatalı. Şifrenizi unuttuysanız \"Parolamı Unuttum\" ile sıfırlayın.");
+        else if (/email not confirmed|email_not_confirmed/i.test(m) || (e && e.code === "email_not_confirmed")) pErr("E-posta adresiniz henüz onaylanmadı. Onay bağlantısına tıklayın; ulaşmadıysa yöneticiniz panelden tek tıkla onaylayabilir.");
         else pErr("Hata: " + m);
       } finally { btn.disabled = false; btn.textContent = old; }
     };
@@ -446,6 +469,33 @@
     };
   }
 
+  function applySingleLogin() {
+    try {
+      ["btnGoogle", "btnLinkedin", "btnTelegram", "btnEmail"].forEach(function (id) {
+        var e = document.getElementById(id);
+        if (e) e.style.display = "none";
+      });
+      var pp = document.getElementById("providerPane");
+      if (!pp || document.getElementById("btnLoginNow")) return;
+      var mk = function (id, icon, label, fn) {
+        var b = document.createElement("button");
+        b.className = "auth-provider"; b.id = id; b.type = "button";
+        b.innerHTML = "<span>" + icon + "</span> " + label;
+        b.onclick = fn; pp.appendChild(b);
+      };
+      mk("btnLoginNow", "\uD83D\uDD11", "Giriş Yap", function () { if (window.__p2pShowPwd) window.__p2pShowPwd(true); });
+      mk("btnRegisterNow", "\u270D\uFE0F", "Üye Ol", function () { if (window.__p2pShowPwd) window.__p2pShowPwd("reg"); });
+      mk("btnForgotNow", "\u2753", "Parolamı Unuttum", function () {
+        var e = document.getElementById("authOverlay"); if (!e) return;
+        ["providerPane", "emailPane", "tgPane", "pwdPane", "completePane", "newPassPane"].forEach(function (x) {
+          var el = document.getElementById(x); if (el) el.classList.add("hidden");
+        });
+        var f = document.getElementById("forgotPane"); if (f) f.classList.remove("hidden");
+      });
+    } catch (e) {}
+  }
+
+  window.__p2pApplySingleLogin = applySingleLogin;
   async function cloudOauth(provider, cErr) {
     try { await window.P2PCloud.signInWithOAuth(provider); }
     catch (e) { cErr("Bu sağlayıcı yapılandırılmamış: " + (e.message || e)); }
@@ -468,6 +518,14 @@
         $("completePane").classList.remove("hidden");
         if (cp && cp.full_name) $("cpName").value = cp.full_name;
         $("cpUser").focus();
+        if (!document.getElementById("cpSkip")) {
+          const sk = document.createElement("button");
+          sk.id = "cpSkip"; sk.type = "button"; sk.className = "btn ghost block";
+          sk.style.cssText = "margin-top:8px;opacity:.85";
+          sk.textContent = "Şimdi değil — sonra tamamla";
+          sk.onclick = () => { try { persistCloudProfile(cp); } catch (e) {} finishAuth("Atlandı"); };
+          $("completePane").appendChild(sk);
+        }
         return;
       }
       if (cp && cp.status && cp.status !== "approved") {

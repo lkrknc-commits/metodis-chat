@@ -393,7 +393,7 @@
   async function pullQueue(sinceIso) {
     const c = client(); if (!c) return [];
     const u = await currentUser(); if (!u) return [];
-    let q = c.from("messages").select("*").eq("recipient_id", u.id).order("created_at", { ascending: true }).limit(500);
+    let q = c.from("messages").select("*").or(`sender_id.eq.${u.id},recipient_id.eq.${u.id}`).order("created_at", { ascending: true }).limit(400);
     if (sinceIso) q = q.gt("created_at", sinceIso);
     const { data, error } = await q;
     if (error) { console.warn("pullQueue", error.message); return []; }
@@ -479,6 +479,8 @@
     if (chan) { try { c.removeChannel(chan); } catch (e) {} }
     chan = c.channel("p2p-sync")
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "recipient_id=eq." + u.id },
+        p => onMessage && onMessage(p.new))
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "sender_id=eq." + u.id },
         p => onMessage && onMessage(p.new))
       .on("postgres_changes", { event: "*", schema: "public", table: "friendships" },
         p => onFriendship && onFriendship(p))

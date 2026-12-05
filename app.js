@@ -2500,6 +2500,25 @@
     renderQR();
     switchTab(tab || "tabProfile");
     openModal("profileModal");
+    paintAdminSwitch();
+  }
+  async function paintAdminSwitch() {
+    const host = $("tabProfile");
+    if (!host) return;
+    const old = $("adminSwitchBtn"); if (old) old.remove();
+    try {
+      const cp = (window.P2PCloud && window.P2PCloud.myProfile) ? await window.P2PCloud.myProfile() : null;
+      if (!cp || cp.role !== "admin") return;
+      const b = document.createElement("a");
+      b.id = "adminSwitchBtn";
+      b.href = "https://lkrknc-commits.github.io/metodis-chat/admin/";
+      b.target = "_blank"; b.rel = "noopener";
+      b.className = "btn block";
+      b.style.cssText = "margin:10px 0 2px;text-decoration:none;display:block;text-align:center;" +
+        "background:#2b3a55;color:#cfe0f7;border-radius:10px;padding:11px;font-weight:600";
+      b.textContent = "\uD83D\uDEE1 Admin paneline geç";
+      host.insertBefore(b, host.firstChild);
+    } catch (e) {}
   }
   function switchTab(id) {
     $$("#profTabs .tab").forEach(t => t.classList.toggle("active", t.dataset.tab === id));
@@ -2965,11 +2984,12 @@
         const me = P.id;
         let added = 0;
         rows.forEach(r => {
-          if (r.sender_id === me) return;
-          const cid = r.sender_id;
+          const mine = r.sender_id === me;
+          const cid = mine ? r.recipient_id : r.sender_id;
+          if (!cid) return;
           const list = msgs[cid] = msgs[cid] || [];
           if (list.some(x => x.id === r.client_msg_id || x.cloudId === r.id)) return;
-          list.push({ id: r.client_msg_id || r.id, cloudId: r.id, me: false, senderId: cid,
+          list.push({ id: r.client_msg_id || r.id, cloudId: r.id, me: mine, senderId: mine ? me : cid,
             type: r.kind === "file" ? "file" : (r.kind === "loc" ? "loc" : "text"),
             text: r.body || "", name: (r.meta && r.meta.fileName) || "",
             mime: (r.meta && r.meta.mime) || "", fileId: (r.meta && r.meta.fileId) || null,

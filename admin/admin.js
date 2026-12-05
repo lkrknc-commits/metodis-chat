@@ -60,10 +60,13 @@
     show("admin");
     await loadAll();
     ensureReportsTab();
+    ensureComplaintsTab();
+    ensureAddUserBtn();
+    ensureAppBtn();
     if (window.__admTimer) clearInterval(window.__admTimer);
     window.__admTimer = setInterval(function () {
       if (document.getElementById("adminView").classList.contains("hidden")) return;
-      loadUsers(); loadReports(true);
+      loadUsers(); loadReports(true); loadReports(false);
     }, 7000);
   }
 
@@ -159,9 +162,19 @@
     if (fb.error) throw r.error;
   }
 
+  function hiddenIds() {
+    try { return JSON.parse(localStorage.getItem("adm_hidden_users") || "[]"); } catch (e) { return []; }
+  }
+  function markDeleted(id) {
+    var h = hiddenIds(); if (h.indexOf(String(id)) < 0) h.push(String(id));
+    try { localStorage.setItem("adm_hidden_users", JSON.stringify(h)); } catch (e) {}
+  }
+
   function drawUsers() {
     var q = ($("uSearch").value || "").toLowerCase().trim();
+    var hid = hiddenIds();
     var rows = users.filter(function (u) {
+      if (u.status === "deleted" || hid.indexOf(String(u.id)) >= 0) return false;
       if (!q) return true;
       return [u.username, u.email, u.full_name].some(function (v) { return String(v || "").toLowerCase().indexOf(q) >= 0; });
     });
@@ -175,7 +188,7 @@
       var acts = '';
       if (u.status !== "approved") acts += '<button class="btn xs ok" data-act="approve" data-id="' + u.id + '">Onayla</button>';
       if (u.status !== "rejected") acts += '<button class="btn xs bad" data-act="reject" data-id="' + u.id + '">Reddet</button>';
-      if (u.id !== (me && me.id)) acts += '<button class="btn xs bad" data-act="del" data-id="' + u.id + '">Sil</button>';
+      if (u.email && u.status !== "deleted") acts += '<button class="btn xs" data-act="confirm" data-mail="' + esc(u.email) + '" title="E-posta onayini tamamla">✔ Mail</button>';
       if (u.email) acts += '<button class="btn xs" data-act="pw" data-id="' + u.id + '" data-mail="' + esc(u.email) + '" title="Şifre sıfırlama bağlantısı gönder">🔑 Şifre</button>';
       if (u.id !== (me && me.id)) {
         acts += u.role === "admin"
@@ -202,14 +215,24 @@
       else if (act === "admin") { await setRole(id, "admin"); toast("Admin yapıldı"); }
       else if (act === "user") { await setRole(id, "user"); toast("Admin yetkisi alındı"); }
       else if (act === "del") {
-        if (!confirm("Bu kullanıcıyı silmek istediğinize emin misiniz? Bu işlem geri alınamaz.")) { b.disabled = false; return; }
+        if (!confirm("Bu kullanıcıyı silmek istediğinize emin misiniz?\n\nErişimi kapanır ve listeden kalkar.")) { b.disabled = false; return; }
         var rd = await sb.rpc("admin_delete_user", { p_id: id });
         if (rd.error) {
-          var soft = await sb.from("profiles").update({ status: "rejected", username: "silinen_" + String(id).slice(0, 8) }).eq("id", id);
+          var soft = await sb.from("profiles").update({ status: "rejected", is_online: false, username: "silinen_" + String(id).slice(0, 8) }).eq("id", id);
           if (soft.error) throw rd.error;
-          note("Kullanıcı erişimi kapatıldı (silme için supabase_reports.sql içindeki admin_delete_user gerekli).");
+          note("admin_delete_user sunucuda yok — kullanıcının erişimi kapatıldı ve listeden gizlendi. Kalıcı silme için supabase_admin_fix.sql çalıştırın.");
         }
+        markDeleted(id);
+        users = users.filter(function (x) { return x.id !== id; });
+        drawUsers();
         toast("Kullanıcı silindi");
+      }
+      else if (act === "confirm") {
+        var cm = b.dataset.mail || "";
+        if (!cm) throw new Error("E-posta yok.");
+        var cr = await sb.rpc("admin_confirm_email", { p_email: cm });
+        if (cr.error) throw cr.error;
+        toast(cr.data ? "E-posta onaylandı: " + cm : "Kullanıcı bulunamadı");
       }
       else if (act === "pw") {
         var mail = b.dataset.mail || "";
@@ -219,22 +242,113 @@
         if (rr.error) throw rr.error;
         toast("Şifre sıfırlama bağlantısı gönderildi: " + mail);
       }
-      else if (act === "del") {
-        if (!confirm("Bu kullanıcı silinsin mi?\n\nErişimi hemen kapanır ve listeden kalkar. (Kalıcı auth kaydı service_role gerektirir; bu işlem erişimi kapatır.)")) { b.disabled = false; return; }
-        var rd = await sb.rpc("admin_delete_user", { p_id: id });
-        if (rd.error) {
-          var fb2 = await sb.from("profiles").update({ status: "deleted", is_online: false }).eq("id", id);
-          if (fb2.error) throw rd.error;
-        }
-        toast("Kullanıcı silindi");
-        await loadUsers();
-      }
       await loadUsers();
     } catch (err) { fail(err); b.disabled = false; }
   });
 
+
+  /* ---------------- uygulamaya gec ---------------- */
+  function ensureAppBtn() {
+    if (document.getElementById("goAppBtn")) return;
+    var out = document.getElementById("lgOut");
+    if (!out || !out.parentNode) return;
+    var a2 = document.createElement("a");
+    a2.id = "goAppBtn"; a2.href = "../"; a2.textContent = "↩ Uygulamaya Geç";
+    a2.style.cssText = "margin-right:8px;font-size:12.5px;color:#9ec1ff;text-decoration:none;" +
+      "border:1px solid #2b3a55;border-radius:8px;padding:6px 10px;display:inline-block";
+    out.parentNode.insertBefore(a2, out);
+  }
+
+  /* ---------------- kullanici ekle ---------------- */
+  function ensureAddUserBtn() {
+    if (document.getElementById("uAddBtn")) return;
+    var rel = document.getElementById("uReload");
+    if (!rel || !rel.parentNode) return;
+    var b = document.createElement("button");
+    b.id = "uAddBtn"; b.className = "btn primary xs"; b.type = "button";
+    b.textContent = "+ Kullanıcı Ekle"; b.style.marginRight = "8px";
+    rel.parentNode.insertBefore(b, rel);
+    b.onclick = openAddUser;
+  }
+
+  function openAddUser() {
+    var old = document.getElementById("nuModal"); if (old) old.remove();
+    var m = document.createElement("div");
+    m.id = "nuModal"; m.className = "modal";
+    m.innerHTML = '<div class="sheet glass" style="max-width:440px">' +
+      '<header class="sheet-head"><h2>Kullanıcı Ekle</h2>' +
+      '<button class="icon-btn" id="nuX" type="button">✕</button></header>' +
+      '<div class="sheet-body" style="display:flex;flex-direction:column;gap:10px">' +
+      '<label class="tiny">Adı Soyadı</label><input id="nuName" placeholder="Adı Soyadı">' +
+      '<label class="tiny">Telefon Numarası</label><input id="nuPhone" inputmode="tel" placeholder="+90 5xx xxx xx xx">' +
+      '<label class="tiny">E-posta</label><input id="nuMail" type="email" placeholder="kisi@ornek.com">' +
+      '<div id="nuMsg" class="tiny" style="color:#ff9b9b;display:none"></div>' +
+      '<div style="display:flex;gap:8px;margin-top:6px">' +
+      '<button class="btn primary" id="nuOk" type="button">Ekle</button>' +
+      '<button class="btn" id="nuNo" type="button">Vazgeç</button></div></div></div>';
+    document.body.appendChild(m);
+    function close() { m.remove(); }
+    m.querySelector("#nuX").onclick = close;
+    m.querySelector("#nuNo").onclick = close;
+    m.addEventListener("click", function (e) { if (e.target === m) close(); });
+    m.querySelector("#nuOk").onclick = async function () {
+      var btn = m.querySelector("#nuOk"), err = m.querySelector("#nuMsg");
+      err.style.display = "none";
+      var name = (m.querySelector("#nuName").value || "").trim();
+      var phone = (m.querySelector("#nuPhone").value || "").trim();
+      var mail = (m.querySelector("#nuMail").value || "").trim().toLowerCase();
+      if (name.length < 3) { err.textContent = "Adı Soyadı girin."; err.style.display = "block"; return; }
+      if (phone.replace(/\D/g, "").length < 10) { err.textContent = "Geçerli telefon numarası girin."; err.style.display = "block"; return; }
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { err.textContent = "Geçerli e-posta girin."; err.style.display = "block"; return; }
+      btn.disabled = true; btn.textContent = "Ekleniyor…";
+      try {
+        var res = await createUserByAdmin(mail, name, phone);
+        close();
+        toast(res.note || "Kullanıcı eklendi");
+        await loadUsers();
+      } catch (e2) {
+        btn.disabled = false; btn.textContent = "Ekle";
+        err.textContent = String((e2 && (e2.message || e2.error_description)) || e2);
+        err.style.display = "block";
+      }
+    };
+  }
+
+  var createClientTmp = null;
+  async function createUserByAdmin(mail, name, phone) {
+    var tmpKey = "adm-create-" + Date.now();
+    createClientTmp = window.supabase.createClient(CFG.url, CFG.anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: tmpKey }
+    });
+    var pwd = "Ms" + Math.random().toString(36).slice(2, 9) + "#7aK";
+    var su = await createClientTmp.auth.signUp({ email: mail, password: pwd });
+    if (su.error) throw su.error;
+    var uid = su.data && su.data.user && su.data.user.id;
+    if (!uid) throw new Error("Kullanıcı oluşturulamadı (e-posta zaten kayıtlı olabilir).");
+    var masked = "";
+    var d = phone.replace(/\D/g, "");
+    masked = d.length > 4 ? "…" + d.slice(-4) : d;
+    var tries = 0, upd = null;
+    while (tries < 8) {
+      upd = await sb.from("profiles").update({ full_name: name, phone_masked: masked }).eq("id", uid);
+      if (!upd.error) break;
+      await new Promise(function (r) { setTimeout(r, 400); });
+      tries++;
+    }
+    if (upd && upd.error) note("Kullanıcı açıldı ama profil alanları yazılamadı: " + errText(upd.error));
+    await setStatus(uid, "approved");
+    try { await sb.rpc("admin_confirm_email", { p_email: mail }); } catch (e3) {}
+    if (createClientTmp) { try { await createClientTmp.auth.signOut(); } catch (e) {} createClientTmp = null; }
+    return {
+      note: "Kullanıcı eklendi: " + mail +
+        " · Geçici şifre: " + pwd +
+        " — e-posta onayı otomatik yapıldı, kullanıcı hemen giriş yapabilir."
+    };
+  }
+
   /* ---------------- davetler ---------------- */
   async function loadInvites() {
+    if (!$("invList")) return;
     var r = await sb.from("invites").select("email,note,created_at,used_by").order("created_at", { ascending: false }).limit(30);
     if (r.error) { if (!missingSchema(r.error)) fail(r.error); return; }
     var list = r.data || [];
@@ -243,7 +357,7 @@
         (i.used_by ? '<span class="pill ok">kullanıldı</span>' : '<span class="pill warn">bekliyor</span>') + '</div>';
     }).join("") : '<div class="empty">Davet yok</div>';
   }
-  $("invAdd").onclick = async function () {
+  if ($("invAdd")) $("invAdd").onclick = async function () {
     var mail = ($("invMail").value || "").trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { toast("Geçerli e-posta girin", true); return; }
     var r = await sb.from("invites").insert({ email: mail, note: ($("invNote").value || "").trim() || null, created_by: me.id });
@@ -342,7 +456,7 @@
     if (!document.getElementById("tabReports")) {
       var b = document.createElement("button");
       b.className = "tab"; b.id = "tabReports"; b.type = "button";
-      b.innerHTML = "\uD83D\uDCED \u015eikayetler <span id=\"repBadge\" style=\"display:none;background:#e5484d;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;margin-left:6px\"></span>";
+      b.innerHTML = "Kullanıcı Şikayetleri <span id=\"repBadge\" style=\"display:none;background:#e5484d;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;margin-left:6px\"></span>";
       b.onclick = function () {
         document.querySelectorAll(".tab").forEach(function (x) { x.classList.toggle("active", x === b); });
         document.querySelectorAll(".pane").forEach(function (pn) { pn.classList.toggle("hidden", pn.id !== "pane-reports"); });
@@ -353,7 +467,7 @@
     if (!document.getElementById("pane-reports")) {
       var sec = document.createElement("section");
       sec.className = "pane hidden"; sec.id = "pane-reports";
-      sec.innerHTML = '<h3>\u015eikayetler</h3><div id="repList" style="display:flex;flex-direction:column;gap:10px"></div>';
+      sec.innerHTML = '<h3>Kullanıcı Şikayetleri</h3><div id="repList" style="display:flex;flex-direction:column;gap:10px"></div>';
       var main = document.querySelector("main");
       if (main) main.appendChild(sec);
     }
@@ -420,13 +534,13 @@
     if (!last) return;
     var btn = document.createElement("button");
     btn.className = "tab"; btn.id = "tabComplaints"; btn.type = "button";
-    btn.innerHTML = '📨 Şikayetler <span id="cmpBadge" style="display:none;background:#ef4444;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;margin-left:6px">0</span>';
+    btn.innerHTML = 'Üyeyi Şikayet <span id="cmpBadge" style="display:none;background:#ef4444;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;margin-left:6px">0</span>';
     last.parentNode.insertBefore(btn, last.nextSibling);
     cBadge = document.getElementById("cmpBadge");
 
     cPane = document.createElement("section");
     cPane.className = "pane hidden"; cPane.id = "pane-complaints";
-    cPane.innerHTML = '<h3>Kullanıcı şikayetleri</h3><div id="cList" class="mini">Yükleniyor…</div>';
+    cPane.innerHTML = '<h3>Üyeyi Şikayet</h3><div id="cList" class="mini">Yükleniyor…</div>';
     var main = document.querySelector("main");
     if (main) main.appendChild(cPane);
 
