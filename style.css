@@ -1107,3 +1107,6 @@ body { height: 100%; min-height: 100%; margin: 0; overflow: hidden; overscroll-b
 .preview.acall.ok .arw{color:#34d399;font-weight:800}
 .preview.acall.missed{color:#ef4444}
 .preview.acall.missed .arw{color:#ef4444;font-weight:800}
+
+/* yalnizca tek sekme cubugu gorunsun (kalinti/ikinci cubuk gizlenir) */
+.side-tabs:not(#sideTabs),.side-tabbar{display:none!important;visibility:hidden!important}

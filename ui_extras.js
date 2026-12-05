@@ -46,6 +46,11 @@
   });
 
   /* ---------- 2. ALT SEKMELER ---------- */
+  function killStrays() {
+    Array.prototype.forEach.call(document.querySelectorAll(".side-tabs, .side-tabbar"), function (e) {
+      if (e.id !== "sideTabs") { e.style.display = "none"; e.style.visibility = "hidden"; }
+    });
+  }
   var curTab = "chats";
   function buildTabs() {
     var sidebar = document.querySelector(".sidebar");
@@ -67,6 +72,7 @@
       b.onclick = function () { setTab(b.dataset.tab); };
     });
     setTab(curTab);
+    killStrays();
     return true;
   }
   function setTab(t) {
@@ -176,11 +182,11 @@
     renderCalls();
     if (!ok && tries < 12) { tries++; setTimeout(boot, 500); return; }
     tries = 99;
-    wrap("renderChatList", function () { decorate(); if (!document.getElementById("sideTabs")) buildTabs(); });
+    wrap("renderChatList", function () { decorate(); if (!document.getElementById("sideTabs")) buildTabs(); else killStrays(); });
     if (!G.__uiExtrasWrapRender) { G.__uiExtrasWrapRender = 1; }
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
 
-  G.UiExtras = { setTab: setTab, renderCalls: renderCalls, decorate: decorate, buildTabs: buildTabs };
+  G.UiExtras = { setTab: setTab, renderCalls: renderCalls, decorate: decorate, buildTabs: buildTabs, killStrays: killStrays };
 })();
