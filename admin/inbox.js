@@ -14,7 +14,7 @@
     member: { tab: "Üyeyi Şikayet", pane: "pane-inbox-member", badge: "ibBadgeMember", title: "Üyeyi Şikayet" }
   };
   var S = {};
-  function st(k) { if (!S[k]) S[k] = { rows: [], convs: [], sel: null, sub: "open", q: "", fstat: "", fdate: "", prof: {}, err: "", pending: null, rec: null, chunks: [] }; return S[k]; }
+  function st(k) { if (!S[k]) S[k] = { rows: [], convs: [], sel: null, sub: "open", q: "", fstat: "", fdate: "", prof: {}, err: "", pending: null, rec: null, chunks: [], thread: {}, reacts: {}, draft: { note: "", reply: "", stat: "" }, dirty: false, ver: 0 }; return S[k]; }
 
   function isMember(r) { return !!(r && r.target_id && String(r.target_id) !== ""); }
   function normStatus(s) { s = String(s || "open"); if (s === "solved") return "solved"; if (s === "waiting" || s === "answered") return "waiting"; return "open"; }
@@ -50,7 +50,36 @@
       (pr.data || []).forEach(function (p) { map[p.id] = p; });
       s.prof = map;
     }
+    await loadThread(kind);
     build(kind);
+  }
+
+  async function loadThread(kind) {
+    var s = st(kind), sb = sbx(); if (!sb) return;
+    var ids = s.rows.map(function (r) { return r.id; });
+    s.thread = {}; s.reacts = {};
+    if (ids.length) {
+      try {
+        var tr = await sb.from("complaint_messages")
+          .select("id,complaint_id,author_role,body,file_url,file_name,file_kind,created_at")
+          .in("complaint_id", ids).order("created_at", { ascending: true }).limit(3000);
+        if (!tr.error) (tr.data || []).forEach(function (t) {
+          var rid = null;
+          s.rows.forEach(function (r) { if (r.id === t.complaint_id) rid = r.reporter_id; });
+          if (!rid) return;
+          if (!s.thread[rid]) s.thread[rid] = [];
+          s.thread[rid].push(t);
+        });
+      } catch (e) {}
+      try {
+        var rc = await sb.from("complaint_reactions").select("msg_key,emoji,reactor").limit(4000);
+        if (!rc.error) (rc.data || []).forEach(function (x) {
+          if (!s.reacts[x.msg_key]) s.reacts[x.msg_key] = {};
+          if (!s.reacts[x.msg_key][x.emoji]) s.reacts[x.msg_key][x.emoji] = [];
+          s.reacts[x.msg_key][x.emoji].push(x.reactor || "x");
+        });
+      } catch (e) {}
+    }
   }
 
   function build(kind) {
@@ -74,7 +103,7 @@
       .sort(function (a, b) { return String(b.last).localeCompare(String(a.last)); });
     if (s.sel && !s.convs.some(function (c) { return c.rid === s.sel; })) s.sel = null;
     if (!s.sel) { var f = filtered(kind); if (f.length) s.sel = f[0].rid; }
-    render(kind); badge(kind);
+    renderList(kind); renderThread(kind); badge(kind);
   }
 
   function filtered(kind) {
@@ -156,13 +185,15 @@
     load(kind).then(function () { render(kind); });
   }
 
-  /* ---------------- cizim ---------------- */
-  function render(kind) {
+  /* ---------------- cizim ---------------- */  /* ---------------- cizim ---------------- */
+  function convOf(kind, rid) { return st(kind).convs.filter(function (c) { return c.rid === rid; })[0] || null; }
+  function render(kind) { renderList(kind); renderThread(kind); }
+
+  function renderList(kind) {
     var s = st(kind);
     ensurePane(kind);
-    var list = $("ibList-" + kind), left = $("ibLeft-" + kind);
-    if (!list || !left) return;
-
+    var list = $("ibList-" + kind);
+    if (!list) return;
     document.querySelectorAll('.ibt[data-k="' + kind + '"]').forEach(function (b) {
       b.classList.toggle("active", b.dataset.sub === s.sub);
     });
@@ -171,12 +202,7 @@
     if (cs) cs.textContent = s.convs.filter(function (c) { return c.status === "solved"; }).length;
     var fsel = $("ibStat-" + kind);
     if (fsel) fsel.style.display = (s.sub === "solved") ? "none" : "";
-
-    if (s.err) {
-      list.innerHTML = '<p class="tiny" style="padding:10px">Okunamadı: ' + esc(s.err) + '</p>';
-      left.innerHTML = '<div class="ib-empty">Veri yok.</div>'; return;
-    }
-
+    if (s.err) { list.innerHTML = '<p class="tiny" style="padding:10px">Okunamadı: ' + esc(s.err) + '</p>'; return; }
     var rows = filtered(kind);
     list.innerHTML = rows.length ? rows.map(function (c) {
       return '<div class="ib-item' + (c.rid === s.sel ? " sel" : "") + '" data-rid="' + esc(c.rid) + '">' +
@@ -191,19 +217,57 @@
         (c.note ? '<div class="ib-note">Not: ' + esc(c.note) + '</div>' : "") +
         '<div class="ib-prev">' + esc(c.msgs[c.msgs.length - 1].body || "") + '</div></div>';
     }).join("") : '<p class="tiny" style="padding:12px">Kayıt yok.</p>';
-
     list.querySelectorAll(".ib-item").forEach(function (it) {
       it.onclick = function (e) {
         if (e.target.closest(".ib-stat")) return;
-        st(kind).sel = it.dataset.rid; render(kind); markRead(kind, it.dataset.rid);
+        st(kind).sel = it.dataset.rid; st(kind).draft = { note: "", reply: "", stat: "" };
+        st(kind).dirty = false; renderList(kind); renderThread(kind, true); markRead(kind, it.dataset.rid);
       };
     });
     list.querySelectorAll(".ib-stat").forEach(function (sel) {
       sel.onchange = function () { setStatus(kind, sel.dataset.rid, sel.value); };
     });
+  }
 
-    var conv = s.convs.filter(function (c) { return c.rid === s.sel; })[0];
-    if (!conv) { left.innerHTML = '<div class="ib-empty">Sağdaki listeden bir kayıt seçin.</div>'; return; }
+  function threadOf(kind, conv) {
+    var s = st(kind), out = [], extra = s.thread[conv.rid] || [], hasCm = {};
+    extra.forEach(function (t) { if (t.complaint_id) hasCm[t.complaint_id] = 1; });
+    conv.msgs.forEach(function (m) {
+      out.push({ key: "c:" + m.id, role: "user", body: m.body, ts: m.created_at, file_url: m.file_url, file_name: m.file_name, file_kind: m.file_kind });
+      if ((m.admin_reply || m.file_url) && !hasCm[m.id] && String(m.admin_reply || "") !== String(m.body || "")) {
+        out.push({ key: "r:" + m.id, role: "admin", body: m.admin_reply || "", ts: m.answered_at || m.created_at });
+      }
+    });
+    extra.forEach(function (t) {
+      out.push({ key: "cm:" + t.id, role: (t.author_role === "admin" ? "admin" : "user"), body: t.body || "", ts: t.created_at, file_url: t.file_url, file_name: t.file_name, file_kind: t.file_kind });
+    });
+    out.sort(function (a, b) { return String(a.ts).localeCompare(String(b.ts)); });
+    return out;
+  }
+
+  function saveDraft(kind) {
+    var s = st(kind);
+    var n = $("ibNote-" + kind), r = $("ibReply-" + kind), sl = $("ibSet-" + kind);
+    s.draft = { note: n ? n.value : (s.draft.note || ""), reply: r ? r.value : (s.draft.reply || ""), stat: sl ? sl.value : (s.draft.stat || "") };
+  }
+
+  function renderThread(kind, force) {
+    var s = st(kind), left = $("ibLeft-" + kind); if (!left) return;
+    var conv = convOf(kind, s.sel);
+    if (!conv) { left.innerHTML = '<div class="ib-empty">Sağdaki listeden bir kayıt seçin.</div>'; left.dataset.key = ""; return; }
+    var ts = threadOf(kind, conv);
+    var key = [conv.rid, conv.status, conv.note, ts.length, (ts.length ? ts[ts.length - 1].key : ""), s.ver].join("|");
+    var ae = document.activeElement;
+    var typing = !!(ae && left.contains(ae) && /TEXTAREA|INPUT|SELECT/.test(ae.tagName));
+    if (!force && left.dataset.key === key) { renderPending(kind); return; }
+    if (!force && (typing || s.dirty)) { renderPending(kind); return; }
+    var __ae = document.activeElement;
+    var __fid = (__ae && left.contains(__ae) && __ae.id) ? __ae.id : "";
+    var __ss = 0, __se = 0;
+    try { if (__ae && __ae.selectionStart != null) { __ss = __ae.selectionStart; __se = __ae.selectionEnd; } } catch (e) {}
+    saveDraft(kind);
+    var scrollOld = left.querySelector(".ib-thread");
+    var atBottom = !scrollOld || (scrollOld.scrollHeight - scrollOld.scrollTop - scrollOld.clientHeight < 40);
 
     var head = '<div class="ib-head">' + av(conv.avatar, conv.name, 46) +
       '<div class="ib-h-main"><b class="ib-h-name" data-prof="' + esc(conv.rid) + '">' + esc(conv.name) + '</b>' +
@@ -211,28 +275,37 @@
       statusPill(conv.status) +
       '<button type="button" class="btn ghost xs" data-prof="' + esc(conv.rid) + '">Profili düzenle</button></div>';
 
-    var thread = '<div class="ib-thread">';
-    conv.msgs.forEach(function (m) {
-      thread += '<div class="ib-msg user"><div class="ib-b">' + esc(m.body) + '</div><div class="ib-t">' + esc(dt(m.created_at)) + '</div></div>';
-      if (m.admin_reply || m.file_url) {
-        thread += '<div class="ib-msg admin"><div class="ib-t2">🛡 Admin · ' + esc(dt(m.answered_at || m.created_at)) + '</div>' +
-          (m.admin_reply ? '<div class="ib-b">' + esc(m.admin_reply) + '</div>' : '') +
-          attachHtml(m) + '</div>';
+    var th = '<div class="ib-thread" id="ibThread-' + kind + '">';
+    ts.forEach(function (m) {
+      var rc = s.reacts[m.key] || {};
+      var chips = Object.keys(rc).filter(function (e) { return rc[e] && rc[e].length; })
+        .map(function (e) { return '<button type="button" class="rx" data-rx="' + esc(e) + '" data-k="' + esc(m.key) + '">' + esc(e) + '<b>' + rc[e].length + '</b></button>'; }).join("");
+      var att = "";
+      if (m.file_url) {
+        if (m.file_kind === "voice") att = '<div class="ib-att" data-path="' + esc(m.file_url) + '" data-kind="voice"><audio controls preload="none"></audio><span class="ib-att-n">🎤 Ses kaydı</span></div>';
+        else if (m.file_kind === "image") att = '<div class="ib-att" data-path="' + esc(m.file_url) + '" data-kind="image"><img alt="" style="max-width:220px;border-radius:9px"><span class="ib-att-n">🖼 ' + esc(m.file_name || "görsel") + '</span></div>';
+        else att = '<div class="ib-att" data-path="' + esc(m.file_url) + '" data-kind="file"><span class="ib-att-n">📎 ' + esc(m.file_name || "dosya") + '</span></div>';
       }
+      th += '<div class="ib-msg ' + m.role + '">' +
+        (m.role === "admin" ? '<div class="ib-t2">🛡 Admin · ' + esc(dt(m.ts)) + '</div>' : '') +
+        (m.body ? '<div class="ib-b">' + esc(m.body) + '</div>' : '') + att +
+        (m.role === "user" ? '<div class="ib-t">' + esc(dt(m.ts)) + '</div>' : '') +
+        '<div class="ib-rx">' + chips + '<button type="button" class="rx add" data-rxp="' + esc(m.key) + '" title="Tepki ekle">＋</button></div>' +
+        '</div>';
     });
-    thread += '</div>';
+    th += '</div>';
 
     var act =
       '<div class="ib-divider"></div>' +
       '<div class="ib-act">' +
         '<div class="ib-notewrap"><div class="ib-lbl">Admin notu</div>' +
-        '<textarea class="ib-note" id="ibNote-' + kind + '" placeholder="Admin notu…">' + esc(conv.note || "") + '</textarea></div>' +
+        '<textarea class="ib-note" id="ibNote-' + kind + '" placeholder="Admin notu…" rows="3">' + esc(s.draft.note || conv.note || "") + '</textarea></div>' +
         '<select class="ib-sel" id="ibSet-' + kind + '">' +
-        '<option value="open"' + (conv.status === "open" ? " selected" : "") + '>Çözüm bekliyor</option>' +
-        '<option value="waiting"' + (conv.status === "waiting" ? " selected" : "") + '>Cevap bekleniyor</option>' +
-        '<option value="solved"' + (conv.status === "solved" ? " selected" : "") + '>Çözüldü</option></select>' +
+        '<option value="open"' + ((s.draft.stat || conv.status) === "open" ? " selected" : "") + '>Çözüm bekliyor</option>' +
+        '<option value="waiting"' + ((s.draft.stat || conv.status) === "waiting" ? " selected" : "") + '>Cevap bekleniyor</option>' +
+        '<option value="solved"' + ((s.draft.stat || conv.status) === "solved" ? " selected" : "") + '>Çözüldü</option></select>' +
         '<div class="ib-replyrow">' +
-          '<input class="ib-repin" id="ibReply-' + kind + '" placeholder="Cevap yaz…">' +
+          '<input class="ib-repin" id="ibReply-' + kind + '" placeholder="Cevap yaz…" value="' + esc(s.draft.reply || "") + '">' +
           '<button type="button" class="ib-ico" id="ibEmo-' + kind + '" title="Emoji">😊</button>' +
           '<button type="button" class="ib-ico" id="ibFil-' + kind + '" title="Dosya ekle">📎</button>' +
           '<button type="button" class="ib-ico" id="ibVoc-' + kind + '" title="Ses kaydı">🎤</button>' +
@@ -242,12 +315,21 @@
         '<input type="file" id="ibFile-' + kind + '" hidden>' +
       '</div>';
 
-    left.innerHTML = head + thread + act;
-    var th = left.querySelector(".ib-thread"); if (th) th.scrollTop = th.scrollHeight;
+    left.innerHTML = head + th + act;
+    left.dataset.key = key; s.dirty = false;
+    if (__fid) { var __f = document.getElementById(__fid); if (__f) { try { __f.focus(); if (__ss != null && __f.setSelectionRange) __f.setSelectionRange(__ss, __se); } catch (e) {} } }
 
     left.querySelectorAll("[data-prof]").forEach(function (b) {
       b.onclick = function () { if (window.AdminProfile) window.AdminProfile.open(b.dataset.prof); };
     });
+    var thEl = $("ibThread-" + kind);
+    if (thEl && atBottom) thEl.scrollTop = thEl.scrollHeight;
+
+    var n = $("ibNote-" + kind), r = $("ibReply-" + kind), sl = $("ibSet-" + kind);
+    if (n) n.addEventListener("input", function () { st(kind).draft.note = n.value; st(kind).dirty = true; });
+    if (r) r.addEventListener("input", function () { st(kind).draft.reply = r.value; st(kind).dirty = true; });
+    if (sl) sl.addEventListener("change", function () { st(kind).draft.stat = sl.value; st(kind).dirty = true; });
+
     $("ibSend-" + kind).onclick = function () { send(kind, conv); };
     $("ibEmo-" + kind).onclick = function (e) { e.stopPropagation(); toggleEmoji(kind); };
     $("ibFil-" + kind).onclick = function () { $("ibFile-" + kind).click(); };
@@ -256,8 +338,49 @@
     $("ibReply-" + kind).addEventListener("keydown", function (e) {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(kind, conv); }
     });
+    left.querySelectorAll("[data-rxp]").forEach(function (b) {
+      b.onclick = function (e) { e.stopPropagation(); reactPicker(kind, b.dataset.rxp, b); };
+    });
+    left.querySelectorAll(".rx[data-rx]").forEach(function (b) {
+      b.onclick = function (e) { e.stopPropagation(); toggleReact(kind, b.dataset.k, b.dataset.rx); };
+    });
     renderPending(kind);
     signAttachments(left);
+  }
+
+  /* ---------------- tepkiler ---------------- */
+  var RXN = ["👍","❤️","😂","😮","😢","😡","🔥","🎉","🙏","👏","✅","❌","⚠️","👀","💯","🤝","😍","🤔","😅","🙌","💪","⭐","📌","🛡️","😀","😊","😉","🙂","😐","😔","😭","🥳","🤯","😴","🤗","🍀","☕","🚀","💬","🔗","📎","⏰","📞","📹","🎤","🧾","📊","💡"];
+  function reactPicker(kind, key, anchor) {
+    var oldPop = document.getElementById("ibRxPop"); if (oldPop) oldPop.remove();
+    var pop = document.createElement("div");
+    pop.id = "ibRxPop"; pop.className = "ib-emopop";
+    pop.innerHTML = RXN.map(function (e) { return '<button type="button" data-e="' + e + '">' + e + "</button>"; }).join("");
+    document.body.appendChild(pop);
+    var r = anchor.getBoundingClientRect();
+    pop.style.left = Math.max(8, Math.min(r.left - 150, window.innerWidth - 300)) + "px";
+    pop.style.top = (r.bottom + 6) + "px";
+    pop.querySelectorAll("button").forEach(function (b) {
+      b.onclick = function () { pop.remove(); toggleReact(kind, key, b.dataset.e); };
+    });
+    setTimeout(function () {
+      document.addEventListener("click", function h(ev) {
+        if (!pop.contains(ev.target)) { pop.remove(); document.removeEventListener("click", h); }
+      });
+    }, 0);
+  }
+  async function toggleReact(kind, key, emoji) {
+    var sb = sbx(), s = st(kind), my = (window.__admUser && window.__admUser.id) || "admin";
+    if (!s.reacts[key]) s.reacts[key] = {};
+    var arr = s.reacts[key][emoji] || [];
+    var has = arr.indexOf(my) >= 0;
+    if (has) { arr = arr.filter(function (x) { return x !== my; }); } else { arr.push(my); }
+    if (arr.length) s.reacts[key][emoji] = arr; else delete s.reacts[key][emoji];
+    s.ver++; renderThread(kind, true);
+    if (!sb) return;
+    try {
+      if (has) await sb.from("complaint_reactions").delete().eq("msg_key", key).eq("emoji", emoji).eq("reactor", my);
+      else await sb.from("complaint_reactions").insert({ msg_key: key, emoji: emoji, reactor: my });
+    } catch (e) { toast("Tepki kaydedilemedi", true); }
   }
 
   /* ---------------- ekler ---------------- */
@@ -390,7 +513,7 @@
   }
 
   async function send(kind, conv) {
-    var sb = sbx(); if (!sb) return;
+    var sb = sbx(); if (!sb) { toast("Bağlantı yok", true); return; }
     var s = st(kind);
     var noteEl = $("ibNote-" + kind), statEl = $("ibSet-" + kind), repEl = $("ibReply-" + kind), btn = $("ibSend-" + kind);
     var note = noteEl ? noteEl.value : "";
@@ -398,37 +521,52 @@
     var txt = ((repEl && repEl.value) || "").trim();
     var pend = s.pending;
     if (!txt && !pend && !note && stat === conv.status) { toast("Not, durum veya cevap girin", true); return; }
-
     if (btn) { btn.disabled = true; btn.textContent = "…"; }
-    var ids = convRows(kind, conv.rid).map(function (x) { return x.id; });
-    var patch = { admin_note: note, status: stat };
-    if (stat === "solved") patch.solved_at = new Date().toISOString();
-
-    var e1 = await sb.from("complaints").update(patch).in("id", ids);
-    if (e1.error) { if (btn) { btn.disabled = false; btn.textContent = "Cevapla"; } toast("Kaydedilemedi: " + (e1.error.message || e1.error.code), true); return; }
-    convRows(kind, conv.rid).forEach(function (x) { x.admin_note = note; x.status = stat; });
-
     var sent = false;
-    if (txt || pend) {
-      var last = latestRow(kind, conv.rid);
-      if (last) {
-        var now = new Date().toISOString();
-        var body = { admin_reply: txt || "", answered_at: now };
-        if (pend) { body.file_url = pend.url; body.file_name = pend.name; body.file_kind = pend.kind; }
-        var e2 = await sb.from("complaints").update(body).eq("id", last.id);
-        if (e2.error) { if (btn) { btn.disabled = false; btn.textContent = "Cevapla"; } toast("Cevap gönderilemedi: " + (e2.error.message || e2.error.code), true); return; }
-        last.admin_reply = txt || ""; last.file_url = pend ? pend.url : last.file_url;
-        last.file_name = pend ? pend.name : last.file_name; last.file_kind = pend ? pend.kind : last.file_kind;
-        last.answered_at = now;
-        sent = true;
+    try {
+      var ids = convRows(kind, conv.rid).map(function (x) { return x.id; });
+      if (ids.length) {
+        var patch = { admin_note: note, status: stat };
+        if (stat === "solved") patch.solved_at = new Date().toISOString();
+        var e1 = await sb.from("complaints").update(patch).in("id", ids);
+        if (e1.error) { toast("Kaydedilemedi: " + (e1.error.message || e1.error.code), true); return; }
+        convRows(kind, conv.rid).forEach(function (x) { x.admin_note = note; x.status = stat; });
+        conv.status = stat; conv.note = note;
       }
+      var now = new Date().toISOString();
+      if (txt || pend) {
+        var last = latestRow(kind, conv.rid);
+        if (last) {
+          var ins = { complaint_id: last.id, reporter_id: conv.rid, author_role: "admin", body: txt || "", created_at: now };
+          if (pend) { ins.file_url = pend.url; ins.file_name = pend.name; ins.file_kind = pend.kind; }
+          var e3 = await sb.from("complaint_messages").insert(ins).select("id").single();
+          if (e3.error) {
+            toast("Mesaj kaydedilemedi: " + (e3.error.message || e3.error.code), true);
+          } else {
+            if (!s.thread[conv.rid]) s.thread[conv.rid] = [];
+            s.thread[conv.rid].push({
+              id: (e3.data && e3.data.id) || ("m" + Date.now()), complaint_id: last.id,
+              author_role: "admin", body: txt || "", file_url: ins.file_url,
+              file_name: ins.file_name, file_kind: ins.file_kind, created_at: now
+            });
+            var body = { admin_reply: txt || "", answered_at: now };
+            if (pend) { body.file_url = pend.url; body.file_name = pend.name; body.file_kind = pend.kind; }
+            await sb.from("complaints").update(body).eq("id", last.id);
+            last.admin_reply = txt || ""; last.answered_at = now; sent = true;
+          }
+        }
+      }
+      s.pending = null; s.draft = { note: note, reply: "", stat: "" }; s.dirty = false; s.ver++;
+      toast(sent ? "Cevap gönderildi" : "Not ve durum kaydedildi");
+      renderList(kind);
+      renderThread(kind, true);
+      var t = $("ibThread-" + kind); if (t) t.scrollTop = t.scrollHeight;
+      badge(kind);
+    } catch (err) {
+      toast("Hata: " + ((err && err.message) || err), true);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "Cevapla"; }
     }
-    if (btn) { btn.disabled = false; btn.textContent = "Cevapla"; }
-    s.pending = null;
-    toast(sent ? "Cevap gönderildi ve kaydedildi" : "Not ve durum kaydedildi");
-    await load(kind);
-    st(kind).sel = conv.rid;
-    render(kind);
   }
 
   async function markRead(kind, rid) {
@@ -496,14 +634,25 @@
     ensurePane("general"); ensurePane("member");
     load("general").then(function () { badge("general"); });
     load("member").then(function () { badge("member"); });
+    startTimer();
   }
-  function refreshAll() {
+  var timer = null;
+  function softRefresh() {
     ["general", "member"].forEach(function (k) {
       var p = document.getElementById(KIND[k].pane);
       if (!p) return;
-      if (p.classList.contains("hidden")) { load(k).then(function () { badge(k); }); }
-      else { load(k).then(function () { render(k); }); }
+      load(k).then(function () { badge(k); renderList(k); renderThread(k, false); });
     });
   }
-  window.AdminInbox = { init: init, refreshAll: refreshAll, load: load, open: selectTab };
+  function refreshAll() { softRefresh(); }
+  function startTimer() {
+    if (timer) clearInterval(timer);
+    timer = setInterval(function () {
+      if (document.hidden) return;
+      var ae = document.activeElement;
+      if (ae && /TEXTAREA|INPUT/.test(ae.tagName)) return;
+      softRefresh();
+    }, 15000);
+  }
+  window.AdminInbox = { init: init, refreshAll: refreshAll, softRefresh: softRefresh, load: load, open: selectTab };
 })();
