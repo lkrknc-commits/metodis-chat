@@ -1101,3 +1101,9 @@ body { height: 100%; min-height: 100%; margin: 0; overflow: hidden; overscroll-b
 .chat-item .rowmenu button[data-del], .chat-item .rowmenu button[data-act="cdel"] { color:#ff6b6b; }
 .chat-item.pinned { box-shadow:inset 2px 0 0 var(--accent, #6d5efc); }
 @media (hover:none) { .chat-item .rowmenu { display:flex; } }
+
+/* arama satiri: ok renkleri (ui_extras) */
+.preview.acall.ok{color:#93a7c0}
+.preview.acall.ok .arw{color:#34d399;font-weight:800}
+.preview.acall.missed{color:#ef4444}
+.preview.acall.missed .arw{color:#ef4444;font-weight:800}
