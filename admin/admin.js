@@ -282,6 +282,7 @@
       '<label class="tiny">Adı Soyadı</label><input id="nuName" placeholder="Adı Soyadı">' +
       '<label class="tiny">Telefon Numarası</label><input id="nuPhone" inputmode="tel" placeholder="+90 5xx xxx xx xx">' +
       '<label class="tiny">E-posta</label><input id="nuMail" type="email" placeholder="kisi@ornek.com">' +
+      '<label class="tiny">Şifre</label><input id="nuPass" type="text" placeholder="En az 6 karakter">' +
       '<div id="nuMsg" class="tiny" style="color:#ff9b9b;display:none"></div>' +
       '<div style="display:flex;gap:8px;margin-top:6px">' +
       '<button class="btn primary" id="nuOk" type="button">Ekle</button>' +
@@ -300,9 +301,11 @@
       if (name.length < 3) { err.textContent = "Adı Soyadı girin."; err.style.display = "block"; return; }
       if (phone.replace(/\D/g, "").length < 10) { err.textContent = "Geçerli telefon numarası girin."; err.style.display = "block"; return; }
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { err.textContent = "Geçerli e-posta girin."; err.style.display = "block"; return; }
+      var pw0 = (m.querySelector("#nuPass").value || "").trim();
+      if (pw0.length < 6) { err.textContent = "Şifre en az 6 karakter olmalı."; err.style.display = "block"; return; }
       btn.disabled = true; btn.textContent = "Ekleniyor…";
       try {
-        var res = await createUserByAdmin(mail, name, phone);
+        var res = await createUserByAdmin(mail, name, phone, pw0);
         close();
         toast(res.note || "Kullanıcı eklendi");
         await loadUsers();
@@ -315,12 +318,12 @@
   }
 
   var createClientTmp = null;
-  async function createUserByAdmin(mail, name, phone) {
+  async function createUserByAdmin(mail, name, phone, pwdIn) {
     var tmpKey = "adm-create-" + Date.now();
     createClientTmp = window.supabase.createClient(CFG.url, CFG.anonKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: tmpKey }
     });
-    var pwd = "Ms" + Math.random().toString(36).slice(2, 9) + "#7aK";
+    var pwd = (pwdIn && pwdIn.length >= 6) ? pwdIn : ("Ms" + Math.random().toString(36).slice(2, 9) + "#7aK");
     var su = await createClientTmp.auth.signUp({ email: mail, password: pwd });
     if (su.error) throw su.error;
     var uid = su.data && su.data.user && su.data.user.id;
@@ -341,7 +344,7 @@
     if (createClientTmp) { try { await createClientTmp.auth.signOut(); } catch (e) {} createClientTmp = null; }
     return {
       note: "Kullanıcı eklendi: " + mail +
-        " · Geçici şifre: " + pwd +
+        " · Belirlenen şifre: " + pwd +
         " — e-posta onayı otomatik yapıldı, kullanıcı hemen giriş yapabilir."
     };
   }
