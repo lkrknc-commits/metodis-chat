@@ -311,7 +311,61 @@
     async function leavePresence() {
       const c = client(); if (!c) return;
       const u = await currentUser(); if (!u) return;
+      const key = String(window.__p2pDeviceKey || "").slice(0, 40);
+      try {
+        if (key) {
+          const { data, error } = await c.rpc("device_unregister", { p_key: key, p_all: false });
+          if (!error && data) {
+            /* baska cihaz hala acik ise cevrimici kal */
+            if (data.online) return;
+            return; /* device_unregister is_online'i kendisi guncelledi */
+          }
+        }
+      } catch (e) {}
+      /* yedek yol (devices tablosu yoksa) */
       try { await c.from("profiles").update({ is_online: false, last_seen: new Date().toISOString() }).eq("id", u.id); } catch (e) {}
+    }
+
+    /* ---------------- cihaz kaydi (cok cihaz destegi) ---------------- */
+    async function deviceRegister(info) {
+      const c = client(); if (!c) return null;
+      const u = await currentUser(); if (!u) return null;
+      const o = info || {};
+      try {
+        const { data, error } = await c.rpc("device_register", {
+          p_key: String(o.deviceKey || "").slice(0, 40),
+          p_peer: String(o.peerId || "").slice(0, 140),
+          p_label: o.label ? String(o.label).slice(0, 40) : null
+        });
+        if (error) { console.warn("deviceRegister", error.message); return null; }
+        return data;
+      } catch (e) { return null; }
+    }
+    async function devicePeers(uid) {
+      const c = client(); if (!c || !uid) return [];
+      try {
+        const { data, error } = await c.rpc("device_peers", { p_user: uid });
+        if (error) { console.warn("devicePeers", error.message); return []; }
+        return (data || []).map(r => r.peer_id).filter(Boolean);
+      } catch (e) { return []; }
+    }
+    async function deviceList(uid) {
+      const c = client(); if (!c || !uid) return [];
+      try {
+        const { data, error } = await c.rpc("device_peers", { p_user: uid });
+        if (error) return [];
+        return data || [];
+      } catch (e) { return []; }
+    }
+    async function deviceUnregister(key, all) {
+      const c = client(); if (!c) return null;
+      try {
+        const { data, error } = await c.rpc("device_unregister", {
+          p_key: String(key || "").slice(0, 40), p_all: !!all
+        });
+        if (error) { console.warn("deviceUnregister", error.message); return null; }
+        return data;
+      } catch (e) { return null; }
     }
     async function presenceMap(ids) {
       const c = client(); if (!c) return {};
@@ -565,6 +619,7 @@
     completeProfile, needsProfile,
     listFriendships, sendFriendRequest, acceptRequest, removeFriendship,
     touchPresence, leavePresence, presenceMap,
+    deviceRegister, devicePeers, deviceList, deviceUnregister,
     pushMessage, pullQueue, markRead, deleteForAll,
     uploadStatus, friendStatuses, signedUrl, markViewed, react, statusInsights,
     subscribe

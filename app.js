@@ -9,6 +9,19 @@
   /* ---------------- sabitler ---------------- */
   const CHUNK = 64 * 1024;
   const PREFIX = "p2ptransfer-v1-";
+  /* --- cihaz kimliği: aynı hesap birden çok cihazda açılabilsin diye --- */
+  const DEV = (function () {
+    try {
+      let d = localStorage.getItem("p2p_device_key");
+      if (!d || !/^d[a-z0-9]{5,12}$/.test(d)) {
+        d = "d" + Math.random().toString(36).slice(2, 8);
+        localStorage.setItem("p2p_device_key", d);
+      }
+      return d;
+    } catch (e) { return "d" + Math.random().toString(36).slice(2, 8); }
+  })();
+  let DEVKEY = DEV;
+  window.__p2pDeviceKey = DEV;
   const ICE = {
     iceServers: [
       { urls: "stun:stun.l.google.com:19302" },
@@ -177,7 +190,7 @@
   let meta = load("p2p_meta", { theme: "dark", muted: {} });
 
   const S = {
-    peer: null, conns: {}, reqs: [], activeChat: null, replyTo: null, recents: [],
+    peer: null, conns: {}, peers: {}, byPeer: {}, reqs: [], activeChat: null, replyTo: null, recents: [],
     inc: {}, locked: false, locTimer: null, search: "", typing: {}, groupPick: new Set(),
     avatarTemp: null, groupAvatarTemp: null, pendingReq: null, lastAct: Date.now(), pinBuf: ""
   };
@@ -373,17 +386,25 @@
     if (!P || !P.id) return;
     if (typeof Peer === "undefined") { setNet(false); toast("PeerJS yüklenemedi (internet/CDN erişimi)", "err"); return; }
     if (S.peer) { try { S.peer.destroy(); } catch (e) {} S.peer = null; }
-    S.conns = {};
-    const pr = new Peer(PREFIX + P.id, { config: ICE, debug: 1 });
+    S.conns = {}; S.peers = {}; S.byPeer = {};
+    const pr = new Peer(peerIdFor(P.id, DEVKEY), { config: ICE, debug: 1 });
     S.peer = pr;
     window.__p2pPeer = pr;
-    pr.on("open", () => { setNet(true); renderAll(); });
+    pr.on("open", () => { setNet(true); registerDevice(); renderAll(); });
     pr.on("connection", c => attachConn(c));
     pr.on("call", c => onMediaCall(c));
     pr.on("error", err => {
       console.warn("peer error", err);
       setNet(false);
-      if (err.type === "unavailable-id") { toast("ID çakışması — başka bir sekmede açık olabilir", "err"); }
+      if (err.type === "unavailable-id") {
+        if (!S.idRetry) {
+          S.idRetry = true;
+          DEVKEY = DEV + "t" + Math.random().toString(36).slice(2, 4);
+          setTimeout(() => { try { startPeer(); } catch (e) {} }, 400);
+          return;
+        }
+        toast("Bu cihaz kimliği kullanımda — sayfayı yenileyin", "err");
+      }
       else if (err.type === "peer-unavailable") { /* hedef yok */ }
       else toast("Bağlantı hatası: " + (err.type || err), "err");
     });
@@ -395,15 +416,112 @@
     if (s) s.textContent = ok ? "P2P ağına bağlı · " + P.id : "bağlanıyor…";
     try { paintNetBadge(); } catch (e) {}
   }
-  const uidOf = key => key.indexOf(PREFIX) === 0 ? key.slice(PREFIX.length) : key;
+  /* peer kimliği = p2ptransfer-v1-<userId>~<deviceKey> */
+  function peerIdFor(uid, dev) { return PREFIX + uid + "~" + (dev || DEVKEY); }
+  function curPeerId() { return (S.peer && S.peer.id) || peerIdFor(P.id, DEVKEY); }
+  function uidOf(key) {
+    let k = String(key || "");
+    if (k.indexOf(PREFIX) === 0) k = k.slice(PREFIX.length);
+    const i = k.indexOf("~");
+    return i > 0 ? k.slice(0, i) : k;
+  }
+  const DEVCACHE = {};
+  function devicesFor(uid) {
+    const e = DEVCACHE[uid];
+    if (e && Date.now() - e.ts < 20000) return e.list;
+    if (!e) DEVCACHE[uid] = { ts: Date.now(), list: [] };
+    if (window.P2PCloud && window.P2PCloud.devicePeers) {
+      window.P2PCloud.devicePeers(uid).then(list => {
+        DEVCACHE[uid] = { ts: Date.now(), list: list || [] };
+      }).catch(() => {});
+    }
+    return (DEVCACHE[uid] || { list: [] }).list;
+  }
+  async function devicesForFresh(uid) {
+    const e = DEVCACHE[uid];
+    if (e && Date.now() - e.ts < 15000 && e.list && e.list.length) return e.list;
+    if (window.P2PCloud && window.P2PCloud.devicePeers) {
+      try {
+        const list = (await window.P2PCloud.devicePeers(uid)) || [];
+        DEVCACHE[uid] = { ts: Date.now(), list: list };
+        return list;
+      } catch (e2) {}
+    }
+    return (DEVCACHE[uid] || { list: [] }).list || [];
+  }
+  function firstOpenPeer(rid) {
+    const m = (S.peers || {})[rid]; if (!m) return null;
+    const ks = Object.keys(m);
+    for (let i = 0; i < ks.length; i++) { const c = m[ks[i]]; if (c && c.open) return c; }
+    return null;
+  }
+  function peerIdOf(uid) {
+    if (CALL.peerOf && CALL.peerOf[uid]) return CALL.peerOf[uid];
+    const c = firstOpenPeer(uid);
+    if (c && c.peer) return c.peer;
+    const list = devicesFor(uid);
+    if (list && list.length) return list[0];
+    return PREFIX + uid;
+  }
+  function openPeer(peerId) {
+    if (!S.peer || !S.peer.open || !peerId) return null;
+    if (peerId === curPeerId()) return null;
+    const ex = S.byPeer[peerId];
+    if (ex && (ex.open || !ex._dead)) return ex;
+    const c = S.peer.connect(peerId, { reliable: true, serialization: "json" });
+    attachConn(c);
+    return c;
+  }
+  function sendToPeer(peerId, obj) {
+    if (!peerId) return false;
+    const c = S.byPeer[peerId];
+    if (c && c.open) { try { c.send(obj); return true; } catch (e) {} }
+    return false;
+  }
+  function registerDevice() {
+    const push = () => {
+      try {
+        if (window.P2PCloud && window.P2PCloud.deviceRegister) {
+          window.P2PCloud.deviceRegister({ deviceKey: DEVKEY, peerId: peerIdFor(P.id, DEVKEY), label: deviceLabel() });
+        }
+      } catch (e) {}
+    };
+    push();
+    clearInterval(S.devTimer);
+    S.devTimer = setInterval(push, 45000);
+  }
+  function deviceLabel() {
+    try {
+      const ua = navigator.userAgent || "";
+      if (/Android/i.test(ua)) return "Android";
+      if (/iPhone|iPad|iPod/i.test(ua)) return "iOS";
+      if (/Windows/i.test(ua)) return "Windows";
+      if (/Mac/i.test(ua)) return "Mac";
+      return "Web";
+    } catch (e) { return "Web"; }
+  }
   const cloudOn = id => !!(window.__p2pCloudOnline && window.__p2pCloudOnline[id]);
   const online = id => !!(S.conns[id] && S.conns[id].open) || cloudOn(id);
   const profOf = id => contacts[id] || { id, nick: (id || "").slice(0, 6), status: "available" };
 
   function attachConn(conn) {
     const rid = uidOf(conn.peer);
+    const drop = () => {
+      conn._dead = true;
+      if (S.byPeer[conn.peer] === conn) delete S.byPeer[conn.peer];
+      const m = S.peers[rid];
+      if (m && m[conn.peer] === conn) delete m[conn.peer];
+      if (S.conns[rid] === conn) {
+        const alt = firstOpenPeer(rid);
+        if (alt) S.conns[rid] = alt; else delete S.conns[rid];
+      }
+      renderAll();
+    };
     conn.on("open", () => {
       if (blocked[rid]) { try { conn.send({ t: "blocked" }); } catch (e) {} conn.close(); return; }
+      S.byPeer[conn.peer] = conn;
+      S.peers[rid] = S.peers[rid] || {};
+      S.peers[rid][conn.peer] = conn;
       S.conns[rid] = conn;
       if (contacts[rid]) {
         try { conn.send(helloPacket()); } catch (e) {}
@@ -412,13 +530,16 @@
       renderAll();
     });
     conn.on("data", d => { try { onData(rid, conn, d); } catch (e) { console.warn(e); } });
-    conn.on("close", () => { if (S.conns[rid] === conn) delete S.conns[rid]; renderAll(); });
-    conn.on("error", () => { if (S.conns[rid] === conn) delete S.conns[rid]; renderAll(); });
+    conn.on("close", drop);
+    conn.on("error", drop);
   }
   function connectTo(id) {
     if (!S.peer || !S.peer.open) return null;
-    if (online(id)) return S.conns[id];
-    const c = S.peer.connect(PREFIX + id, { reliable: true, serialization: "json" });
+    const alive = firstOpenPeer(id);
+    if (alive) return alive;
+    const list = devicesFor(id);
+    const target = (list && list.length && list[0] !== curPeerId()) ? list[0] : PREFIX + id;
+    const c = S.peer.connect(target, { reliable: true, serialization: "json" });
     attachConn(c);
     return c;
   }
@@ -628,9 +749,19 @@
   window.__p2pBroadcast = function (obj) { try { broadcast(obj); return true; } catch (e) { return false; } };
   window.__p2pCallPeers = function () { return Object.keys(CALL.calls || {}); };
   function sendTo(id, obj) {
-    const c = S.conns[id];
-    if (c && c.open) { try { c.send(obj); return true; } catch (e) {} }
-    return false;
+    let sent = false;
+    const m = S.peers[id];
+    if (m) {
+      Object.keys(m).forEach(pid => {
+        const c = m[pid];
+        if (c && c.open) { try { c.send(obj); sent = true; } catch (e) {} }
+      });
+    }
+    if (!sent) {
+      const c = S.conns[id];
+      if (c && c.open) { try { c.send(obj); sent = true; } catch (e) {} }
+    }
+    return sent;
   }
   function helloPacket() {
     return { t: "hello", id: P.id, nick: P.nick, avatar: P.avatar, slogan: P.slogan, status: P.status };
@@ -2440,8 +2571,12 @@
   }
   function deleteContactConfirm(alsoBlock) {
     const cid = delTarget; delTarget = null;
+    const cb = document.getElementById("cmpAlso");
+    const alsoReport = !!(cb && cb.checked);
+    if (cb) cb.checked = false;
     closeModal("deleteContactModal");
     if (!cid) return;
+    if (alsoReport && window.P2PComplaint) { try { window.P2PComplaint.open(cid); } catch (e) {} }
     if (alsoBlock) { blockChat(cid); return; }   // blockChat: kişiyi siler + engeller
     removeChat(cid);                             // sadece sil (tekrar istek atılabilir)
   }
