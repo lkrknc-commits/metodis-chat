@@ -1,0 +1,18 @@
+{
+  "appId": "com.metodis.chat",
+  "appName": "Metodis Chat",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "url": "https://lkrknc-commits.github.io/metodis-chat/",
+    "cleartext": false,
+    "allowNavigation": [
+      "lkrknc-commits.github.io",
+      "*.supabase.co"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": true
+  }
+}
