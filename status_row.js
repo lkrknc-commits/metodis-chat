@@ -1,13 +1,17 @@
-/* status_row.js — v1
-   Sohbetler listesinin ustune WhatsApp tarzi "Durumlar" seridi ekler.
-   Mevcut durum kodunu (features_6_7_10.js) DEGISTIRMEZ; yalnizca onu kullanir:
-     - Durumum  +  -> Durum sekmesini acar ve "Durum ekle" menusunu tetikler
-     - Arkadas   -> Durum sekmesini acar ve o kisinin durumunu acar
-   Hicbir sohbet fonksiyonuna dokunmaz.
+/* status_row.js — v2
+   Sohbetler listesinin ustune WhatsApp tarzi "Durumlar" seridi.
+   v2 yenilikleri:
+     - 24 saatten eski durumlar seritte GORUNMEZ (suresi dolan otomatik duser)
+     - Izlenen durumlarin halkasi GRI, izlenmeyenler YESIL
+     - Kismi izlemede: N durumdan K tanesi izlendiyse K dilim gri, N-K dilim yesil
+     - Tamamen izlenen kisiler seridin SONUNA kayar, izlenmemisler basa
+   Mevcut durum kodunu DEGISTIRMEZ; yalnizca onu kullanir.
 */
 (function () {
   "use strict";
   var G = window;
+  var DAY = 24 * 60 * 60 * 1000;
+  var SEEN_KEY = "p2p_status_seen_v1";
 
   function css() {
     if (document.getElementById("stStripCss")) return;
@@ -22,13 +26,14 @@
       ".stc-ring{position:relative;width:56px;height:56px;flex:0 0 56px;border-radius:50%;display:flex;align-items:center;justify-content:center}" +
       ".stc-ring .status-ring{position:absolute;inset:0;width:56px;height:56px;pointer-events:none}" +
       ".stc-av{flex:0 0 48px;width:48px;height:48px;border-radius:50%;object-fit:cover;overflow:hidden;background:var(--surface-3,#1b2942);" +
-      "display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px;color:#e6edf7;overflow:hidden}" +
+      "display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px;color:#e6edf7}" +
       ".stc-av img{width:100%;height:100%;object-fit:cover;display:block}" +
       ".stc-add{position:absolute;right:-1px;bottom:-1px;width:19px;height:19px;border-radius:50%;" +
       "background:#25d366;color:#fff;font-size:14px;line-height:18px;text-align:center;font-weight:700;border:2px solid var(--bg,#0b1220)}" +
       ".stc-lbl{font-size:10.5px;line-height:1.15;max-width:62px;overflow:hidden;text-overflow:ellipsis;" +
       "white-space:nowrap;text-align:center;color:var(--fg-mute,#9db0c9)}" +
-      ".stc.mine .stc-lbl{color:var(--fg,#e6edf7);font-weight:600}";
+      ".stc.mine .stc-lbl{color:var(--fg,#e6edf7);font-weight:600}" +
+      ".stc.seen .stc-lbl{opacity:.72}";
     document.head.appendChild(s);
   }
 
@@ -37,19 +42,47 @@
     return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function me() { try { return JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}; } catch (e) { return {}; } }
 
+  /* ---- goruldu defteri (cihazda) ---- */
+  function seenMap() {
+    var m = {};
+    try { m = JSON.parse(localStorage.getItem(SEEN_KEY) || "{}") || {}; } catch (e) { m = {}; }
+    var now = Date.now(), ch = false;
+    Object.keys(m).forEach(function (k) { if (!m[k] || now - m[k] > DAY) { delete m[k]; ch = true; } });
+    if (ch) { try { localStorage.setItem(SEEN_KEY, JSON.stringify(m)); } catch (e) {} }
+    return m;
+  }
+  function markSeen(ids) {
+    if (!ids || !ids.length) return;
+    var m = seenMap(), now = Date.now(), ch = false;
+    ids.forEach(function (id) { if (id && !m[id]) { m[id] = now; ch = true; } });
+    if (ch) { try { localStorage.setItem(SEEN_KEY, JSON.stringify(m)); } catch (e) {} }
+  }
+
   function goStatus(then) {
     try { G.P2PFeat.showTab("status"); } catch (e) { return; }
     setTimeout(function () { try { then(); } catch (e) {} }, 320);
   }
 
-  function build(list) {
+  /* ---- 24 saat filtresi ---- */
+  function alive(x) {
+    var now = Date.now();
+    if (x.expiresAt && x.expiresAt <= now) return false;
+    if (x.expires_at && new Date(x.expires_at).getTime() <= now) return false;
+    var t = x.ts || (x.created_at ? new Date(x.created_at).getTime() : 0);
+    if (t && now - t > DAY) return false;
+    return true;
+  }
+
+  function build(data) {
     var box = document.getElementById("stStrip");
     if (!box) return;
+    box._data = data;
     var p = me();
+    var seen = seenMap();
     var h = "";
 
-    /* --- Durumum --- */
-    var mine = list.mine || [];
+    var mine = (data.mine || []).filter(alive);
+
     h += '<button class="stc mine" data-own="1" title="Durum ekle">' +
            '<span class="stc-ring">' +
              (mine.length && G.P2PFeat.ringSVG ? G.P2PFeat.ringSVG(mine.length, 0, 56) : "") +
@@ -58,17 +91,18 @@
            "</span>" +
            '<span class="stc-lbl">Durumum</span></button>';
 
-    /* --- Arkadaslar --- */
-    (list.others || []).forEach(function (o) {
-      h += '<button class="stc" data-owner="' + esc(o.id) + '" title="' + esc(o.name) + '">' +
+    (data.others || []).forEach(function (o) {
+      var viewed = o.ids.filter(function (id) { return !!seen[id]; }).length;
+      var all = viewed >= o.count && o.count > 0;
+      h += '<button class="stc' + (all ? " seen" : "") + '" data-owner="' + esc(o.id) + '" title="' + esc(o.name) + '">' +
              '<span class="stc-ring">' +
-               (G.P2PFeat.ringSVG ? G.P2PFeat.ringSVG(o.count, 0, 56) : "") +
+               (G.P2PFeat.ringSVG ? G.P2PFeat.ringSVG(o.count, viewed, 56) : "") +
                '<span class="stc-av">' + (o.avatar ? '<img src="' + esc(o.avatar) + '" alt="">' : initial(o.name)) + "</span>" +
              "</span>" +
              '<span class="stc-lbl">' + esc(o.name) + "</span></button>";
     });
 
-    if (box._h === h) return;   /* degismediyse DOM'a dokunma */
+    if (box._h === h) return;
     box._h = h;
     box.innerHTML = h;
 
@@ -82,10 +116,13 @@
           });
         } else {
           var id = b.dataset.owner;
+          var o = (data.others || []).filter(function (z) { return z.id === id; })[0];
+          if (o) markSeen(o.ids);                     /* acinca izlendi say */
           goStatus(function () {
             var row = document.querySelector('.st-row[data-owner="' + id + '"]');
             if (row) row.click();
           });
+          setTimeout(function () { try { refresh(); } catch (e) {} }, 1800);
         }
       };
     });
@@ -102,7 +139,10 @@
         return G.P2PFeat && G.P2PFeat.listMyStatuses ? G.P2PFeat.listMyStatuses() : [];
       }).then(function (arr) {
         var p = me();
-        out.mine = (arr || []).filter(function (x) { return !x.owner || x.owner === p.id || x.owner === ""; });
+        out.mine = (arr || []).filter(function (x) {
+          if (x.owner && x.owner !== p.id && x.owner !== "") return false;
+          return alive(x);
+        });
       }).catch(function () {}).then(fin);
 
       need++;
@@ -114,12 +154,27 @@
         (rows || []).forEach(function (r) {
           var id = r.owner_id;
           if (!id || id === p.id) return;
-          var o = map[id] || (map[id] = { id: id, count: 0,
+          var row = { id: r.id,
+                      ts: r.created_at ? new Date(r.created_at).getTime() : 0,
+                      expires_at: r.expires_at || null };
+          if (!alive(row)) return;                       /* 24 saat gectiyse gosterme */
+          var o = map[id] || (map[id] = { id: id, count: 0, ids: [],
             name: (r.owner && (r.owner.nick || r.owner.username)) || "Kullanıcı",
-            avatar: (r.owner && r.owner.avatar) || "" });
-          o.count++;
+            avatar: (r.owner && r.owner.avatar) || "", latest: 0 });
+          o.count++; if (r.id) o.ids.push(r.id);
+          o.latest = Math.max(o.latest, row.ts);
         });
-        out.others = Object.keys(map).map(function (k) { return map[k]; });
+        /* siralama: izlenmemis -> kismi -> tamamen izlenmis */
+        var seen = seenMap();
+        out.others = Object.keys(map).map(function (k) {
+          var o = map[k];
+          o.viewed = o.ids.filter(function (id) { return !!seen[id]; }).length;
+          o.rank = o.count > 0 && o.viewed >= o.count ? 2 : (o.viewed > 0 ? 1 : 0);
+          return o;
+        }).sort(function (a, b) {
+          if (a.rank !== b.rank) return a.rank - b.rank;
+          return (b.latest || 0) - (a.latest || 0);
+        });
       }).catch(function () {}).then(fin);
 
       setTimeout(function () { resolve(out); }, 2500);   /* emniyet */
@@ -133,7 +188,7 @@
 
   function mount() {
     css();
-    var side = document.querySelector(".sidebar");
+    var side = document.querySelector(".sidebar") || document.querySelector("aside.sidebar") || document.querySelector("aside");
     if (!side) return false;
     if (!document.getElementById("stStrip")) {
       var box = document.createElement("div");
@@ -145,6 +200,17 @@
     refresh();
     return true;
   }
+
+  /* Durum sekmesinden bir kisi acilirsa da "izlendi" say */
+  document.addEventListener("click", function (ev) {
+    var r = ev.target && ev.target.closest && ev.target.closest(".st-row[data-owner]");
+    if (!r) return;
+    var box = document.getElementById("stStrip");
+    var data = box && box._data;
+    if (!data) return;
+    var o = (data.others || []).filter(function (z) { return z.id === r.dataset.owner; })[0];
+    if (o) { markSeen(o.ids); setTimeout(function () { try { refresh(); } catch (e) {} }, 1500); }
+  }, true);
 
   /* sinirli deneme: uygulama gec yuklenirse */
   var n = 0;
@@ -164,5 +230,8 @@
     }
   }, 800);
 
-  G.StatusRow = { refresh: refresh, mount: mount };
+  /* 24 saat dolanlari periyodik dusur (5 dk) */
+  setInterval(function () { try { refresh(); } catch (e) {} }, 5 * 60 * 1000);
+
+  G.StatusRow = { refresh: refresh, mount: mount, seen: seenMap, markSeen: markSeen };
 })();
