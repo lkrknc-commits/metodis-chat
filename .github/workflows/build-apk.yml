@@ -1,0 +1,64 @@
+name: APK Derle
+
+on:
+  push:
+    paths:
+      - "apk-hazir/**"
+      - ".github/workflows/build-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Bagimliliklari kur
+        working-directory: apk-hazir
+        run: npm install --no-audit --no-fund
+
+      - name: Android platformunu olustur
+        working-directory: apk-hazir
+        run: npx cap add android
+
+      - name: Web varliklarini kopyala
+        working-directory: apk-hazir
+        run: npx cap sync android
+
+      - name: APK derle
+        working-directory: apk-hazir/android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: APK dosyasini adlandir
+        run: cp apk-hazir/android/app/build/outputs/apk/debug/app-debug.apk metodis.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: metodis-apk
+          path: metodis.apk
+          if-no-files-found: error
+
+      - name: Release olustur
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: Metodis APK ${{ github.run_number }}
+          body: |
+            Otomatik derleme.
+            Commit: ${{ github.sha }}
+          files: metodis.apk
+          make_latest: true
