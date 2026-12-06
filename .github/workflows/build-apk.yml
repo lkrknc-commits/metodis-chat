@@ -33,6 +33,13 @@ jobs:
         working-directory: apk-hazir
         run: npx cap add android
 
+      - name: Ses dosyasini res/raw icine koy
+        run: |
+          mkdir -p apk-hazir/android/app/src/main/res/raw
+          cp -f apk-hazir/res/*.wav apk-hazir/android/app/src/main/res/raw/
+          echo "res/raw icerigi:"
+          ls -l apk-hazir/android/app/src/main/res/raw/
+
       - name: Web varliklarini kopyala
         working-directory: apk-hazir
         run: npx cap sync android

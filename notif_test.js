@@ -1,17 +1,18 @@
 /* ==========================================================
-   Modul: Bildirim testi + teshis  (v4 — ses duzeltmesi)
-   Neden v4:
-   - Android kanal ayarlari BIR KEZ olusur ve sonra degistirilemez.
-     Eski "metodis_msgs" kanali sessiz olarak olusmus olabilir.
-     -> kanal silinip yeniden olusturuluyor.
-   - Ayni bildirim id'si tekrar gonderilirse Android onu GUNCELLER,
-     ses caldirmaz. -> her testte yeni id.
-   - schedule cagrisina acikca sound eklendi.
+   Modul: Bildirim testi + teshis  (v5 — gercek ses dosyasi)
+   Neden v5:
+   Capacitor belgesi: "If the sound is not provided, or the
+   sound file is not found no sound will be used."
+   -> channel sound degeri res/raw icindeki GERCEK dosya adi olmali.
+   v4'te "default" yazmistik; res/raw'da "default" dosyasi yok,
+   bu yuzden kanal sessiz kuruldu.
+   Artik: ping.wav  (APK icine res/raw/ping.wav olarak giriyor)
    ========================================================== */
 (function () {
   "use strict";
-  var CH = "metodis_msgs_v2";
-  var ESKI = ["metodis_msgs", "metodis_msgs_v2"];
+  var CH = "metodis_msgs_v3";
+  var SES = "ping.wav";
+  var ESKI = ["metodis_msgs", "metodis_msgs_v2", "metodis_msgs_v3"];
 
   function cap() { return window.Capacitor || null; }
 
@@ -38,7 +39,7 @@
     try {
       var s = JSON.stringify(v);
       if (!s) return String(v);
-      return s.length > 220 ? s.slice(0, 220) + "..." : s;
+      return s.length > 300 ? s.slice(0, 300) + "..." : s;
     } catch (e) { return String(v); }
   }
 
@@ -58,9 +59,7 @@
       try { L.push("native: " + (C.isNativePlatform ? C.isNativePlatform() : "?")); } catch (e) {}
       L.push("nativePromise: " + (typeof C.nativePromise));
       L.push("plugins: " + (Object.keys(C.Plugins || {}).join(", ") || "(bos)"));
-    } else {
-      L.push("-> kopru yok");
-    }
+    } else { L.push("-> kopru yok"); }
     show(L);
     return L;
   }
@@ -72,7 +71,6 @@
       show(L); return;
     }
 
-    // 1) izin
     var perm = null;
     try {
       perm = await call("LocalNotifications", "checkPermissions", {});
@@ -86,15 +84,12 @@
       } catch (e) { L.push("request HATA: " + (e && e.message ? e.message : e)); }
     }
 
-    // 2) eski kanallari sil  (kanal ayarlari sonradan degistirilemez)
     for (var i = 0; i < ESKI.length; i++) {
-      try {
-        await call("LocalNotifications", "deleteChannel", { id: ESKI[i] });
-      } catch (e) {}
+      try { await call("LocalNotifications", "deleteChannel", { id: ESKI[i] }); } catch (e) {}
     }
     L.push("eski kanallar silindi");
 
-    // 3) yeni kanal: yuksek onem + varsayilan ses + titresim
+    // Gercek ses dosyasi: res/raw/ping.wav
     try {
       await call("LocalNotifications", "createChannel", {
         id: CH,
@@ -102,23 +97,21 @@
         description: "Mesaj ve arama bildirimleri",
         importance: 4,
         visibility: 1,
-        sound: "default",
+        sound: SES,
         vibration: true,
         lights: true
       });
-      L.push("kanal: " + CH + " olusturuldu");
+      L.push("kanal: " + CH + " (ses: " + SES + ")");
     } catch (e) { L.push("kanal HATA: " + (e && e.message ? e.message : e)); }
 
-    // 4) kanalin gercek ayarlarini oku
     try {
       var chs = await call("LocalNotifications", "listChannels", {});
       var list = (chs && chs.channels) || [];
       var mine = null;
       for (var k = 0; k < list.length; k++) { if (list[k].id === CH) mine = list[k]; }
-      L.push("kanal ayari: " + (mine ? short(mine) : "(bulunamadi, toplam " + list.length + ")"));
+      L.push("kanal ayari: " + (mine ? short(mine) : "(bulunamadi)"));
     } catch (e) { L.push("listChannels HATA: " + (e && e.message ? e.message : e)); }
 
-    // 5) bildirimi GONDER — her seferinde yeni id (ayni id = guncelleme = sessiz)
     var nid = (Math.floor(Date.now() / 1000) % 200000) + 1000;
     try {
       await call("LocalNotifications", "schedule", {
@@ -127,15 +120,12 @@
           title: "Metodis Chat",
           body: "Bildirim sesi calisiyor",
           channelId: CH,
-          sound: "default",
-          autoCancel: true,
-          smallIcon: "ic_stat_icon_config_sample"
+          autoCancel: true
         }]
       });
       L.push("bildirim: gonderildi (id " + nid + ")");
     } catch (e) { L.push("bildirim HATA: " + (e && e.message ? e.message : e)); }
 
-    // 6) rozet
     try {
       await call("Badge", "set", { count: 3 });
       L.push("rozet: 3");
