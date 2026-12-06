@@ -1,18 +1,23 @@
 /* ==========================================================
-   Modül: Bildirim testi + teşhis  (v3 — nativePromise yolu)
-   Neden: sayfa uzaktan yüklendiği için @capacitor/* JS
-   sarmalayıcıları yok. nativePromise ile doğrudan native
-   katmana gidiyoruz.
+   Modul: Bildirim testi + teshis  (v4 — ses duzeltmesi)
+   Neden v4:
+   - Android kanal ayarlari BIR KEZ olusur ve sonra degistirilemez.
+     Eski "metodis_msgs" kanali sessiz olarak olusmus olabilir.
+     -> kanal silinip yeniden olusturuluyor.
+   - Ayni bildirim id'si tekrar gonderilirse Android onu GUNCELLER,
+     ses caldirmaz. -> her testte yeni id.
+   - schedule cagrisina acikca sound eklendi.
    ========================================================== */
 (function () {
   "use strict";
-  var CH = "metodis_msgs";
+  var CH = "metodis_msgs_v2";
+  var ESKI = ["metodis_msgs", "metodis_msgs_v2"];
 
   function cap() { return window.Capacitor || null; }
 
   function call(plugin, method, opts) {
     var C = cap();
-    if (!C) return Promise.reject(new Error("koprü yok"));
+    if (!C) return Promise.reject(new Error("kopru yok"));
     try {
       if (C.Plugins && C.Plugins[plugin] && typeof C.Plugins[plugin][method] === "function") {
         return Promise.resolve(C.Plugins[plugin][method](opts || {}));
@@ -27,6 +32,14 @@
       });
     }
     return Promise.reject(new Error("nativePromise yok"));
+  }
+
+  function short(v) {
+    try {
+      var s = JSON.stringify(v);
+      if (!s) return String(v);
+      return s.length > 220 ? s.slice(0, 220) + "..." : s;
+    } catch (e) { return String(v); }
   }
 
   function out() { return document.getElementById("notifOut"); }
@@ -44,10 +57,9 @@
       try { L.push("platform: " + (C.getPlatform ? C.getPlatform() : "?")); } catch (e) {}
       try { L.push("native: " + (C.isNativePlatform ? C.isNativePlatform() : "?")); } catch (e) {}
       L.push("nativePromise: " + (typeof C.nativePromise));
-      var ps = (C.Plugins || {});
-      L.push("plugins: " + (Object.keys(ps).join(", ") || "(bos)"));
+      L.push("plugins: " + (Object.keys(C.Plugins || {}).join(", ") || "(bos)"));
     } else {
-      L.push("-> koprü yok");
+      L.push("-> kopru yok");
     }
     show(L);
     return L;
@@ -59,33 +71,71 @@
       L.push("SONUC: nativePromise yok, bildirim gonderilemez");
       show(L); return;
     }
+
+    // 1) izin
     var perm = null;
     try {
       perm = await call("LocalNotifications", "checkPermissions", {});
-      L.push("check: " + JSON.stringify(perm));
+      L.push("check: " + short(perm));
     } catch (e) { L.push("check HATA: " + (e && e.message ? e.message : e)); }
 
     if (!perm || perm.display !== "granted") {
       try {
         var rp = await call("LocalNotifications", "requestPermissions", {});
-        L.push("request: " + JSON.stringify(rp));
+        L.push("request: " + short(rp));
       } catch (e) { L.push("request HATA: " + (e && e.message ? e.message : e)); }
     }
+
+    // 2) eski kanallari sil  (kanal ayarlari sonradan degistirilemez)
+    for (var i = 0; i < ESKI.length; i++) {
+      try {
+        await call("LocalNotifications", "deleteChannel", { id: ESKI[i] });
+      } catch (e) {}
+    }
+    L.push("eski kanallar silindi");
+
+    // 3) yeni kanal: yuksek onem + varsayilan ses + titresim
     try {
       await call("LocalNotifications", "createChannel", {
-        id: CH, name: "Metodis mesajlari", description: "Mesaj ve arama bildirimleri",
-        importance: 4, visibility: 1, sound: "default", vibration: true
+        id: CH,
+        name: "Metodis mesajlari",
+        description: "Mesaj ve arama bildirimleri",
+        importance: 4,
+        visibility: 1,
+        sound: "default",
+        vibration: true,
+        lights: true
       });
-      L.push("kanal: ok");
+      L.push("kanal: " + CH + " olusturuldu");
     } catch (e) { L.push("kanal HATA: " + (e && e.message ? e.message : e)); }
 
+    // 4) kanalin gercek ayarlarini oku
+    try {
+      var chs = await call("LocalNotifications", "listChannels", {});
+      var list = (chs && chs.channels) || [];
+      var mine = null;
+      for (var k = 0; k < list.length; k++) { if (list[k].id === CH) mine = list[k]; }
+      L.push("kanal ayari: " + (mine ? short(mine) : "(bulunamadi, toplam " + list.length + ")"));
+    } catch (e) { L.push("listChannels HATA: " + (e && e.message ? e.message : e)); }
+
+    // 5) bildirimi GONDER — her seferinde yeni id (ayni id = guncelleme = sessiz)
+    var nid = (Math.floor(Date.now() / 1000) % 200000) + 1000;
     try {
       await call("LocalNotifications", "schedule", {
-        notifications: [{ id: 4711, title: "Metodis Chat", body: "Bildirim sesi calisiyor", channelId: CH, autoCancel: true }]
+        notifications: [{
+          id: nid,
+          title: "Metodis Chat",
+          body: "Bildirim sesi calisiyor",
+          channelId: CH,
+          sound: "default",
+          autoCancel: true,
+          smallIcon: "ic_stat_icon_config_sample"
+        }]
       });
-      L.push("bildirim: gonderildi");
+      L.push("bildirim: gonderildi (id " + nid + ")");
     } catch (e) { L.push("bildirim HATA: " + (e && e.message ? e.message : e)); }
 
+    // 6) rozet
     try {
       await call("Badge", "set", { count: 3 });
       L.push("rozet: 3");
