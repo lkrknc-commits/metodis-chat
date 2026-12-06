@@ -1,18 +1,16 @@
 /* ==========================================================
-   Modul: Bildirim testi + teshis  (v5 — gercek ses dosyasi)
-   Neden v5:
-   Capacitor belgesi: "If the sound is not provided, or the
-   sound file is not found no sound will be used."
-   -> channel sound degeri res/raw icindeki GERCEK dosya adi olmali.
-   v4'te "default" yazmistik; res/raw'da "default" dosyasi yok,
-   bu yuzden kanal sessiz kuruldu.
-   Artik: ping.wav  (APK icine res/raw/ping.wav olarak giriyor)
+   Bildirim testi v6 — AYIRT EDICI TEST
+   Iki kanal, her basista yeni kimlik:
+     kanal A: ses alani YOK  -> Android varsayilan tonu calar
+     kanal B: sound ping.wav -> bizim dosya
+   Ayrica Web Audio bip: hoparlor + media sesi kontrolu
+   Boylece "sorun telefon mu, dosya mi" tek basista belli olur.
    ========================================================== */
 (function () {
   "use strict";
-  var CH = "metodis_msgs_v3";
   var SES = "ping.wav";
-  var ESKI = ["metodis_msgs", "metodis_msgs_v2", "metodis_msgs_v3"];
+  var P_SES = "sesping";
+  var P_SYS = "sessys";
 
   function cap() { return window.Capacitor || null; }
 
@@ -35,20 +33,34 @@
     return Promise.reject(new Error("nativePromise yok"));
   }
 
-  function short(v) {
-    try {
-      var s = JSON.stringify(v);
-      if (!s) return String(v);
-      return s.length > 300 ? s.slice(0, 300) + "..." : s;
-    } catch (e) { return String(v); }
-  }
-
   function out() { return document.getElementById("notifOut"); }
   function show(lines) {
     var b = out();
     if (!b) { try { alert(lines.join("\n")); } catch (e) {} return; }
     b.style.display = "block";
     b.textContent = lines.join("\n");
+  }
+
+  /* --- 1) Hoparlor testi: Web Audio bip --- */
+  function bip(kind) {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return "yok";
+      var ctx = new AC();
+      var t0 = ctx.currentTime;
+      var freqs = kind === "ping" ? [880, 1320] : [660, 990];
+      freqs.forEach(function (f, i) {
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = "sine"; o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t0 + i * 0.18);
+        g.gain.exponentialRampToValueAtTime(0.35, t0 + i * 0.18 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.18 + 0.16);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(t0 + i * 0.18); o.stop(t0 + i * 0.18 + 0.17);
+      });
+      setTimeout(function () { try { ctx.close(); } catch (e) {} }, 1200);
+      return "caldi";
+    } catch (e) { return "HATA " + (e && e.message ? e.message : e); }
   }
 
   function diag() {
@@ -64,73 +76,103 @@
     return L;
   }
 
+  function nid() { return (Math.floor(Date.now() / 1000) % 150000) + 500 + Math.floor(Math.random() * 400); }
+
+  function sesBilgi(ch) {
+    if (!ch) return "(kanal okunamadi)";
+    var s = ch.sound;
+    if (s === null || s === undefined || s === "") s = "YOK (varsayilan ton)";
+    return "importance=" + ch.importance + " sesBolumu=" + s + " titresim=" + ch.vibrate;
+  }
+
   async function test() {
     var L = diag();
     if (typeof (cap() || {}).nativePromise !== "function") {
-      L.push("SONUC: nativePromise yok, bildirim gonderilemez");
-      show(L); return;
+      L.push("SONUC: nativePromise yok"); show(L); return;
     }
+
+    L.push("A) hoparlor bip: " + bip("test"));
+    show(L);
 
     var perm = null;
     try {
       perm = await call("LocalNotifications", "checkPermissions", {});
-      L.push("check: " + short(perm));
-    } catch (e) { L.push("check HATA: " + (e && e.message ? e.message : e)); }
-
+      L.push("izin: " + JSON.stringify(perm));
+    } catch (e) { L.push("izin HATA: " + (e && e.message ? e.message : e)); }
     if (!perm || perm.display !== "granted") {
-      try {
-        var rp = await call("LocalNotifications", "requestPermissions", {});
-        L.push("request: " + short(rp));
-      } catch (e) { L.push("request HATA: " + (e && e.message ? e.message : e)); }
+      try { L.push("izin iste: " + JSON.stringify(await call("LocalNotifications", "requestPermissions", {}))); }
+      catch (e) { L.push("izin iste HATA: " + (e && e.message ? e.message : e)); }
     }
 
-    for (var i = 0; i < ESKI.length; i++) {
-      try { await call("LocalNotifications", "deleteChannel", { id: ESKI[i] }); } catch (e) {}
-    }
-    L.push("eski kanallar silindi");
+    var sfx = String(Date.now()).slice(-6);
+    var CH_SES = P_SES + sfx, CH_SYS = P_SYS + sfx;
 
-    // Gercek ses dosyasi: res/raw/ping.wav
+    /* eski test kanallarini temizle */
+    try {
+      var eski = await call("LocalNotifications", "listChannels", {});
+      var el = (eski && eski.channels) || [];
+      for (var i = 0; i < el.length; i++) {
+        var cid = el[i].id || "";
+        if (cid.indexOf(P_SES) === 0 || cid.indexOf(P_SYS) === 0 || cid.indexOf("metodis_msgs") === 0) {
+          try { await call("LocalNotifications", "deleteChannel", { id: cid }); } catch (e) {}
+        }
+      }
+      L.push("eski kanallar temizlendi");
+    } catch (e) { L.push("temizlik HATA: " + (e && e.message ? e.message : e)); }
+
+    /* kanal A: ses alani YOK -> sistem varsayilan tonu */
     try {
       await call("LocalNotifications", "createChannel", {
-        id: CH,
-        name: "Metodis mesajlari",
-        description: "Mesaj ve arama bildirimleri",
-        importance: 4,
-        visibility: 1,
-        sound: SES,
-        vibration: true,
-        lights: true
+        id: CH_SYS, name: "A: sistem sesi", description: "varsayilan ton",
+        importance: 4, visibility: 1, vibration: true, lights: true
       });
-      L.push("kanal: " + CH + " (ses: " + SES + ")");
-    } catch (e) { L.push("kanal HATA: " + (e && e.message ? e.message : e)); }
+      L.push("kanal A kuruldu (ses alani yok)");
+    } catch (e) { L.push("kanal A HATA: " + (e && e.message ? e.message : e)); }
 
+    /* kanal B: ping.wav */
+    try {
+      await call("LocalNotifications", "createChannel", {
+        id: CH_SES, name: "B: ping.wav", description: "ozel ses dosyasi",
+        importance: 4, visibility: 1, sound: SES, vibration: true, lights: true
+      });
+      L.push("kanal B kuruldu (ses: " + SES + ")");
+    } catch (e) { L.push("kanal B HATA: " + (e && e.message ? e.message : e)); }
+
+    /* kanallari geri oku */
     try {
       var chs = await call("LocalNotifications", "listChannels", {});
-      var list = (chs && chs.channels) || [];
-      var mine = null;
-      for (var k = 0; k < list.length; k++) { if (list[k].id === CH) mine = list[k]; }
-      L.push("kanal ayari: " + (mine ? short(mine) : "(bulunamadi)"));
-    } catch (e) { L.push("listChannels HATA: " + (e && e.message ? e.message : e)); }
+      var ls = (chs && chs.channels) || [];
+      for (var k = 0; k < ls.length; k++) {
+        if (ls[k].id === CH_SYS) L.push("A ayar: " + sesBilgi(ls[k]));
+        if (ls[k].id === CH_SES) L.push("B ayar: " + sesBilgi(ls[k]));
+      }
+    } catch (e) { L.push("okuma HATA: " + (e && e.message ? e.message : e)); }
 
-    var nid = (Math.floor(Date.now() / 1000) % 200000) + 1000;
+    /* bildirim 1: sistem sesi */
+    var id1 = nid();
     try {
       await call("LocalNotifications", "schedule", {
-        notifications: [{
-          id: nid,
-          title: "Metodis Chat",
-          body: "Bildirim sesi calisiyor",
-          channelId: CH,
-          autoCancel: true
-        }]
+        notifications: [{ id: id1, title: "1) Sistem sesi", body: "Android varsayilan tonu", channelId: CH_SYS, autoCancel: true }]
       });
-      L.push("bildirim: gonderildi (id " + nid + ")");
-    } catch (e) { L.push("bildirim HATA: " + (e && e.message ? e.message : e)); }
+      L.push("bildirim 1 gonderildi (sistem tonu)");
+    } catch (e) { L.push("bildirim 1 HATA: " + (e && e.message ? e.message : e)); }
+    show(L);
 
+    /* bildirim 2: ping.wav — 5 sn sonra */
+    await new Promise(function (r) { setTimeout(r, 5000); });
+    var id2 = nid();
     try {
-      await call("Badge", "set", { count: 3 });
-      L.push("rozet: 3");
-    } catch (e) { L.push("rozet HATA: " + (e && e.message ? e.message : e)); }
+      await call("LocalNotifications", "schedule", {
+        notifications: [{ id: id2, title: "2) ping.wav", body: "ozel ses dosyasi", channelId: CH_SES, autoCancel: true }]
+      });
+      L.push("bildirim 2 gonderildi (ping.wav)");
+    } catch (e) { L.push("bildirim 2 HATA: " + (e && e.message ? e.message : e)); }
 
+    try { await call("Badge", "set", { count: 3 }); L.push("rozet: 3"); }
+    catch (e) { L.push("rozet HATA: " + (e && e.message ? e.message : e)); }
+
+    L.push("");
+    L.push("A duyuldu / B duyuldu ?");
     show(L);
   }
 
@@ -145,7 +187,7 @@
       '<div class="row-between"><span class="label-mini">Bildirim ve ses testi</span>' +
       '<span><button class="btn ghost" id="notifTestBtn" type="button">Test et</button> ' +
       '<button class="btn ghost" id="notifDiagBtn" type="button">Teshis</button></span></div>' +
-      '<pre id="notifOut" style="display:none;white-space:pre-wrap;font-size:11px;line-height:1.45;margin:8px 0 0;padding:8px;border-radius:8px;background:rgba(0,0,0,.35);color:#9ef;max-height:42vh;overflow:auto"></pre>';
+      '<pre id="notifOut" style="display:none;white-space:pre-wrap;font-size:11px;line-height:1.45;margin:8px 0 0;padding:8px;border-radius:8px;background:rgba(0,0,0,.35);color:#9ef;max-height:46vh;overflow:auto"></pre>';
     tab.appendChild(d);
     var b1 = document.getElementById("notifTestBtn"), b2 = document.getElementById("notifDiagBtn");
     if (b1) b1.addEventListener("click", function (e) { e.preventDefault(); test(); });
