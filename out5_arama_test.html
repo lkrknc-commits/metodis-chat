@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arama Koprusu Testi</title>
+<style>
+body{font-family:system-ui,-apple-system,sans-serif;background:#0b1220;color:#e6edf7;margin:0;padding:16px;max-width:640px}
+h1{font-size:17px;margin:0 0 4px}p.sub{color:#8fa3bf;font-size:13px;margin:0 0 16px}
+.box{background:#131c2e;border:1px solid #233149;border-radius:10px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:12px;color:#8fa3bf;margin-bottom:4px;text-transform:uppercase;letter-spacing:.06em}
+input,button{font-size:15px;padding:9px 11px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#e6edf7;width:100%;box-sizing:border-box}
+button{background:#2563eb;border:0;font-weight:600;margin-top:8px;cursor:pointer}
+button.g{background:#0f7b4f}button.r{background:#b91c1c}
+#log{font-family:ui-monospace,monospace;font-size:12px;line-height:1.6;background:#0a0f1a;border:1px solid #1d2941;border-radius:8px;padding:10px;height:230px;overflow:auto;white-space:pre-wrap}
+.ok{color:#4ade80}.err{color:#f87171}.warn{color:#fbbf24}.dim{color:#64748b}
+</style></head><body>
+<h1>Arama Köprüsü Testi</h1>
+<p class="sub">Supabase Realtime broadcast hattını ölçer. İki cihaz/tarayıcıda açıp birbirine test gönderin.</p>
+
+<div class="box">
+  <label>Durum</label>
+  <div id="st" style="font-size:13px">Başlatılıyor…</div>
+</div>
+
+<div class="box">
+  <label>Benim kullanıcı kimliğim (UUID)</label>
+  <input id="me" placeholder="profiles.id">
+  <label style="margin-top:10px">Karşı tarafın kimliği</label>
+  <input id="target" placeholder="hedef UUID">
+  <button id="btnDinle" class="g">Dinle (adm_call:benim)</button>
+  <button id="btnGonder">Test daveti gönder</button>
+</div>
+
+<div class="box" style="padding:10px">
+  <div id="log"></div>
+</div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+(function(){
+  var C = window.P2P_CONFIG || {};
+  var log = document.getElementById("log");
+  function y(t, c){ var d=document.createElement("div"); d.className=c||""; d.textContent=t; log.appendChild(d); log.scrollTop=log.scrollHeight; }
+  function st(t){ document.getElementById("st").textContent = t; }
+
+  if (!C.url || !C.anonKey) { st("config.js bulunamadi"); y("P2P_CONFIG yok","err"); return; }
+
+  var sb = window.supabase.createClient(C.url, C.anonKey);
+  var ch = null, myId = "";
+
+  sb.auth.getUser().then(function(r){
+    var u = r && r.data && r.data.user;
+    if (u) { document.getElementById("me").value = u.id; y("oturum: " + u.id, "ok"); st("Oturum acik"); }
+    else { y("oturum yok — kimligi elle girin","warn"); st("Oturum yok"); }
+  }).catch(function(e){ y("getUser: " + e.message, "err"); });
+
+  // Realtime baglanti durumu
+  sb.realtime.onopen  = function(){ y("realtime: BAGLANDI","ok"); };
+  sb.realtime.onclose = function(){ y("realtime: kapandi","warn"); };
+  sb.realtime.onerror = function(e){ y("realtime hata: " + (e && e.message ? e.message : e),"err"); };
+
+  document.getElementById("btnDinle").onclick = async function(){
+    myId = document.getElementById("me").value.trim();
+    if (!myId) { y("kimlik bos","err"); return; }
+    if (ch) { try { sb.removeChannel(ch); } catch(e){} ch = null; }
+    var name = "adm_call:" + myId;
+    ch = sb.channel(name, { config: { broadcast: { self: false } } });
+    ch.on("broadcast", { event: "invite" }, function(m){
+      y(">>> DAVET GELDI: " + JSON.stringify(m && m.payload), "ok");
+      st("Davet alindi!");
+    });
+    ch.on("system", {}, function(m){ y("system: " + (m && m.event || ""), "dim"); });
+    var r = await ch.subscribe(function(status, err){
+      y("subscribe: " + status + (err ? " / " + err.message : ""), status === "SUBSCRIBED" ? "ok" : "warn");
+      if (status === "SUBSCRIBED") st("Dinliyor: " + name);
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") st("Kanal hatasi: " + status);
+    });
+    y("kanal: " + name, "dim");
+  };
+
+  document.getElementById("btnGonder").onclick = async function(){
+    var t = document.getElementById("target").value.trim();
+    if (!t) { y("hedef bos","err"); return; }
+    var name = "adm_call:" + t;
+    var c2 = sb.channel(name, { config: { broadcast: { self: false } } });
+    await c2.subscribe(function(s){ y("gonderici subscribe: " + s, "dim"); });
+    await new Promise(function(r){ setTimeout(r, 400); });
+    var res = await c2.send({ type: "broadcast", event: "invite", payload: { room: "test_oda_" + Date.now(), from: myId || "test" } });
+    y("gonderim: " + (res === "ok" ? "BASARILI" : "BASARISIZ (" + res + ")"), res === "ok" ? "ok" : "err");
+    st(res === "ok" ? "Gonderildi — karsi tarafta davet cikmali" : "Gonderim basarisiz: " + res);
+    setTimeout(function(){ try { sb.removeChannel(c2); } catch(e){} }, 3000);
+  };
+
+  y("config: " + C.url, "dim");
+  st("Hazir");
+})();
+</script></body></html>
