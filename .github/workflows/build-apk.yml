@@ -59,7 +59,7 @@ jobs:
         run: |
           set -e
           if [ -z "$KS_B64" ]; then
-            echo "::error::ANDROID_KEYSTORE_BASE64 secret tanimli degil. GitHub > Settings > Secrets and variables > Actions bolumune ekleyin."
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret tanimli degil."
             exit 1
           fi
           if [ -z "$KS_PW" ]; then echo "::error::ANDROID_KEYSTORE_PASSWORD yok"; exit 1; fi
@@ -105,10 +105,34 @@ jobs:
           assert "storeFile" in v, "storeFile eklenemedi"
           assert "signingConfig signingConfigs.release" in v, "release imza satiri eklenemedi"
           print("gradle imza ayari OK")
-          print("---- buildTypes bolumu ----")
-          i = v.find("buildTypes")
-          print(v[i:i+420])
           PY
+
+      - name: Firebase (FCM) ayarini ekle
+        working-directory: apk-hazir
+        run: |
+          set -e
+          if [ ! -f google-services.json ]; then
+            echo "::error::apk-hazir/google-services.json yok"
+            exit 1
+          fi
+          cp google-services.json android/app/google-services.json
+          python3 - <<'PY'
+          import re
+          p = "android/build.gradle"
+          s = open(p, encoding="utf-8").read()
+          if "com.google.gms:google-services" not in s:
+              m = re.search(r"(classpath\s+['\"]com\.android\.tools\.build:gradle:[^'\"]+['\"])", s)
+              assert m, "gradle classpath satiri bulunamadi"
+              s = s[:m.end()] + "\n        classpath 'com.google.gms:google-services:4.4.2'" + s[m.end():]
+              open(p, "w", encoding="utf-8").write(s)
+          pa = "android/app/build.gradle"
+          a = open(pa, encoding="utf-8").read()
+          if "com.google.gms.google-services" not in a:
+              a = a.rstrip() + "\n\napply plugin: 'com.google.gms.google-services'\n"
+              open(pa, "w", encoding="utf-8").write(a)
+          print("firebase ayari OK")
+          PY
+          ls -l android/app/google-services.json
 
       - name: APK derle
         working-directory: apk-hazir/android
@@ -121,14 +145,21 @@ jobs:
           echo "boyut: $(stat -c%s "$APK") bayt"
           "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --print-certs "$APK"
 
+      - name: FCM kaynak kontrolu
+        run: |
+          APK=apk-hazir/android/app/build/outputs/apk/release/app-release.apk
+          if unzip -l "$APK" | grep -qi 'firebase'; then echo "firebase kaynaklari APK icinde"; fi
+          if unzip -p "$APK" resources.arsc | strings | grep -q 'com.metodis.chat'; then echo "paket kimligi APK icinde"; fi
+          echo "FCM kontrolu bitti"
+
       - name: Release olustur
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_number }}
           name: Metodis APK ${{ github.run_number }}
           body: |
             Imzali surum - ${{ github.sha }}
-            Kurulum: eski uygulamayi kaldirmadan uzerine kurulabilir.
+            FCM push destegi dahil.
           files: apk-hazir/android/app/build/outputs/apk/release/app-release.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

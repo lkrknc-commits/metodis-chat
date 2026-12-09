@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "8260016608",
+    "project_id": "metodis-chat-8dce5",
+    "storage_bucket": "metodis-chat-8dce5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:8260016608:android:4fb0a65a8da14802527385",
+        "android_client_info": {
+          "package_name": "com.metodis.chat"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDXApPXcKnWdcL0a17F-XV_GVoytFSLRYA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
