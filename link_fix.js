@@ -1,105 +1,98 @@
-
-/* ==========================================================
+/* ============================================================
    link_fix.js  (10.12.2026)
-   Amac: mesajlardaki http/https adreslerini tiklanabilir yapar
-         ve Android'de sistem secicisinde actirir (hangi program).
-   ========================================================== */
+   Mesaj balonlarindaki adresleri tiklanabilir baglantiya cevirir.
+   Android'de target=_blank -> sistemin "hangi uygulamada acilsin"
+   secicisini tetikler (Chrome, YouTube, WhatsApp ...).
+   ============================================================ */
 (function () {
-  "use strict";
+  if (window.__p2pLinkFix) return;
+  window.__p2pLinkFix = true;
 
-  var URL_RE = /\b((?:https?:\/\/|www\.)[^\s<>"']+[^\s<>"'.,;:!?)\]])/gi;
-  var ATLA = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1, INPUT: 1, A: 1, BUTTON: 1, CODE: 1, PRE: 1, SVG: 1 };
+  var RE = /((?:https?:\/\/|www\.)[^\s<>"'\u0000-\u001f]+)/gi;
 
-  function disari(url) {
-    var u = url;
-    if (!/^https?:\/\//i.test(u)) u = "https://" + u;
-    try {
-      if (window.Capacitor && typeof window.open === "function") {
-        window.open(u, "_blank", "noopener");
-        return;
-      }
-    } catch (e) {}
-    try { window.open(u, "_blank", "noopener"); }
-    catch (e2) { try { location.href = u; } catch (e3) {} }
+  function trimEnd(s) {
+    return s.replace(/[).,;:!?]+$/, function (m) { return m; });
   }
 
-  function baglanti(url) {
-    var a = document.createElement("a");
-    a.href = /^https?:\/\//i.test(url) ? url : "https://" + url;
-    a.textContent = url;
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
-    a.style.cssText = "color:#5aa9ff;text-decoration:underline;word-break:break-all";
-    a.addEventListener("click", function (ev) {
-      try { ev.preventDefault(); ev.stopPropagation(); } catch (e) {}
-      disari(url);
-    });
-    return a;
-  }
+  function linkify(el) {
+    if (!el || el.nodeType !== 1) return;
+    if (!el.classList || !el.classList.contains("bubble")) return;
+    if (el.__p2pLinked) return;
+    el.__p2pLinked = true;
 
-  function isle(dugum) {
-    var p = dugum.parentNode;
-    if (!p) return;
-    if (ATLA[p.nodeName]) return;
-    if (p.isContentEditable) return;
-    if (p.closest && p.closest("[contenteditable='true']")) return;
-    var t = dugum.nodeValue;
-    if (!t || t.length < 8 || t.indexOf("http") < 0 && t.indexOf("www.") < 0) return;
-
-    URL_RE.lastIndex = 0;
-    var m, son = 0, parca = null, bulundu = false;
-    while ((m = URL_RE.exec(t))) {
-      if (!parca) parca = document.createDocumentFragment();
-      bulundu = true;
-      if (m.index > son) parca.appendChild(document.createTextNode(t.slice(son, m.index)));
-      parca.appendChild(baglanti(m[1]));
-      son = m.index + m[1].length;
+    var walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+    var nodes = [];
+    while (walk.nextNode()) {
+      var t = walk.currentNode;
+      if (!t.nodeValue) continue;
+      if (RE.test(t.nodeValue)) nodes.push(t);
+      RE.lastIndex = 0;
     }
-    if (!bulundu || !parca) return;
-    if (son < t.length) parca.appendChild(document.createTextNode(t.slice(son)));
-    try { p.replaceChild(parca, dugum); } catch (e) {}
-  }
 
-  function tara(kok) {
-    var y = kok || document.body;
-    if (!y) return;
-    var w = document.createTreeWalker(y, NodeFilter.SHOW_TEXT, {
-      acceptNode: function (n) {
-        if (!n.nodeValue || n.nodeValue.length < 8) return NodeFilter.FILTER_REJECT;
-        var p = n.parentNode;
-        if (!p || ATLA[p.nodeName]) return NodeFilter.FILTER_REJECT;
-        return NodeFilter.FILTER_ACCEPT;
+    nodes.forEach(function (node) {
+      var p = node.parentNode;
+      if (!p || p.nodeName === "A" || p.isContentEditable) return;
+      var txt = node.nodeValue;
+      var frag = document.createDocumentFragment();
+      var last = 0, m;
+      RE.lastIndex = 0;
+      while ((m = RE.exec(txt))) {
+        var url = m[1];
+        var trail = "";
+        var tm = url.match(/[).,;:!?]+$/);
+        if (tm) { trail = tm[0]; url = url.slice(0, url.length - trail.length); }
+        if (!url) continue;
+        if (m.index > last) frag.appendChild(document.createTextNode(txt.slice(last, m.index)));
+        var a = document.createElement("a");
+        a.href = /^www\./i.test(url) ? "http://" + url : url;
+        a.textContent = url;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.style.cssText = "color:#5aa9ff;text-decoration:underline;word-break:break-all";
+        frag.appendChild(a);
+        if (trail) frag.appendChild(document.createTextNode(trail));
+        last = m.index + m[1].length;
       }
+      if (last < txt.length) frag.appendChild(document.createTextNode(txt.slice(last)));
+      try { p.replaceChild(frag, node); } catch (e) {}
     });
-    var liste = [], n;
-    while ((n = w.nextNode())) liste.push(n);
-    for (var i = 0; i < liste.length; i++) isle(liste[i]);
   }
 
-  var z = null;
-  function planla() {
-    if (z) return;
-    z = setTimeout(function () { z = null; try { tara(); } catch (e) {} }, 350);
+  function scan(root) {
+    if (!root) return;
+    if (root.nodeType === 1) {
+      if (root.classList && root.classList.contains("bubble")) linkify(root);
+      if (root.querySelectorAll) {
+        var list = root.querySelectorAll(".bubble");
+        for (var i = 0; i < list.length; i++) linkify(list[i]);
+      }
+    }
   }
 
-  function basla() {
-    tara();
+  function start() {
+    scan(document);
     try {
-      var mo = new MutationObserver(function (ms) {
-        for (var i = 0; i < ms.length; i++) {
-          var ek = ms[i].addedNodes;
-          for (var j = 0; j < ek.length; j++) {
-            var nn = ek[j];
-            if (nn.nodeType === 1) { if (!nn.closest || !nn.closest("a")) planla(); }
-            else if (nn.nodeType === 3) planla();
-          }
+      new MutationObserver(function (muts) {
+        for (var i = 0; i < muts.length; i++) {
+          var add = muts[i].addedNodes;
+          for (var j = 0; j < add.length; j++) scan(add[j]);
         }
-      });
-      mo.observe(document.body, { childList: true, subtree: true });
+      }).observe(document.body, { childList: true, subtree: true });
     } catch (e) {}
-    window.P2PLinkFix = { tara: tara };
+    document.addEventListener("click", function (e) {
+      var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+      if (!a) return;
+      var h = a.getAttribute("href") || "";
+      if (!/^https?:/i.test(h)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        var w = window.open(h, "_blank", "noopener");
+        if (!w) location.href = h;
+      } catch (err) { location.href = h; }
+    }, true);
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", basla);
-  else basla();
+  if (document.body) start();
+  else document.addEventListener("DOMContentLoaded", start);
 })();
