@@ -44,6 +44,35 @@ jobs:
           if [ ! -d android ]; then npx cap add android; fi
           npx cap sync android
 
+      - name: Kamera ve mikrofon izinlerini ekle
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path("apk-hazir/android/app/src/main/AndroidManifest.xml")
+          if not p.exists():
+              raise SystemExit("AndroidManifest.xml bulunamadi: %s" % p)
+          x = p.read_text(encoding="utf-8")
+          perm = ["android.permission.RECORD_AUDIO",
+                  "android.permission.CAMERA",
+                  "android.permission.MODIFY_AUDIO_SETTINGS",
+                  "android.permission.READ_CONTACTS",
+                  "android.permission.VIBRATE",
+                  "android.permission.WAKE_LOCK",
+                  "android.permission.BLUETOOTH_CONNECT"]
+          add = ""
+          for n in perm:
+              if n not in x:
+                  add += '    <uses-permission android:name="%s" />\n' % n
+          for f in ["android.hardware.camera", "android.hardware.microphone"]:
+              if f not in x:
+                  add += '    <uses-feature android:name="%s" android:required="false" />\n' % f
+          if add:
+              x = x.replace("<application", add + "    <application", 1)
+              p.write_text(x, encoding="utf-8")
+          print("manifest izinleri eklendi")
+          for n in perm:
+              print("  ", n, "OK" if n in x else "EKSIK")
+          PY
       - name: Ses dosyasini res/raw icine koy
         run: |
           mkdir -p apk-hazir/android/app/src/main/res/raw

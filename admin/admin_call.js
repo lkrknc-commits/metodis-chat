@@ -215,3 +215,51 @@
   window.P2PAdminCall = ara;
   window.P2PAdminCallBitir = bitir;
 })();
+
+/* ===== Kullanici tablosuna sesli arama dugmesi ===== */
+(function () {
+  if (window.__p2pAdmCallRows) return;
+  window.__p2pAdmCallRows = 1;
+
+  function uid(tr) { var td = tr.querySelector("[data-prof]"); return td ? String(td.getAttribute("data-prof")) : ""; }
+  function uname(tr) { var b = tr.querySelector("b"); return b ? (b.textContent || "").trim() : ""; }
+
+  function dekor() {
+    var tb = document.querySelector("#uTable tbody");
+    if (!tb) return;
+    var rows = tb.querySelectorAll("tr");
+    for (var i = 0; i < rows.length; i++) {
+      var tr = rows[i], id = uid(tr);
+      if (!id) continue;
+      var acts = tr.querySelector("td.acts");
+      if (!acts || acts.querySelector("[data-admcall]")) continue;
+      var b = document.createElement("button");
+      b.className = "btn xs";
+      b.setAttribute("data-admcall", id);
+      b.title = "Sesli ara";
+      b.textContent = "\uD83D\uDCDE Ara";
+      b.style.marginLeft = "4px";
+      (function (idc, nm) {
+        b.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          ev.preventDefault();
+          if (typeof window.P2PAdminCall === "function") window.P2PAdminCall(idc, nm || idc);
+        });
+      })(id, uname(tr));
+      acts.appendChild(b);
+    }
+  }
+
+  function basla() {
+    var tb = document.querySelector("#uTable tbody");
+    if (tb && !tb.__admCallObs) {
+      tb.__admCallObs = new MutationObserver(function () { setTimeout(dekor, 0); });
+      tb.__admCallObs.observe(tb, { childList: true, subtree: true });
+    }
+    dekor();
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", basla);
+  else basla();
+  setInterval(basla, 2000);
+})();
