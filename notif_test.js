@@ -113,7 +113,7 @@
       var el = (eski && eski.channels) || [];
       for (var i = 0; i < el.length; i++) {
         var cid = el[i].id || "";
-        if (cid.indexOf(P_SES) === 0 || cid.indexOf(P_SYS) === 0 || cid.indexOf("metodis_msgs") === 0) {
+        if (cid.indexOf(P_SES) === 0 || cid.indexOf(P_SYS) === 0 ) {
           try { await call("LocalNotifications", "deleteChannel", { id: cid }); } catch (e) {}
         }
       }

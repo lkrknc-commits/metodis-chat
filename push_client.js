@@ -25,7 +25,7 @@
   }
 
   var CH = "metodis_msgs_chat", SES = "ping.wav";
-  var KANAL_SURUM = "v5";
+  var KANAL_SURUM = "v6";
   var ESKI_KANALLAR = ["metodis_msgs_chat", "metodis_msgs", "metodis_msgs_v2", "metodis_msgs_v3"];
 
   function lnCall(method, opts) {
