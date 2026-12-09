@@ -2155,8 +2155,27 @@
   }
   function mediaCall(pid) {
     if (!S.peer || !CALL.stream) return;
-    const c = S.peer.call(PREFIX + pid, CALL.stream, { metadata: { cid: CALL.cid } });
-    if (c) { CALL.calls[pid] = c; wireCall(c, pid); }
+    function _dev() {
+      try { const l = devicesFor(pid) || []; return l.length ? l[0] : null; } catch (e) { return null; }
+    }
+    function _dial(dev) {
+      const t = dev ? peerIdFor(pid, dev) : PREFIX + pid;
+      const c = S.peer.call(t, CALL.stream, { metadata: { cid: CALL.cid } });
+      if (c) { CALL.calls[pid] = c; wireCall(c, pid); }
+      return c;
+    }
+    const d = _dev();
+    _dial(d);
+    if (!d) {
+      // cihaz kimligi henuz bilinmiyor: RPC tamamlaninca bir kez daha dene
+      setTimeout(function () {
+        const d2 = _dev();
+        if (!d2) return;
+        const old = CALL.calls[pid];
+        if (old) { try { old.__retried = 1; } catch (e) {} }
+        _dial(d2);
+      }, 900);
+    }
   }
   function onMediaCall(c) {
     if (!CALL.on || !CALL.stream) { try { c.close(); } catch (e) {} return; }
