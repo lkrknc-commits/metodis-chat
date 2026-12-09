@@ -263,3 +263,43 @@
   else basla();
   setInterval(basla, 2000);
 })();
+
+/* ===== yedek tarama: dugme her 2 sn'de garantilenir ===== */
+(function () {
+  if (window.__p2pAdmCallSweep) return;
+  window.__p2pAdmCallSweep = 1;
+  function ekle() {
+    try {
+      var tb = document.querySelector("#uTable tbody");
+      if (!tb) return;
+      var rows = tb.querySelectorAll("tr");
+      for (var i = 0; i < rows.length; i++) {
+        var tr = rows[i];
+        var d = tr.querySelector("[data-prof]");
+        if (!d) continue;
+        var id = String(d.getAttribute("data-prof") || "");
+        if (!id) continue;
+        var acts = tr.querySelector("td.acts");
+        if (!acts || acts.querySelector("[data-admcall]")) continue;
+        var b = document.createElement("button");
+        b.className = "btn xs";
+        b.setAttribute("data-admcall", id);
+        b.title = "Sesli ara";
+        b.textContent = "\uD83D\uDCDE Ara";
+        b.style.marginLeft = "4px";
+        (function (idc, row) {
+          b.addEventListener("click", function (ev) {
+            ev.stopPropagation();
+            ev.preventDefault();
+            var bb = row.querySelector("b");
+            var nm = bb ? String(bb.textContent || "").trim() : "";
+            if (typeof window.P2PAdminCall === "function") window.P2PAdminCall(idc, nm || idc);
+          });
+        })(id, tr);
+        acts.appendChild(b);
+      }
+    } catch (e) {}
+  }
+  setInterval(ekle, 2000);
+  ekle();
+})();
