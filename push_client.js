@@ -6,7 +6,6 @@
    ========================================================== */
 (function () {
   "use strict";
-  var CH = "metodis_msgs_chat", SES = "ping.wav";
   var durum = { izin: "?", token: "", kayit: "bekliyor", hata: "" };
 
   function C() { return window.Capacitor || null; }
@@ -25,15 +24,51 @@
     });
   }
 
+  var CH = "metodis_msgs_chat", SES = "ping.wav";
+  var KANAL_SURUM = "v5";
+  var ESKI_KANALLAR = ["metodis_msgs_chat", "metodis_msgs", "metodis_msgs_v2", "metodis_msgs_v3"];
+
+  function lnCall(method, opts) {
+    var ln = LN();
+    if (ln && typeof ln[method] === "function") {
+      try { return Promise.resolve(ln[method](opts || {})); } catch (e) { return Promise.reject(e); }
+    }
+    return native("LocalNotifications", method, opts || {});
+  }
+
   var kanalHazir = false;
   function kanalKur() {
     if (kanalHazir) return Promise.resolve(true);
-    var ln = LN();
-    var call = ln && ln.createChannel
-      ? function () { return ln.createChannel({ id: CH, name: "Sohbet bildirimleri", description: "Yeni mesaj ve arama", importance: 4, visibility: 1, sound: SES, vibration: true, lights: true }); }
-      : function () { return native("LocalNotifications", "createChannel", { id: CH, name: "Sohbet bildirimleri", description: "Yeni mesaj ve arama", importance: 4, visibility: 1, sound: SES, vibration: true, lights: true }); };
-    return Promise.resolve(call()).then(function () { kanalHazir = true; return true; })
+    return lnCall("createChannel", {
+      id: CH, name: "Sohbet bildirimleri", description: "Yeni mesaj ve arama",
+      importance: 4, visibility: 1, sound: SES, vibration: true, lights: true
+    }).then(function () { kanalHazir = true; return true; })
       .catch(function () { return false; });
+  }
+
+  /* Android kanal ayarlari ILK olusumda kilitlenir; sonradan degistirilemez.
+     Bu yuzden eski kanali silip ses dosyasiyla yeniden kuruyoruz. */
+  function kanalOnar() {
+    var gerek = false;
+    try { gerek = localStorage.getItem("p2p_kanal_surum") !== KANAL_SURUM; } catch (e) { gerek = true; }
+    if (!gerek && kanalHazir) return Promise.resolve(true);
+
+    var isler = [];
+    if (gerek) {
+      for (var i = 0; i < ESKI_KANALLAR.length; i++) {
+        isler.push(lnCall("deleteChannel", { id: ESKI_KANALLAR[i] }).catch(function () { return null; }));
+      }
+    }
+    return Promise.all(isler).then(function () {
+      return lnCall("createChannel", {
+        id: CH, name: "Sohbet bildirimleri", description: "Yeni mesaj ve arama",
+        importance: 4, visibility: 1, sound: SES, vibration: true, lights: true
+      });
+    }).then(function () {
+      kanalHazir = true;
+      try { localStorage.setItem("p2p_kanal_surum", KANAL_SURUM); } catch (e) {}
+      return true;
+    }).catch(function () { return false; });
   }
 
   function tokenKaydet(token) {
@@ -60,7 +95,7 @@
   }
 
   function yerelBildirim(title, body) {
-    return kanalKur().then(function (ok) {
+    return kanalOnar().then(function (ok) {
       if (!ok) return false;
       var id = (Math.floor(Date.now() / 1000) % 80000) + 2000;
       var opts = { notifications: [{ id: id, title: title || "Metodis Chat", body: body || "", channelId: CH, autoCancel: true }] };
@@ -85,7 +120,7 @@
       try { var b = document.querySelector('[data-tab="inbox"], #tabInbox, .tabbar'); if (b) b.click(); } catch (e) {}
     });
 
-    return kanalKur()
+    return kanalOnar()
       .then(function () { return pn.checkPermissions(); })
       .then(function (p) {
         if (p && p.receive === "granted") return p;
@@ -111,6 +146,71 @@
     durum: function () { return durum; },
     yenidenKaydet: function () { return durum.token ? tokenKaydet(durum.token) : baglan(); }
   };
+
+
+  /* --- Kanal teshis + onarim dugmesi (profil) --- */
+  function kanalTest() {
+    var satirlar = [];
+    return kanalOnar().then(function (ok) {
+      satirlar.push("onarim: " + (ok ? "OK" : "BASARISIZ"));
+      return lnCall("listChannels").then(function (r) {
+        var list = (r && r.channels) || [];
+        var bulundu = null;
+        for (var i = 0; i < list.length; i++) if (list[i].id === CH) bulundu = list[i];
+        if (bulundu) {
+          satirlar.push("kanal: " + bulundu.id);
+          satirlar.push("ses: " + (bulundu.sound || "(YOK - sessiz!)"));
+          satirlar.push("onem: " + bulundu.importance);
+        } else {
+          satirlar.push("kanal listede YOK");
+        }
+        return null;
+      }).catch(function (e) { satirlar.push("listChannels: " + (e && e.message)); });
+    }).then(function () {
+      var id = (Math.floor(Date.now() / 1000) % 80000) + 3000;
+      return lnCall("schedule", { notifications: [{ id: id, title: "Sohbet kanali", body: "Bu bildirim ping.wav ile gelmeli", channelId: CH, sound: SES, autoCancel: true }] })
+        .then(function () { satirlar.push("bildirim: gonderildi (kanal " + CH + ")"); })
+        .catch(function (e) { satirlar.push("bildirim HATA: " + (e && e.message)); });
+    }).then(function () {
+      var c = String((Date.now() % 100000));
+      var id2 = parseInt(c, 10) + 4000;
+      return lnCall("schedule", { notifications: [{ id: id2, title: "Sohbet kanali 2", body: "5 sn sonra", channelId: CH, autoCancel: true }] })
+        .catch(function () { return null; });
+    }).then(function () { return satirlar.join("\n"); });
+  }
+
+  function kanalDugme() {
+    if (document.getElementById("kanalRow")) return true;
+    var tab = document.getElementById("tabSec") || document.getElementById("tabProfile");
+    if (!tab) return false;
+    var d = document.createElement("div");
+    d.id = "kanalRow";
+    d.className = "notify-block";
+    d.innerHTML =
+      '<div class="row-between"><span class="label-mini">Sohbet bildirimi kanal\u0131</span>' +
+      '<button class="btn ghost" id="kanalBtn" type="button">Onar &amp; Test</button></div>' +
+      '<pre id="kanalOut" style="display:none;white-space:pre-wrap;font-size:11px;line-height:1.45;margin:8px 0 0;padding:8px;border-radius:8px;background:rgba(0,0,0,.35);color:#9ef"></pre>';
+    tab.appendChild(d);
+    var b = document.getElementById("kanalBtn");
+    if (b) b.addEventListener("click", function (e) {
+      e.preventDefault();
+      var o = document.getElementById("kanalOut");
+      if (o) { o.style.display = "block"; o.textContent = "calisiyor..."; }
+      kanalTest().then(function (yazi) { if (o) o.textContent = yazi; });
+    });
+    return true;
+  }
+
+  window.P2PKanalTest = kanalTest;
+  window.P2PKanalOnar = kanalOnar;
+  var kn = 0;
+  var kt = setInterval(function () {
+    kn++;
+    var ok = kanalDugme();
+    if (ok && document.getElementById("notifRealRow")) { clearInterval(kt); return; }
+    if (kn >= 25) clearInterval(kt);
+  }, 700);
+  if (document.readyState !== "loading") kanalDugme();
 
   if (document.readyState === "complete" || document.readyState === "interactive") baslat();
   else document.addEventListener("DOMContentLoaded", baslat);
