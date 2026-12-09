@@ -24,9 +24,9 @@
     });
   }
 
-  var CH = "metodis_msgs_chat", SES = "ping.wav";
-  var KANAL_SURUM = "v6";
-  var ESKI_KANALLAR = ["metodis_msgs_chat", "metodis_msgs", "metodis_msgs_v2", "metodis_msgs_v3"];
+  var CH = "metodis_msgs_v7", SES = "ping.wav";
+  var KANAL_SURUM = "v7";
+  var ESKI_KANALLAR = ["metodis_msgs_chat", "metodis_msgs", "metodis_msgs_v2", "metodis_msgs_v3", "metodis_msgs_v6"];
 
   function lnCall(method, opts) {
     var ln = LN();

@@ -8,7 +8,7 @@
    ========================================================== */
 (function () {
   "use strict";
-  var CH = "metodis_msgs_chat";
+  var CH = "metodis_msgs_v7";
   var SES = "ping.wav";
   var seq = 0;
 

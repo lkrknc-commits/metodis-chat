@@ -4,7 +4,7 @@
    Yoksa veya sesse: siler, yeniden kurar. */
 (function () {
   "use strict";
-  var CH = "metodis_msgs_chat", SES = "ping.wav";
+  var CH = "metodis_msgs_v7", SES = "ping.wav";
 
   function cap() { try { return window.Capacitor || null; } catch (e) { return null; } }
   function ln(method, opt) {
