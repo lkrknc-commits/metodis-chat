@@ -1,38 +1,78 @@
-/* profil_ui.js — v1
-   1) Profil & Ayarlar basligindaki "Cikis yap" YAZISI yerine klasik POWER ikonu.
-      Ikon, pencere kapatma dugmesinin SOLUNA, arada 4 karakter bosluk olacak sekilde girer.
-   2) Alt dugme satirlari tek sirada kalir; sagdan sola parmakla kaydirilir (yatay kayan menu).
+/* profil_ui.js — v2
+   1) Basliktaki "Cikis yap" YAZISI yerine klasik POWER ikonu (pencere kapatmanin solunda, 4ch bosluk).
+   2) Alttaki ESKI "Cikis Yap" dugmesi kalici olarak gizlenir (CSS !important — JS tekrar uretse bile).
+   3) Dugme/ikon satirlari tek sirada kalir; parmakla saga-sola kayar (ust uste binme biter).
+   4) Profil penceresi ekrana sigar, icerigi kendi icinde kayar.
+   5) Giris yapilmis cihazda acilista DIL EKRANI cikmaz.
 */
 (function () {
   "use strict";
   var G = window;
 
   var CSS =
+    /* --- duzen --- */
+    ".modal>.sheet>.sheet-body{flex:1 1 auto!important;min-height:0!important;overflow-y:auto!important}" +
+    "#profileModal .sheet-head{display:flex!important;align-items:center!important;gap:0!important}" +
+    "#profileModal .sheet-head h2{flex:1 1 auto;min-width:0;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+    /* --- eski cikis dugmesi: kalici gizle --- */
+    "#logoutBtn{display:none!important;width:0!important;height:0!important;padding:0!important;margin:0!important;border:0!important;overflow:hidden!important}" +
+    /* --- yatay kayan satirlar --- */
+    ".pf-scroll{display:flex!important;flex-wrap:nowrap!important;gap:6px!important;" +
+    "overflow-x:auto!important;overflow-y:hidden!important;max-width:100%!important;" +
+    "touch-action:pan-x;-webkit-overflow-scrolling:touch;scrollbar-width:none;-ms-overflow-style:none}" +
+    ".pf-scroll::-webkit-scrollbar{display:none!important;height:0!important;width:0!important}" +
+    ".pf-scroll>*{flex:0 0 auto!important;white-space:nowrap!important}" +
+    /* --- power ikonu --- */
     "#pfPower{width:36px;height:36px;min-width:36px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;" +
     "background:rgba(239,68,68,.14);border:1px solid rgba(239,68,68,.5);color:#ef4444;cursor:pointer;padding:0;margin-right:4ch;" +
     "transition:transform .12s,background .15s}" +
     "#pfPower:hover{background:rgba(239,68,68,.26)}" +
     "#pfPower:active{transform:scale(.92)}" +
     "#pfPower svg{width:19px;height:19px;display:block}" +
-    "#profileModal .sheet-head{display:flex!important;align-items:center!important;gap:0!important}" +
-    "#profileModal .sheet-head h2{flex:1 1 auto;min-width:0;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
-    ".pf-scroll{display:flex!important;flex-wrap:nowrap!important;gap:6px!important;overflow-x:auto!important;overflow-y:hidden!important;" +
-    "max-width:100%;scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch}" +
-    ".pf-scroll::-webkit-scrollbar{display:none;height:0;width:0}" +
-    ".pf-scroll>*{flex:0 0 auto!important}";
+    /* --- dil ekrani --- */
+    "html.p2p-has-lang #langScreen{display:none!important}";
 
   function css() {
     if (document.getElementById("pfCss")) return;
     var s = document.createElement("style");
-    s.id = "pfCss";
-    s.textContent = CSS;
+    s.id = "pfCss"; s.textContent = CSS;
     (document.head || document.documentElement).appendChild(s);
   }
 
-  /* --- eski "Cikis yap" yazi dugmesini bul --- */
+  /* ---------- oturum / dil tespiti ---------- */
+  function hasSession() {
+    try {
+      for (var k in localStorage) {
+        if (/^sb-.*auth-token/.test(k) || k === "p2p_account" || k === "p2p_session") return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function ensureScreen() {
+    if (!document.documentElement.classList.contains("p2p-has-lang")) return;
+    var secs = document.querySelectorAll("section.screen");
+    var on = [], i;
+    for (i = 0; i < secs.length; i++) if (secs[i].classList.contains("active")) on.push(secs[i]);
+    var onlyLang = (on.length === 1 && on[0].id === "langScreen");
+    /* baska bir ekran zaten aciksa dokunma */
+    if (on.length && !onlyLang) return;
+    if (onlyLang || !on.length) {
+      var app = document.getElementById("appScreen");
+      if (app && hasSession()) {
+        app.classList.add("active");
+        if (onlyLang) on[0].classList.remove("active");
+        return;
+      }
+      /* oturum yok / uygulama ekrani yok -> dili geri goster */
+      document.documentElement.classList.remove("p2p-has-lang");
+    }
+  }
+
+  /* ---------- eski cikis dugmesi ---------- */
   function findLogout() {
     var i, e;
-    var sels = ['#logoutBtn', '[data-act="logout"]', '[data-logout]', '[id*="logout" i]', '[id*="signout" i]', '[id*="cikis" i]'];
+    var sels = ['#logoutBtn', '[data-act="logout"]', '[data-logout]', '[id*="logout" i]', '[id*="signout" i]'];
     for (i = 0; i < sels.length; i++) { try { e = document.querySelector(sels[i]); if (e) return e; } catch (x) {} }
     var all = document.querySelectorAll("button,a");
     for (i = 0; i < all.length; i++) {
@@ -58,76 +98,101 @@
     location.reload();
   }
 
-  /* --- power ikonunu baslige yerlestir --- */
+  /* ---------- power ikonu ---------- */
   function addPower() {
     var m = document.getElementById("profileModal");
     if (!m) return false;
-    if (document.getElementById("pfPower")) return true;
     var head = m.querySelector(".sheet-head");
     if (!head) return false;
     var close = head.querySelector("[data-close]") || head.querySelector("button");
     if (!close) return false;
 
-    var b = document.createElement("button");
-    b.id = "pfPower";
-    b.type = "button";
-    b.title = "Çıkış yap";
-    b.setAttribute("aria-label", "Çıkış yap");
-    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
-      '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 3.2v8.6"/>' +
-      '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6.4 6.9a8 8 0 1 0 11.2 0"/></svg>';
-    b.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); doLogout(); });
+    if (!document.getElementById("pfPower")) {
+      var b = document.createElement("button");
+      b.id = "pfPower"; b.type = "button";
+      b.title = "Çıkış yap"; b.setAttribute("aria-label", "Çıkış yap");
+      b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+        '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 3.2v8.6"/>' +
+        '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6.4 6.9a8 8 0 1 0 11.2 0"/></svg>';
+      b.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); doLogout(); });
+      close.parentNode.insertBefore(b, close);
+    }
 
-    close.parentNode.insertBefore(b, close);
-
-    /* eski yazi dugmesini gizle */
-    var old = findLogout();
-    if (old && old !== b) {
-      var t = (old.textContent || "").trim();
-      if (/^(Çıkış|Cikis|Log\s?out|Sign\s?out|Выйти)/i.test(t)) old.style.display = "none";
+    /* eski dugmeyi her turda gizle (CSS yetmezse diye) */
+    var old = document.getElementById("logoutBtn");
+    if (old) { old.style.setProperty("display", "none", "important"); }
+    var bar = document.getElementById("profTopBar");
+    if (bar) {
+      var btns = bar.querySelectorAll("button");
+      for (var i = 0; i < btns.length; i++) {
+        if (btns[i].id === "logoutBtn") btns[i].style.setProperty("display", "none", "important");
+      }
     }
     return true;
   }
 
-  /* --- dugme satirlarini yatay kayan seride cevir --- */
-  var SKIP_ID = { profTabs: 1 };
-  var SKIP_CLS = ["status-picker", "seg", "tabs", "pf-scroll"];
+  /* ---------- yatay kayan satirlar ---------- */
+  var TARGETS = [
+    "#profileModal .status-picker", "#profileModal .sound-row", "#profileModal .pin-set-row",
+    "#profileModal .confirm-row", "#profileModal .prof-topbar", "#profileModal .row-between",
+    "#profileModal .status-row", "#profileModal .btn-row", "#profileModal .pf-actions",
+    ".side-head .side-actions", "#profQuick"
+  ];
+  var SKIP = ["seg", "pf-scroll"];
 
   function scrollRows() {
-    var n = 0, i, k;
-    var m = document.getElementById("profileModal");
-    if (m) {
-      var els = m.querySelectorAll("div,nav,header,section");
-      for (i = 0; i < els.length; i++) {
-        var el = els[i];
-        if (SKIP_ID[el.id]) continue;
-        var skip = false;
-        for (k = 0; k < SKIP_CLS.length; k++) { if (el.classList.contains(SKIP_CLS[k])) { skip = true; break; } }
-        if (skip) continue;
-        var direct = 0;
-        for (k = 0; k < el.children.length; k++) { if (el.children[k].tagName === "BUTTON") direct++; }
-        if (direct >= 3) { el.classList.add("pf-scroll"); n++; }
+    var n = 0, i, j;
+    for (i = 0; i < TARGETS.length; i++) {
+      var list;
+      try { list = document.querySelectorAll(TARGETS[i]); } catch (e) { continue; }
+      for (j = 0; j < list.length; j++) {
+        var el = list[j];
+        if (SKIP.some(function (c) { return el.classList.contains(c); })) continue;
+        if (el.children.length < 2) continue;
+        if (!el.classList.contains("pf-scroll")) { el.classList.add("pf-scroll"); n++; }
       }
     }
-    var q = document.getElementById("profQuick");
-    if (q && !q.classList.contains("pf-scroll")) { q.classList.add("pf-scroll"); n++; }
-    var sa = document.querySelector(".side-head .side-actions");
-    if (sa && !sa.classList.contains("pf-scroll")) { sa.classList.add("pf-scroll"); n++; }
+    /* 2+ dugme iceren baska satir kaldiysa onu da al */
+    var m = document.getElementById("profileModal");
+    if (m) {
+      var cand = m.querySelectorAll("div");
+      for (j = 0; j < cand.length; j++) {
+        var d = cand[j];
+        if (d.classList.contains("pf-scroll")) continue;
+        if (d.id === "profTabs" || d.classList.contains("seg") || d.classList.contains("tabs")) continue;
+        var kb = 0;
+        for (i = 0; i < d.children.length; i++) {
+          var tg = d.children[i].tagName;
+          if (tg === "BUTTON" || tg === "SELECT") kb++;
+        }
+        if (kb >= 2) { d.classList.add("pf-scroll"); n++; }
+      }
+    }
     return n;
   }
 
-  function boot() { try { css(); addPower(); scrollRows(); } catch (e) {} }
+  function boot() {
+    try { css(); ensureScreen(); addPower(); scrollRows(); } catch (e) {}
+  }
 
   var tries = 0;
-  function retry() { boot(); if (++tries < 24) setTimeout(retry, 500); }
+  function retry() { boot(); if (++tries < 20) setTimeout(retry, 600); }
+
+  /* dil secimi yapilirsa bir daha sormayalim */
+  document.addEventListener("click", function (e) {
+    var t = e.target;
+    if (t && t.closest && t.closest(".lang-btn,[data-lang]")) {
+      try { localStorage.setItem("p2p_lang_saved", "1"); } catch (x) {}
+    }
+  }, true);
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", retry);
   else retry();
 
   try {
-    var mo = new MutationObserver(function () { boot(); });
+    new MutationObserver(function () { boot(); });
     document.addEventListener("DOMContentLoaded", function () {
-      mo.observe(document.body, { childList: true, subtree: true });
+      try { new MutationObserver(function () { boot(); }).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
     });
   } catch (e) {}
 

@@ -21,6 +21,12 @@
 </style>
 </head>
 <body data-theme="dark">
+<script>(function(){try{var K=["p2p_lang","p2pLang","lang","i18n_lang","metodis_lang","dil","p2p_lang_saved"],L=null,S=false,i,v;
+for(i=0;i<K.length;i++){try{v=localStorage.getItem(K[i])}catch(e){}if(v){L=v;break}}
+try{for(var k in localStorage){if(/^sb-.*auth-token/.test(k)||k==="p2p_account"||k==="p2p_session"){S=true;break}}}catch(e){}
+if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</script>
+<style>html.p2p-has-lang #langScreen{display:none!important}</style>
+
 
 <!-- ============ DİL SEÇİMİ ============ -->
 <section id="langScreen" class="screen active">
@@ -607,6 +613,6 @@
   <script src="media_fix.js"></script>
 <script src="call_v2.js?v=20261211"></script>
   <script src="rehber_tab.js?v=2"></script>
-  <script src="profil_ui.js?v=1"></script>
+  <script src="profil_ui.js?v=3"></script>
 </body>
 </html>
