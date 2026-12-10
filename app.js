@@ -22,20 +22,14 @@
   })();
   let DEVKEY = DEV;
   window.__p2pDeviceKey = DEV;
-  const ICE = (function () {
-    var p = {};
-    try { p = window.P2P_CONFIG || {}; } catch (e) {}
-    var list = [
+  const ICE = {
+    iceServers: [
       { urls: "stun:stun.l.google.com:19302" },
-      { urls: "stun:stun1.l.google.com:19302" },
-      { urls: "stun:stun.cloudflare.com:3478" }
-    ];
-    if (p.turnUrl && p.turnUser && p.turnPass) {
-      list.push({ urls: p.turnUrl, username: p.turnUser, credential: p.turnPass });
-      if (p.turnUrl2) list.push({ urls: p.turnUrl2, username: p.turnUser, credential: p.turnPass });
-    }
-    return { iceServers: list, iceCandidatePoolSize: 4 };
-  })();
+      { urls: "stun:stun1.l.google.com:19302" }
+      // farklı şehir/NAT için TURN ekleyin:
+      // { urls: "turn:turn.sunucunuz.com:3478", username: "u", credential: "p" }
+    ]
+  };
   const IDCHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
   /* ---------------- kısayol / yardımcı ---------------- */
@@ -508,8 +502,6 @@
   }
   const cloudOn = id => !!(window.__p2pCloudOnline && window.__p2pCloudOnline[id]);
   const online = id => !!(S.conns[id] && S.conns[id].open) || cloudOn(id);
-  /* arama P2P ister; bulut "cevrimici" bilgisi aramayi ENGELLEMEMELI (baglanti kurulur) */
-  const reachable = id => !!id && id !== P.id;
   const profOf = id => contacts[id] || { id, nick: (id || "").slice(0, 6), status: "available" };
 
   function attachConn(conn) {
@@ -756,51 +748,18 @@
   };
   window.__p2pBroadcast = function (obj) { try { broadcast(obj); return true; } catch (e) { return false; } };
   window.__p2pCallPeers = function () { return Object.keys(CALL.calls || {}); };
-  function _qSend(conn, obj) {
-    if (!conn) return false;
-    if (conn.open) { try { conn.send(obj); return true; } catch (e) {} }
-    conn._sendQ = conn._sendQ || [];
-    conn._sendQ.push(obj);
-    if (!conn._qBound) {
-      conn._qBound = true;
-      conn.on("open", function () {
-        var l = conn._sendQ || []; conn._sendQ = [];
-        l.forEach(function (o) { try { conn.send(o); } catch (e) {} });
-      });
-    }
-    return true;
-  }
-  function _dialTargets(id) {
-    var out = [];
-    try { (devicesFor(id) || []).forEach(function (t) { if (t && t !== curPeerId() && out.indexOf(t) < 0) out.push(t); }); } catch (e) {}
-    var plain = PREFIX + id;
-    if (out.indexOf(plain) < 0) out.push(plain);
-    return out;
-  }
   function sendTo(id, obj) {
-    if (!id) return false;
-    var sent = false;
-    var m = S.peers[id];
+    let sent = false;
+    const m = S.peers[id];
     if (m) {
-      Object.keys(m).forEach(function (pid) {
-        var c = m[pid];
+      Object.keys(m).forEach(pid => {
+        const c = m[pid];
         if (c && c.open) { try { c.send(obj); sent = true; } catch (e) {} }
       });
     }
     if (!sent) {
-      var c2 = S.conns[id];
-      if (c2 && c2.open) { try { c2.send(obj); sent = true; } catch (e) {} }
-    }
-    if (!sent && S.peer && S.peer.open && id !== P.id) {
-      _dialTargets(id).forEach(function (t) {
-        if (sent) return;
-        var c = S.byPeer[t];
-        if (!c) {
-          try { c = S.peer.connect(t, { reliable: true, serialization: "json" }); attachConn(c); }
-          catch (e) { c = null; }
-        }
-        if (_qSend(c, obj)) sent = true;
-      });
+      const c = S.conns[id];
+      if (c && c.open) { try { c.send(obj); sent = true; } catch (e) {} }
     }
     return sent;
   }
@@ -1416,7 +1375,7 @@
       const fid = uid();
       const rec = { id: fid, chatId: cid, name: file.name, size: file.size, mime: file.type || "application/octet-stream", blob: file, ts: Date.now() };
       await storeFile(rec);
-      const recips = chatRecipients(cid).filter(reachable);
+      const recips = chatRecipients(cid).filter(online);
       let ok = false;
       for (const r of recips) { if (await sendFileTo(r, cid, file, { reply: S.replyTo })) ok = true; }
       pushMsg(cid, { id: uid(), me: true, type: "file", name: file.name, size: file.size, mime: rec.mime,
@@ -2107,7 +2066,7 @@
   };
   async function startCall(kind) {
     const cid = S.activeChat; if (!cid) return;
-    const recips = chatRecipients(cid).filter(reachable);
+    const recips = chatRecipients(cid).filter(online);
     if (!recips.length) return toast(T("onlineOnly"), "err");
     if (CALL.on) return;
     const stream = await getMedia(kind);
@@ -2196,40 +2155,8 @@
   }
   function mediaCall(pid) {
     if (!S.peer || !CALL.stream) return;
-    var cands = [], i = 0, done = false;
-    function build() {
-      var d = [];
-      try { d = devicesFor(pid) || []; } catch (e) {}
-      var out = d.slice();                    /* devicePeers TAM peer id dondurur */
-      out.push(PREFIX + pid);
-      return out.filter(function (x, j, a) { return x && a.indexOf(x) === j; });
-    }
-    function attempt() {
-      if (done || !S.peer) return;
-      if (i === 0) cands = build();
-      if (i >= cands.length) return;
-      var id = cands[i++];
-      var c = null;
-      try { c = S.peer.call(id, CALL.stream, { metadata: { cid: CALL.cid } }); } catch (e) { return attempt(); }
-      if (!c) return attempt();
-      CALL.calls[pid] = c;
-      wireCall(c, pid);
-      c.on("stream", function () { done = true; });
-      var stop = false;
-      function next() { if (stop || done) return; stop = true; if (i < cands.length) setTimeout(attempt, 200); }
-      c.on("error", next);
-      c.on("close", next);
-      setTimeout(function () {
-        if (done || stop) return;
-        try { if (c.open) return; } catch (e) {}
-        stop = true;
-        if (i < cands.length) attempt();
-      }, 2600);
-    }
-    attempt();
-    if (!cands.length) {
-      setTimeout(function () { if (!done) { i = 0; attempt(); } }, 900);
-    }
+    const c = S.peer.call(PREFIX + pid, CALL.stream, { metadata: { cid: CALL.cid } });
+    if (c) { CALL.calls[pid] = c; wireCall(c, pid); }
   }
   function onMediaCall(c) {
     if (!CALL.on || !CALL.stream) { try { c.close(); } catch (e) {} return; }
