@@ -1110,3 +1110,11 @@ body { height: 100%; min-height: 100%; margin: 0; overflow: hidden; overscroll-b
 
 /* yalnizca tek sekme cubugu gorunsun (kalinti/ikinci cubuk gizlenir) */
 .side-tabs:not(#sideTabs),.side-tabbar{display:none!important;visibility:hidden!important}
+
+/* ===== FIX: profil penceresi ekrana sigmiyor (kaydirma) ===== */
+.modal{overflow-y:auto;-webkit-overflow-scrolling:touch}
+.modal>.sheet{max-height:calc(100dvh - 20px);margin:auto;display:flex;flex-direction:column}
+.modal>.sheet>.sheet-head{flex:0 0 auto}
+.modal>.sheet>.tabs{flex:0 0 auto;overflow-x:auto;overflow-y:hidden;white-space:nowrap}
+.modal>.sheet>.sheet-body{overflow-y:auto;-webkit-overflow-scrolling:touch;min-height:0}
+.sheet-body .tab-panel{min-height:0}

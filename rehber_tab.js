@@ -1,117 +1,104 @@
-/* ============================================================
-   rehber_tab.js  ·  Alt sekme: Sohbetler | Rehber
-   ADIM 1: cihaz rehberini oku, uygulama kullanicilariyla eslestir
-   ============================================================ */
+
+/* rehber_tab.js  v2  ·  4. ALT SEKME: Sohbetler | Durum | Aramalar | Rehber */
 (function () {
   "use strict";
-
-  var SURUM = "1";
+  var SURUM = "2";
   var $ = function (id) { return document.getElementById(id); };
   function toast(m, k) { try { if (typeof window.toast === "function") return window.toast(m, k); } catch (e) {} console.log("[rehber]", m); }
 
-  var kayit = [];          // { ad, tel, uid, kullanici }
-  var yukleniyor = false;
+  var kayit = [], yukleniyor = false;
 
-  /* ---------- telefon normalizasyonu (invite.js ile ayni kural) ---------- */
   function norm(raw) {
-    try { if (window.P2PInvite && window.P2PInvite.normPhone) return window.P2PInvite.normPhone(raw) || ""; } catch (e) {}
-    var s = String(raw || "").replace(/[^0-9+]/g, "");
-    return s.replace(/[^0-9]/g, "").length >= 6 ? s : "";
+    try { if (window.P2PInvite && window.P2PInvite.normPhone) { var v = window.P2PInvite.normPhone(raw); if (v) return v; } } catch (e) {}
+    var d = String(raw || "").replace(/[^0-9]/g, "");
+    return d.length >= 6 ? ("+" + d) : "";
   }
-  function anahtar(tel) { return String(tel || "").replace(/[^0-9]/g, ""); }
+  function anahtar(t) { var d = String(t || "").replace(/[^0-9]/g, ""); return d.length > 10 ? d.slice(-10) : d; }
+  function durum(m) { var d = $("rbDurum"); if (d) d.textContent = m || ""; }
 
-  /* ---------- stil ---------- */
   function stilEkle() {
     if ($("rbStil")) return;
-    var s = document.createElement("style");
-    s.id = "rbStil";
+    var s = document.createElement("style"); s.id = "rbStil";
     s.textContent = [
-      ".rb-seg{display:flex;gap:6px;padding:0 12px 8px}",
-      ".rb-seg-btn{flex:1;padding:7px 8px;border-radius:9px;border:1px solid rgba(255,255,255,.10);",
-      "background:rgba(255,255,255,.04);color:var(--fg-dim,#9aa9c2);font-size:12.5px;font-weight:600;cursor:pointer}",
-      ".rb-seg-btn.active{background:rgba(59,130,246,.18);border-color:rgba(59,130,246,.5);color:#fff}",
-      ".rb-panel{display:none;flex-direction:column;min-height:0;flex:1}",
-      ".rb-panel.on{display:flex}",
-      "#chatList.rb-gizli,.search-wrap.rb-gizli{display:none!important}",
+      "#rbOverlay{position:fixed;left:0;right:0;top:0;display:none;flex-direction:column;background:#0b1220;z-index:65}",
+      "#rbOverlay.on{display:flex}",
+      ".rb-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid rgba(255,255,255,.08)}",
+      ".rb-title{flex:1;font-size:15px;font-weight:700;color:#e6edf7}",
+      ".rb-x{width:32px;height:32px;border-radius:9px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:#e6edf7;font-size:14px}",
+      ".rb-ara{margin:10px 12px 8px;padding:9px 11px;border-radius:10px;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.05);color:#e6edf7;font-size:13px}",
       ".rb-tools{display:flex;gap:6px;padding:0 12px 8px}",
-      ".rb-tools button{flex:1;padding:6px;border-radius:8px;border:1px solid rgba(255,255,255,.10);",
-      "background:rgba(255,255,255,.05);color:var(--fg,#e6edf7);font-size:12px;cursor:pointer}",
-      ".rb-tools button:active{transform:scale(.97)}",
-      ".rb-list{list-style:none;margin:0;padding:0 8px 12px;overflow-y:auto;flex:1;min-height:0}",
-      ".rb-item{display:flex;align-items:center;gap:9px;padding:8px 8px;border-radius:10px}",
-      ".rb-item:hover{background:rgba(255,255,255,.05)}",
-      ".rb-av{width:34px;height:34px;border-radius:50%;flex:0 0 34px;background:rgba(255,255,255,.10);",
-      "display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#cfe0f7;overflow:hidden}",
+      ".rb-tools button{flex:1;padding:9px;border-radius:9px;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.05);color:#e6edf7;font-size:12.5px}",
+      ".rb-tools button:active{transform:scale(.98)}",
+      ".rb-durum{font-size:11.5px;color:#9aa9c2;padding:0 14px 6px;min-height:15px;line-height:1.4}",
+      ".rb-list{list-style:none;margin:0;padding:0 8px 20px;overflow-y:auto;flex:1;min-height:0}",
+      ".rb-item{display:flex;align-items:center;gap:9px;padding:9px 8px;border-radius:10px}",
+      ".rb-item:active{background:rgba(255,255,255,.06)}",
+      ".rb-av{width:36px;height:36px;border-radius:50%;flex:0 0 36px;background:rgba(255,255,255,.10);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#cfe0f7;overflow:hidden}",
       ".rb-av img{width:100%;height:100%;object-fit:cover}",
       ".rb-tx{flex:1;min-width:0}",
-      ".rb-ad{font-size:13.5px;font-weight:600;color:var(--fg,#e6edf7);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-      ".rb-alt{font-size:11.5px;color:var(--fg-dim,#9aa9c2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-      ".rb-app{font-size:10px;font-weight:700;color:#22c55e;border:1px solid rgba(34,197,94,.45);",
-      "border-radius:6px;padding:1px 5px;margin-left:4px;vertical-align:middle}",
-      ".rb-act{display:flex;gap:4px;flex:0 0 auto}",
-      ".rb-act button{width:30px;height:30px;border-radius:8px;border:1px solid rgba(255,255,255,.10);",
-      "background:rgba(255,255,255,.05);color:#e6edf7;font-size:13px;cursor:pointer;line-height:1}",
+      ".rb-ad{font-size:13.5px;font-weight:600;color:#e6edf7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+      ".rb-alt{font-size:11.5px;color:#9aa9c2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+      ".rb-app{font-size:10px;font-weight:700;color:#22c55e;border:1px solid rgba(34,197,94,.45);border-radius:6px;padding:1px 5px;margin-left:4px;vertical-align:middle}",
+      ".rb-act{display:flex;gap:5px;flex:0 0 auto}",
+      ".rb-act button{width:32px;height:32px;border-radius:9px;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.05);color:#e6edf7;font-size:14px;line-height:1}",
       ".rb-act button.c{color:#3b82f6;border-color:rgba(59,130,246,.4)}",
-      ".rb-bos{padding:18px 14px;text-align:center;color:var(--fg-dim,#9aa9c2);font-size:12.5px;line-height:1.6}",
-      ".rb-ara{margin:0 12px 8px;padding:7px 10px;border-radius:9px;border:1px solid rgba(255,255,255,.10);",
-      "background:rgba(255,255,255,.05);color:var(--fg,#e6edf7);font-size:12.5px;width:calc(100% - 24px);box-sizing:border-box}",
-      ".rb-durum{font-size:11px;color:var(--fg-dim,#9aa9c2);padding:0 14px 6px}"
+      ".rb-act button.g{color:#22c55e;border-color:rgba(34,197,94,.45)}",
+      ".rb-bos{padding:22px 16px;text-align:center;color:#9aa9c2;font-size:12.5px;line-height:1.7}"
     ].join("");
     document.head.appendChild(s);
   }
 
-  /* ---------- iskelet ---------- */
   function kur() {
-    if ($("rbSeg")) return true;
-    var liste = $("chatList");
-    if (!liste || !liste.parentNode) return false;
-    var kutu = liste.parentNode;
+    if ($("rbTabBtn")) return true;
+    var bar = $("tabBar"); if (!bar) return false;
+    var btn = document.createElement("button");
+    btn.className = "tb-item"; btn.id = "rbTabBtn"; btn.setAttribute("data-tab", "rehber");
+    btn.innerHTML = '<span class="tb-ico">\uD83D\uDC65</span><span class="tb-lbl">Rehber</span>';
+    bar.appendChild(btn);
 
-    var seg = document.createElement("div");
-    seg.className = "rb-seg"; seg.id = "rbSeg";
-    seg.innerHTML = '<button class="rb-seg-btn active" data-rb="chats">Sohbetler</button>' +
-                    '<button class="rb-seg-btn" data-rb="rehber">Rehber</button>';
-    kutu.insertBefore(seg, liste);
-
-    var panel = document.createElement("div");
-    panel.className = "rb-panel"; panel.id = "rbPanel";
-    panel.innerHTML =
+    var ov = document.createElement("div"); ov.id = "rbOverlay";
+    ov.innerHTML =
+      '<div class="rb-head"><span class="rb-title">Rehber</span>' +
+      '<button class="rb-x" id="rbKapat" aria-label="Kapat">\u2715</button></div>' +
       '<input class="rb-ara" id="rbAra" placeholder="Rehberde ara" />' +
-      '<div class="rb-tools">' +
-        '<button id="rbYukle">📇 Rehberden Yükle</button>' +
-        '<button id="rbDavet">✉️ Davet</button>' +
-      '</div>' +
+      '<div class="rb-tools"><button id="rbYukle">\uD83D\uDCC7 Rehberden Y\u00FCkle</button>' +
+      '<button id="rbDavet">\u2709\uFE0F Davet</button></div>' +
       '<div class="rb-durum" id="rbDurum"></div>' +
       '<ul class="rb-list" id="rbList"></ul>';
-    kutu.insertBefore(panel, liste.nextSibling);
+    document.body.appendChild(ov);
 
-    seg.addEventListener("click", function (e) {
-      var b = e.target.closest("[data-rb]"); if (!b) return;
-      var mod = b.getAttribute("data-rb");
-      Array.prototype.forEach.call(seg.children, function (x) { x.classList.toggle("active", x === b); });
-      if (mod === "rehber") {
-        liste.classList.add("rb-gizli");
-        var sw = kutu.querySelector(".search-wrap"); if (sw) sw.classList.add("rb-gizli");
-        panel.classList.add("on");
-        if (!kayit.length) otomatikYukle();
-      } else {
-        liste.classList.remove("rb-gizli");
-        var sw2 = kutu.querySelector(".search-wrap"); if (sw2) sw2.classList.remove("rb-gizli");
-        panel.classList.remove("on");
-      }
+    btn.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); ac(); }, true);
+    Array.prototype.forEach.call(bar.children, function (b) {
+      if (b !== btn) b.addEventListener("click", function () { kapat(); }, true);
     });
-
+    $("rbKapat").addEventListener("click", kapat);
     $("rbYukle").addEventListener("click", function () { rehberOku(true); });
     $("rbDavet").addEventListener("click", function () {
-      if (window.P2PInvite && window.P2PInvite.open) window.P2PInvite.open();
-      else toast("Davet ekranı yüklenmedi", "err");
+      try { if (window.P2PInvite && window.P2PInvite.open) return window.P2PInvite.open(); } catch (e) {}
+      toast("Davet ekran\u0131 a\u00E7\u0131lamad\u0131", "err");
     });
     $("rbAra").addEventListener("input", ciz);
-
+    $("rbList").addEventListener("click", tikla);
     return true;
   }
 
-  /* ---------- cihaz rehberi ---------- */
+  function ac() {
+    var ov = $("rbOverlay"), bar = $("tabBar");
+    if (!ov) return;
+    var h = bar && bar.offsetHeight ? bar.offsetHeight : 62;
+    ov.style.bottom = h + "px";
+    ov.classList.add("on");
+    if (bar) Array.prototype.forEach.call(bar.children, function (b) {
+      b.classList.toggle("active", b.id === "rbTabBtn");
+    });
+    if (!kayit.length) rehberOku(false);
+    else ciz();
+  }
+  function kapat() {
+    var ov = $("rbOverlay"); if (ov) ov.classList.remove("on");
+    var b = $("rbTabBtn"); if (b) b.classList.remove("active");
+  }
+
   function eklenti() {
     var C = window.Capacitor;
     if (!C || !C.Plugins) return null;
@@ -121,163 +108,101 @@
   async function rehberOku(zorla) {
     if (yukleniyor) return;
     var P = eklenti();
-    if (!P) {
-      durum("Rehber yalnızca uygulamada okunur. Tarayıcıda manuel numara ekleyin.");
-      ciz(); return;
-    }
+    if (!P) { durum("Rehber yaln\u0131zca uygulamada okunur. Taray\u0131c\u0131da numara ekleyin."); return; }
     yukleniyor = true;
-    durum("İzin isteniyor…");
+    durum("\u0130zin isteniyor\u2026");
     try {
       var iz = await P.requestPermissions().catch(function () { return {}; });
       var st = iz && iz.contacts;
       if (st && st !== "granted" && st !== "limited") {
-        durum("Rehber izni verilmedi. Telefon Ayarlar → Uygulamalar → Metodis Chat → İzinler → Kişiler yolundan açın.");
+        durum("Rehber izni verilmedi. Telefon Ayarlar \u2192 Uygulamalar \u2192 Metodis Chat \u2192 \u0130zinler \u2192 Ki\u015Filer.");
         yukleniyor = false; return;
       }
     } catch (e) {}
 
-    durum("Rehber okunuyor…");
+    durum("Rehber okunuyor\u2026");
     var ham = [];
     try {
       var res = await P.getContacts({ projection: { name: true, phones: true } });
-      ham = (res && res.contacts) || [];
-    } catch (e) {
-      durum("Rehber okunamadı: " + (e && e.message ? e.message : e));
-      yukleniyor = false; return;
-    }
+      ham = (res && (res.contacts || res)) || [];
+    } catch (e) { durum("Rehber okunamad\u0131: " + (e && e.message ? e.message : e)); yukleniyor = false; return; }
 
-    var gorulen = {}, cikti = [];
-    ham.forEach(function (c) {
-      var ad = (c && c.name && (c.name.display || [c.name.given, c.name.family].filter(Boolean).join(" "))) || "";
-      var tels = (c && c.phones) || [];
-      tels.forEach(function (p) {
-        var t = norm(p && (p.number || p));
-        if (!t) return;
-        var k = anahtar(t);
-        if (gorulen[k]) return;
-        gorulen[k] = 1;
-        cikti.push({ ad: ad || t, tel: t, uid: "", kullanici: "" });
-      });
-    });
-
-    if (!cikti.length) { durum("Rehberde numara bulunamadı."); yukleniyor = false; return; }
-
-    kayit = cikti;
-    ciz();
-    await eslestir();
-    yukleniyor = false;
-  }
-
-  /* ---------- eslestirme (sunucu) ---------- */
-  async function eslestir() {
-    var bulut = window.P2PCloud;
-    if (!bulut || !bulut.matchContacts) { durum(kayit.length + " kişi · eşleştirme sunucusu yok"); return; }
-
-    var liste = kayit.slice(0, 300);
-    var islem = 0, eslesen = 0;
-    var sirada = 0, PARALEL = 6;
-
-    durum("Eşleştiriliyor… 0/" + liste.length);
-
-    return new Promise(function (bitir) {
-      function sonraki() {
-        if (sirada >= liste.length) {
-          durum(eslesen > 0 ? (kayit.length + " kişi · " + eslesen + " kişi uygulamada")
-                            : (kayit.length + " kişi · uygulamada kimse yok"));
-          ciz(); bitir(); return;
-        }
-        var i = sirada++;
-        (async function () {
-          var k = liste[i];
-          try {
-            var r = await bulut.matchContacts([k.tel]);
-            if (r && r.length) {
-              var u = r[0];
-              k.uid = u.id || u.user_id || "";
-              k.kullanici = u.name || u.username || "";
-              if (k.uid) eslesen++;
-            }
-          } catch (e) {}
-          islem++;
-          if (islem % 10 === 0) durum("Eşleştiriliyor… " + islem + "/" + liste.length);
-          sonraki();
-        })();
+    var gor = [], tel = [];
+    for (var i = 0; i < ham.length && gor.length < 300; i++) {
+      var c = ham[i]; if (!c) continue;
+      var ph = c.phones || [];
+      for (var j = 0; j < ph.length; j++) {
+        var num = ph[j] && (ph[j].number || ph[j]);
+        var n = norm(num); if (!n) continue;
+        gor.push({ ad: (c.name && (c.name.display || c.name.given)) || n, tel: n, uid: null });
+        tel.push(n);
+        break;
       }
-      for (var n = 0; n < PARALEL; n++) sonraki();
-    });
-  }
+    }
+    kayit = gor;
+    durum(tel.length ? ("E\u015Fle\u015Ftiriliyor\u2026 " + tel.length + " numara") : "Rehberde numara bulunamad\u0131.");
 
-  async function otomatikYukle() {
-    var P = eklenti();
-    if (!P) { durum("Rehber yalnızca uygulamada okunur. «✉️ Davet» ile numara ekleyin."); return; }
-    rehberOku(false);
-  }
+    var esles = {};
+    try {
+      if (tel.length && window.P2PCloud && typeof window.P2PCloud.matchContacts === "function") {
+        var r = await window.P2PCloud.matchContacts(tel);
+        var arr = (r && (r.matches || r)) || [];
+        for (var k = 0; k < arr.length; k++) {
+          var m = arr[k] || {};
+          var kk = anahtar(m.phone || m.phone_e164 || m.tel || "");
+          if (kk) esles[kk] = m;
+        }
+      }
+    } catch (e) { console.log("[rehber] eslesme hatasi", e); }
 
-  /* ---------- cizim ---------- */
-  function durum(t) { var d = $("rbDurum"); if (d) d.textContent = t || ""; }
-
-  function bas(ad) {
-    var h = (ad || "?").trim().charAt(0).toUpperCase();
-    return h || "?";
+    for (var z = 0; z < kayit.length; z++) {
+      var e2 = esles[anahtar(kayit[z].tel)];
+      if (e2) {
+        kayit[z].uid = e2.uid || e2.user_id || e2.id || null;
+        kayit[z].kullanici = e2.nickname || e2.nick || e2.username || "";
+        if (e2.avatar_url) kayit[z].avatar = e2.avatar_url;
+      }
+    }
+    kayit.sort(function (a, b) { return (b.uid ? 1 : 0) - (a.uid ? 1 : 0) || a.ad.localeCompare(b.ad); });
+    var say = kayit.filter(function (x) { return x.uid; }).length;
+    durum(say ? (say + " ki\u015Fi uygulamada \u00B7 " + kayit.length + " ki\u015Fi listelendi") : (kayit.length + " ki\u015Fi listelendi \u00B7 uygulamada e\u015Fle\u015Fme yok"));
+    yukleniyor = false;
+    ciz();
   }
 
   function ciz() {
     var ul = $("rbList"); if (!ul) return;
     var q = ($("rbAra") && $("rbAra").value || "").toLowerCase().trim();
-    var l = kayit.filter(function (k) {
+    var list = kayit.filter(function (x) {
       if (!q) return true;
-      return (k.ad + " " + k.tel + " " + (k.kullanici || "")).toLowerCase().indexOf(q) >= 0;
+      return (x.ad || "").toLowerCase().indexOf(q) >= 0 || (x.tel || "").indexOf(q) >= 0 || (x.kullanici || "").toLowerCase().indexOf(q) >= 0;
     });
-
-    // once uygulamada olanlar
-    l.sort(function (a, b) {
-      if (!!b.uid - !!a.uid) return (!!b.uid) - (!!a.uid);
-      return (a.ad || "").localeCompare(b.ad || "", "tr");
-    });
-
-    if (!l.length) {
-      ul.innerHTML = '<li class="rb-bos">' +
-        (kayit.length ? "Eşleşen kişi yok." : "Rehberi yüklemek için «📇 Rehberden Yükle».") + '</li>';
+    if (!list.length) {
+      ul.innerHTML = '<li class="rb-bos">' + (kayit.length ? "Sonu\u00E7 yok." : "\u201C\uD83D\uDCC7 Rehberden Y\u00FCkle\u201D d\u00FC\u011Fmesine bas\u0131n.<br/>Uygulamada olan ki\u015Filer ye\u015Fil etiketle g\u00F6r\u00FCn\u00FCr.") + '</li>';
       return;
     }
-
-    var parca = [];
-    l.slice(0, 400).forEach(function (k, i) {
-      var ad = k.kullanici ? (k.ad + " · " + k.kullanici) : k.ad;
-      var etiket = k.uid ? '<span class="rb-app">Uygulamada</span>' : "";
-      var aksiyon = k.uid
-        ? '<div class="rb-act">' +
-            '<button class="c" data-istek="' + k.uid + '" title="Bağlantı isteği gönder">💬</button>' +
-          '</div>'
-        : '<div class="rb-act">' +
-            '<button data-davet="' + k.tel + '" title="SMS ile davet et">✉️</button>' +
-          '</div>';
-      parca.push(
-        '<li class="rb-item">' +
-          '<div class="rb-av">' + bas(k.ad) + '</div>' +
-          '<div class="rb-tx">' +
-            '<div class="rb-ad">' + kacis(ad) + etiket + '</div>' +
-            '<div class="rb-alt">' + kacis(k.tel) + '</div>' +
-          '</div>' + aksiyon +
-        '</li>'
-      );
-    });
-    ul.innerHTML = parca.join("");
+    var h = "";
+    for (var i = 0; i < list.length; i++) {
+      var x = list[i];
+      var av = x.avatar ? '<img src="' + x.avatar + '" alt="" />' : (x.ad || "?").slice(0, 1).toUpperCase();
+      var on = x.uid ? '<span class="rb-app">Uygulamada</span>' : "";
+      var act = x.uid
+        ? '<button class="c" data-istek="' + x.uid + '" title="Ba\u011Flant\u0131 iste\u011Fi">\uD83D\uDCAC</button>'
+        : '<button class="g" data-sms="' + x.tel + '" title="SMS davet">\u2709\uFE0F</button>';
+      h += '<li class="rb-item"><div class="rb-av">' + av + '</div><div class="rb-tx">' +
+           '<div class="rb-ad">' + (x.ad || x.tel) + on + '</div>' +
+           '<div class="rb-alt">' + (x.kullanici ? ("@" + x.kullanici + " \u00B7 ") : "") + x.tel + '</div></div>' +
+           '<div class="rb-act">' + act + '</div></li>';
+    }
+    ul.innerHTML = h;
   }
 
-  function kacis(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
-
-  /* ---------- tiklama ---------- */
-  document.addEventListener("click", function (e) {
-    var d = e.target.closest("[data-davet]");
-    if (d) {
-      var tel = d.getAttribute("data-davet");
-      var metin = "";
-      try { metin = (window.P2PInvite && window.P2PInvite.inviteText) ? window.P2PInvite.inviteText() : "P2P Smart Chat uygulamasına katıl."; } catch (x) { metin = "P2P Smart Chat"; }
+  function tikla(e) {
+    var s = e.target.closest("[data-sms]");
+    if (s) {
+      var tel = s.getAttribute("data-sms");
+      var metin = "P2P Smart Chat uygulamas\u0131na kat\u0131l.";
+      try { if (window.P2PInvite && window.P2PInvite.inviteText) metin = window.P2PInvite.inviteText() || metin; } catch (x) {}
       var href = "sms:" + tel + "?body=" + encodeURIComponent(metin);
       try { window.location.href = href; } catch (x) {}
       try { window.open(href, "_system"); } catch (x) {}
@@ -286,29 +211,23 @@
     var i = e.target.closest("[data-istek]");
     if (i) {
       var uid = i.getAttribute("data-istek");
-      if (window.P2PContacts && window.P2PContacts.requestById) {
-        try { window.P2PContacts.requestById(uid); } catch (x) { toast("İstek gönderilemedi", "err"); }
-      } else toast("İstek yolu hazır değil", "err");
-      return;
+      var fn = (window.P2PContacts && window.P2PContacts.requestById) || (window.P2PInvite && window.P2PInvite.requestById);
+      if (typeof fn === "function") { try { fn(uid); toast("\u0130stek g\u00F6nderildi", "ok"); } catch (x) { toast("\u0130stek g\u00F6nderilemedi", "err"); } }
+      else toast("\u0130stek yolu haz\u0131r de\u011Fil", "err");
     }
-  });
+  }
 
-  /* ---------- baslat ---------- */
   function baslat() {
     stilEkle();
     if (kur()) return;
-    var n = 0;
-    var t = setInterval(function () {
-      if (kur() || ++n > 40) clearInterval(t);
-    }, 250);
+    var n = 0, t = setInterval(function () { if (kur() || ++n > 40) clearInterval(t); }, 250);
   }
-
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", baslat);
   else setTimeout(baslat, 600);
 
   window.P2PRehber = {
     yenile: function () { return rehberOku(true); },
     liste: function () { return kayit; },
-    surum: SURUM
+    ac: ac, kapat: kapat, surum: SURUM
   };
 })();
