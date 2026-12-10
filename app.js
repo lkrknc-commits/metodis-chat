@@ -2153,10 +2153,39 @@
   function onRoster(rid, d) {
     (d.list || []).forEach(pid => { if (pid !== P.id && !CALL.calls[pid]) mediaCall(pid); });
   }
+  /* Arama hedefi: cihaz kayitta "PREFIX+uid~devkey" kullanir (faz2 coklu cihaz).
+     Kayitli tam peer kimligini canli veri baglantisindan cozer; yoksa eski bicime duser. */
+  function callTargetFor(pid) {
+    const m = S.peers[pid];
+    if (m) {
+      const ks = Object.keys(m);
+      for (let i = ks.length - 1; i >= 0; i--) { const c = m[ks[i]]; if (c && c.open) return ks[i]; }
+      if (ks.length) return ks[ks.length - 1];
+    }
+    if (S.conns[pid] && S.conns[pid].peer) return S.conns[pid].peer;
+    return PREFIX + pid;
+  }
   function mediaCall(pid) {
     if (!S.peer || !CALL.stream) return;
-    const c = S.peer.call(PREFIX + pid, CALL.stream, { metadata: { cid: CALL.cid } });
+    const t = callTargetFor(pid);
+    const c = S.peer.call(t, CALL.stream, { metadata: { cid: CALL.cid } });
     if (c) { CALL.calls[pid] = c; wireCall(c, pid); }
+    if (t !== PREFIX + pid && S.peer && typeof S.peer.on === "function") {
+      CALL._retryPeer = t; CALL._retryPid = pid;
+      if (!CALL._retryHooked) {
+        CALL._retryHooked = true;
+        try {
+          S.peer.on("error", function (err) {
+            if (!err || err.type !== "peer-unavailable") return;
+            const rp = CALL._retryPid, rt = CALL._retryPeer;
+            if (!rp || !rt || !CALL.stream) return;
+            const cur = CALL.calls[rp];
+            if (!cur || cur.peer !== rt) return;
+            try { const c2 = S.peer.call(PREFIX + rp, CALL.stream, { metadata: { cid: CALL.cid } }); if (c2) { CALL.calls[rp] = c2; wireCall(c2, rp); } } catch (e) {}
+          });
+        } catch (e) {}
+      }
+    }
   }
   function onMediaCall(c) {
     if (!CALL.on || !CALL.stream) { try { c.close(); } catch (e) {} return; }
