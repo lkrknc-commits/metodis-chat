@@ -15,14 +15,11 @@
     { urls: "stun:stun.l.google.com:19302" },
     { urls: "stun:stun1.l.google.com:19302" }
   ];
-  var TURN = (function () {
-    var o = window.P2P_CONFIG || {};
-    var out = [];
-    function add(u, un, cr) { if (u && un && cr) out.push({ urls: u, username: un, credential: cr }); }
-    if (o.turnUrl) add(o.turnUrl, o.turnUser, o.turnPass);
-    if (o.turnUrl2) add(o.turnUrl2, o.turnUser, o.turnPass);
-    return out;
-  })();
+  var TURN = [
+    { urls: "turn:openrelay.metered.ca:80",  username: "openrelayproject", credential: "openrelayproject" },
+    { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+    { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" }
+  ];
 
   function addIce(opt) {
     opt = opt || {};
