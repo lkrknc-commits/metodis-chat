@@ -33,6 +33,7 @@
       ".stc-lbl{font-size:10.5px;line-height:1.15;max-width:62px;overflow:hidden;text-overflow:ellipsis;" +
       "white-space:nowrap;text-align:center;color:var(--fg-mute,#9db0c9)}" +
       ".stc.mine .stc-lbl{color:var(--fg,#e6edf7);font-weight:600}" +
+      ".stc.plain .stc-av{border:0}" +
       ".stc.seen .stc-lbl{opacity:.72}";
     document.head.appendChild(s);
   }
@@ -83,11 +84,13 @@
 
     var mine = (data.mine || []).filter(alive);
 
-    h += '<button class="stc mine" data-own="1" title="Durum ekle">' +
+    var hasMine = mine.length > 0;
+    /* durum yoksa: halka YOK, arti isareti YOK - duz profil resmi */
+    h += '<button class="stc mine' + (hasMine ? ' has' : ' plain') + '" data-own="1" title="' +
+           (hasMine ? 'Durumumu gor' : 'Durumum') + '">' +
            '<span class="stc-ring">' +
-             (mine.length && G.P2PFeat.ringSVG ? G.P2PFeat.ringSVG(mine.length, 0, 56) : "") +
+             (hasMine && G.P2PFeat.ringSVG ? G.P2PFeat.ringSVG(mine.length, 0, 56) : "") +
              '<span class="stc-av">' + (p.avatar ? '<img src="' + esc(p.avatar) + '" alt="">' : initial(p.nick)) + "</span>" +
-             '<span class="stc-add">+</span>' +
            "</span>" +
            '<span class="stc-lbl">Durumum</span></button>';
 
@@ -111,8 +114,9 @@
         ev.stopPropagation(); ev.preventDefault();
         if (b.dataset.own) {
           goStatus(function () {
-            var plus = document.querySelector("[data-act='addStatus']");
-            if (plus) plus.click();
+            if (!mine.length) return;            /* durum yok -> sadece Durum sekmesi acilir */
+            var row = document.getElementById("stMine");
+            if (row) row.click();
           });
         } else {
           var id = b.dataset.owner;

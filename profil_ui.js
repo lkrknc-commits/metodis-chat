@@ -35,8 +35,7 @@
     ".pf-id-name{font-size:15px;font-weight:600;color:#e8eef4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}" +
     ".pf-id-user{font-size:12px;font-weight:500;color:#9aa9c2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}" +
     /* --- sol menude isim kaldirildi (grup kur ikonunu kapatiyordu) --- */
-    ".side-head .me-info{display:none!important}" +
-    ".side-head .side-actions{margin-left:auto!important}" +
+    ".side-head{display:flex!important;align-items:center!important;gap:8px!important;flex-wrap:nowrap!important}" +".side-head .pfp{flex:0 0 auto!important}" +".side-head .me-info{display:flex!important;flex-direction:column!important;justify-content:center!important;align-items:flex-start!important;gap:1px!important;min-width:0!important;flex:1 1 auto!important;overflow:hidden!important;position:static!important;text-align:left!important}" +".side-head #meName{font-size:13.5px!important;font-weight:600!important;line-height:1.18!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;max-width:100%!important;display:block!important}" +".side-head .me-user{font-size:11px!important;font-weight:500!important;line-height:1.15!important;color:#9aa9c2!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;max-width:100%!important}" +".side-head #meSlogan{font-size:11px!important;line-height:1.15!important;opacity:.75!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;max-width:100%!important}" +".side-head .me-net{display:none!important}" +".side-head .side-actions{margin-left:auto!important;flex:0 0 auto!important;display:flex!important;gap:6px!important}" +".side-head .side-actions .icon-btn{flex:0 0 auto!important}" +
     /* --- profil penceresi: isim satirindaki ad/@kullanici adi kaldirildi, dugmeler sola kaydi --- */
     "#profTopBar .prof-topbar-me{display:none!important}" +
     "#profTopBar{justify-content:flex-start!important}" +
@@ -187,6 +186,7 @@
   var ID = { name: "", user: "", loaded: false, busy: false };
 
   function renderId() {
+    try { sideId(); } catch (e) {}
     var m = document.getElementById("profileModal");
     if (!m) return false;
     var head = m.querySelector(".sheet-head");
@@ -208,6 +208,26 @@
     var u = ID.user ? "@" + ID.user : "";
     if (us.textContent !== u) us.textContent = u;
     us.style.display = u ? "" : "none";
+    sideId();
+    return true;
+  }
+
+  /* sol menu: avatarin hemen saginda ad + @kullanici adi */
+  function sideId() {
+    var si = document.querySelector(".side-head .me-info");
+    if (!si) return false;
+    var un = si.querySelector(".me-user");
+    if (!un) {
+      un = document.createElement("div"); un.className = "me-user";
+      var nmEl = si.querySelector("#meName");
+      if (nmEl && nmEl.parentNode === si) nmEl.parentNode.insertBefore(un, nmEl.nextSibling);
+      else si.appendChild(un);
+    }
+    var uu = ID.user ? "@" + ID.user : "";
+    if (un.textContent !== uu) un.textContent = uu;
+    un.style.display = uu ? "" : "none";
+    var mn = si.querySelector("#meName");
+    if (mn && ID.name && mn.textContent !== ID.name) mn.textContent = ID.name;
     return true;
   }
 
@@ -256,5 +276,5 @@
     });
   } catch (e) {}
 
-  G.ProfilUI = { power: addPower, logout: doLogout, scroll: scrollRows, boot: boot, identity: loadId };
+  G.ProfilUI = { power: addPower, logout: doLogout, scroll: scrollRows, boot: boot, identity: loadId, side: sideId };
 })();
