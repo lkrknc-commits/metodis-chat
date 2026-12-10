@@ -502,6 +502,8 @@
   }
   const cloudOn = id => !!(window.__p2pCloudOnline && window.__p2pCloudOnline[id]);
   const online = id => !!(S.conns[id] && S.conns[id].open) || cloudOn(id);
+  /* bulut 'cevrimici' bilgisi aramayi engellememeli */
+  const reachable = id => !!id && id !== P.id;
   const profOf = id => contacts[id] || { id, nick: (id || "").slice(0, 6), status: "available" };
 
   function attachConn(conn) {
@@ -749,17 +751,39 @@
   window.__p2pBroadcast = function (obj) { try { broadcast(obj); return true; } catch (e) { return false; } };
   window.__p2pCallPeers = function () { return Object.keys(CALL.calls || {}); };
   function sendTo(id, obj) {
-    let sent = false;
-    const m = S.peers[id];
+    if (!id) return false;
+    var sent = false;
+    var m = S.peers[id];
     if (m) {
-      Object.keys(m).forEach(pid => {
-        const c = m[pid];
+      Object.keys(m).forEach(function (pid) {
+        var c = m[pid];
         if (c && c.open) { try { c.send(obj); sent = true; } catch (e) {} }
       });
     }
     if (!sent) {
-      const c = S.conns[id];
-      if (c && c.open) { try { c.send(obj); sent = true; } catch (e) {} }
+      var c2 = S.conns[id];
+      if (c2 && c2.open) { try { c2.send(obj); sent = true; } catch (e) {} }
+    }
+    /* canli kanal yoksa: baglanti kur, acilinca gonder */
+    if (!sent && S.peer && S.peer.open && id !== P.id) {
+      var ts = [];
+      try { if (typeof callTargetFor === "function") ts = callTargetFor(id); } catch (e) { ts = []; }
+      if (!Array.isArray(ts)) ts = ts ? [ts] : [];
+      ts = ts.filter(Boolean);
+      if (!ts.length) { try { ts = [PREFIX + id]; } catch (e) { ts = []; } }
+      ts.forEach(function (t) {
+        if (sent) return;
+        var c = (S.byPeer && S.byPeer[t]) || null;
+        if (!c) {
+          try {
+            c = S.peer.connect(t, { reliable: true, serialization: "json" });
+            if (typeof attachConn === "function") attachConn(c);
+          } catch (e) { c = null; }
+        }
+        if (!c) return;
+        if (c.open) { try { c.send(obj); sent = true; } catch (e) {} return; }
+        try { c.on("open", function () { try { c.send(obj); } catch (e) {} }); sent = true; } catch (e) {}
+      });
     }
     return sent;
   }
@@ -2066,7 +2090,7 @@
   };
   async function startCall(kind) {
     const cid = S.activeChat; if (!cid) return;
-    const recips = chatRecipients(cid).filter(online);
+    const recips = chatRecipients(cid).filter(reachable);
     if (!recips.length) return toast(T("onlineOnly"), "err");
     if (CALL.on) return;
     const stream = await getMedia(kind);
