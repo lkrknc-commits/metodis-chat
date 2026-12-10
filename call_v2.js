@@ -1,11 +1,17 @@
 /* ==========================================================
-   Modul: KULLANICI <-> KULLANICI  sesli / goruntulu arama  (v2)
+   Modul: KULLANICI <-> KULLANICI  sesli / goruntulu arama  (v3)
    - Admin aramasinin CALISAN hattiyla birebir ayni yontem:
         Supabase Realtime broadcast  +  ham RTCPeerConnection
-   - PeerJS'e BAGIMLI DEGIL (broker/peer-id sorunu ortadan kalkar)
+   - PeerJS'e BAGIMLI DEGIL
    - Kanallar:
-        p2p_call:<uid>        -> davet (invite)
+        p2p_call:<uid>        -> davet (invite) / iptal (cancel)
         p2pcall_<a>_<b>_<r>   -> sinyaller (hello/offer/answer/ice/bye)
+   v3 duzeltmeleri:
+     1) Arayan kapatinca ZIL HALA CALAN tarafa "cancel" gider  (once gitmiyordu)
+     2) ICE: SDP icinde toplanmis candidate'larla gonderilir (trickle yarisi bitti)
+     3) Bekleyen candidate listesi pcKur()'da SILINMEZ
+     4) Arayan "out" durumunda kilitli kalmiyor -> "live"  (45 sn kendini kapatma bitti)
+     5) Teshis: P2PCallV2.durum() ice/conn/cand sayilarini verir
    ========================================================== */
 (function () {
   "use strict";
@@ -26,10 +32,10 @@
         if (p.turnUrl2) l.push({ urls: p.turnUrl2, username: p.turnUser, credential: p.turnPass });
       }
     } catch (e) {}
-    return { iceServers: l, iceCandidatePoolSize: 4 };
+    return { iceServers: l, iceCandidatePoolSize: 4, bundlePolicy: "max-bundle" };
   })();
 
-  var C = null, UID = null, INVCH = null;
+  var C = null, UID = null, INVCH = null, DINLIYOR = false;
 
   function cfg() { try { return window.P2P_CONFIG || {}; } catch (e) { return {}; } }
   function client() {
@@ -55,8 +61,10 @@
   function adim() {
     try { var p = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); return (p && (p.nick || p.name)) || ""; } catch (e) { return ""; }
   }
+  function say() { try { return S.candIn + "/" + S.candOut; } catch (e) { return "0/0"; } }
 
-  var S = { state: "idle", kind: "audio", pc: null, stream: null, ch: null, inv: null, room: null, peer: null, timer: null, t0: 0, cand: [], ring: null, out: null };
+  var S = { state: "idle", kind: "audio", pc: null, stream: null, ch: null, inv: null, room: null, peer: null,
+            timer: null, t0: 0, cand: [], ring: null, out: null, candIn: 0, candOut: 0, gotOffer: false, guard: null };
 
   /* ---------------- zil ---------------- */
   function zilBasla() {
@@ -83,7 +91,7 @@
   function zilDur() { if (S.ring) { try { S.ring.stop(); } catch (e) {} S.ring = null; } try { if (navigator.vibrate) navigator.vibrate(0); } catch (e) {} }
 
   /* ---------------- arayuz ---------------- */
-  function kapatUI() { var d = el("cv2Wrap"); if (d) d.remove(); }
+  function kapatUI() { var d = el("cv2Wrap"); if (d && d.remove) d.remove(); }
   function overlay(kind, baslik) {
     kapatUI();
     var vid = kind === "video";
@@ -119,13 +127,15 @@
   }
   function medyaBagla(stream) {
     var vid = el("cv2Remote"), aud = el("cv2Audio");
-    if (vid) { vid.srcObject = stream; var p1 = vid.play(); if (p1 && p1.catch) p1.catch(function () {}); }
-    if (aud) { aud.srcObject = stream; var p2 = aud.play(); if (p2 && p2.catch) p2.catch(function () {}); }
+    if (vid) { try { vid.srcObject = stream; var p1 = vid.play(); if (p1 && p1.catch) p1.catch(function () {}); } catch (e) {} }
+    if (aud) { try { aud.srcObject = stream; var p2 = aud.play(); if (p2 && p2.catch) p2.catch(function () {}); } catch (e) {} }
   }
 
   /* ---------------- bitirme ---------------- */
-  function bitir(msg) {
+  function temizle() {
     if (S.timer) { clearInterval(S.timer); S.timer = null; }
+    if (S.out) { clearTimeout(S.out); S.out = null; }
+    if (S.guard) { clearTimeout(S.guard); S.guard = null; }
     if (S.pc) { try { S.pc.close(); } catch (e) {} S.pc = null; }
     if (S.stream) { try { S.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} S.stream = null; }
     if (S.ch) {
@@ -135,12 +145,28 @@
     }
     if (S.inv) { try { client().removeChannel(S.inv); } catch (e) {} S.inv = null; }
     zilDur();
-    S.state = "idle"; S.room = null; S.peer = null; S.cand = [];
+    S.state = "idle"; S.room = null; S.peer = null; S.cand = []; S.gotOffer = false;
+    S.candIn = 0; S.candOut = 0;
+  }
+  function bitir(msg) {
+    var wasRinging = (S.state === "out");     /* arayan, karsi taraf hala ZIL caliyor */
+    var peer = S.peer, c = client();
+    temizle();
+    /* --- KRITIK: karsi taraf henuz oda kanalina abone degil, "bye" ona ULASMAZ --- */
+    if (wasRinging && peer && c) {
+      try {
+        var ic = c.channel("p2p_call:" + peer, { config: { broadcast: { self: false } } });
+        ic.subscribe().then(function () {
+          try { ic.send({ type: "broadcast", event: "invite", payload: { t: "cancel" } }); } catch (e) {}
+          setTimeout(function () { try { c.removeChannel(ic); } catch (e) {} }, 1200);
+        }).catch(function () {});
+      } catch (e) {}
+    }
     var d = el("cv2Wrap");
     if (d) { durum(msg || "Kapandi"); setTimeout(function () { if (el("cv2Wrap")) el("cv2Wrap").remove(); }, 1100); }
   }
 
-  function gonder(p) { if (!S.ch) return; try { S.ch.send({ type: "broadcast", event: "sig", payload: p }); } catch (e) {} }
+  function gonder(p) { if (!S.ch) return; try { S.ch.send({ type: "broadcast", event: "sig", payload: p }); S.candOut++; } catch (e) {} }
 
   async function medyaAl(kind) {
     var c = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
@@ -154,17 +180,36 @@
     }
   }
 
+  /* SDP'ye candidate'lari gom: trickle yarisi tamamen biter */
+  function iceTopla(pc) {
+    return new Promise(function (res) {
+      if (!pc || pc.iceGatheringState === "complete") return res();
+      var bitti = false;
+      function fin() { if (bitti) return; bitti = true; try { pc.removeEventListener("icegatheringstatechange", ch); } catch (e) {} res(); }
+      function ch() { if (pc.iceGatheringState === "complete") fin(); }
+      try { pc.addEventListener("icegatheringstatechange", ch); } catch (e) {}
+      setTimeout(fin, 1600);
+    });
+  }
+
   function pcKur() {
     var pc = new RTCPeerConnection(ICE);
-    S.cand = [];
+    /* S.cand SILINMEZ - offer gelmeden once gelen candidate'lar korunur */
     pc.onicecandidate = function (e) { if (e.candidate) gonder({ t: "ice", c: e.candidate }); };
     pc.ontrack = function (e) {
       if (e.streams && e.streams[0]) medyaBagla(e.streams[0]);
     };
     pc.onconnectionstatechange = function () {
       if (!S.pc) return;
-      if (S.pc.connectionState === "connected") { durum("Baglandi"); sureBasla(); }
-      if (S.pc.connectionState === "failed") bitir("Baglanti kurulamadi");
+      var st = S.pc.connectionState;
+      if (st === "connected") {
+        if (S.state === "out") S.state = "live";
+        if (S.out) { clearTimeout(S.out); S.out = null; }
+        if (S.guard) { clearTimeout(S.guard); S.guard = null; }
+        durum("Baglandi");
+        if (!S.timer) sureBasla();
+      }
+      if (st === "failed") bitir("Baglanti kurulamadi (ICE)");
     };
     return pc;
   }
@@ -176,7 +221,7 @@
     if (!c) return;
     var me = await kimlik();
     if (!me || !hedef) return;
-    S.state = "out"; S.kind = kind; S.peer = hedef;
+    S.state = "out"; S.kind = kind; S.peer = hedef; S.candIn = 0; S.candOut = 0;
     var vid = kind === "video";
     overlay(kind, hedefAd || hedef.slice(0, 8));
     var endB = el("cv2End"); if (endB) endB.onclick = function () { bitir("Arama kapatildi"); };
@@ -184,6 +229,7 @@
 
     try { S.stream = await medyaAl(kind); }
     catch (e) { bitir("Mikrofon/kamera izni yok"); return; }
+    if (!S.stream) { bitir("Mikrofon/kamera izni yok"); return; }
 
     var loc = el("cv2Local"); if (loc) { loc.srcObject = S.stream; var p = loc.play(); if (p && p.catch) p.catch(function () {}); }
 
@@ -193,26 +239,36 @@
     S.ch = c.channel(room, { config: { broadcast: { self: false } } });
     S.ch.on("broadcast", { event: "sig" }, async function (m) {
       var p = m && m.payload; if (!p || !p.t) return;
+      if (!S.pc && p.t !== "hello") { if (p.t === "bye") bitir("Karsi taraf kapatti"); return; }
       if (p.t === "hello") {
+        if (S.pc) return;                       /* ikinci hello -> yoksay */
         try {
           durum("Baglaniyor...");
           S.pc = pcKur();
           S.stream.getTracks().forEach(function (t) { S.pc.addTrack(t, S.stream); });
           var off = await S.pc.createOffer();
           await S.pc.setLocalDescription(off);
+          await iceTopla(S.pc);                 /* candidate'lar SDP'ye gomuldu */
           gonder({ t: "offer", sdp: S.pc.localDescription, video: vid });
+          /* yanit gelmezse teklifi bir kez daha gonder */
+          S.guard = setTimeout(function () {
+            if (S.pc && !S.pc.remoteDescription && S.state === "out") {
+              durum("Baglaniyor... (tekrar)");
+              gonder({ t: "offer", sdp: S.pc.localDescription, video: vid });
+            }
+          }, 3500);
         } catch (e) { bitir("Teklif hatasi"); }
         return;
       }
       if (p.t === "answer") {
-        if (!S.pc) return;
+        if (!S.pc || S.pc.remoteDescription) return;
         try { await S.pc.setRemoteDescription(p.sdp); } catch (e) { bitir("Yanit hatasi"); }
         return;
       }
       if (p.t === "ice") {
         if (!S.pc || !p.c) return;
-        if (S.pc.remoteDescription) { try { await S.pc.addIceCandidate(p.c); } catch (e) {} }
-        else S.cand.push(p.c);
+        if (S.pc.remoteDescription) { try { await S.pc.addIceCandidate(p.c); S.candIn++; } catch (e) {} }
+        else { S.cand.push(p.c); S.candIn++; }
         return;
       }
       if (p.t === "bye") { bitir("Karsi taraf kapatti"); return; }
@@ -258,7 +314,8 @@
   async function cevapla(room, kind) {
     zilDur();
     var c = client(); if (!c) { durum("Baglanti yok"); return; }
-    S.state = "live"; S.kind = kind; S.room = room;
+    if (S.state === "live") return;
+    S.state = "live"; S.kind = kind; S.room = room; S.candIn = 0; S.candOut = 0; S.gotOffer = false;
     var a = el("cv2Accept"), d = el("cv2Decline"), e = el("cv2End");
     if (a) a.style.display = "none";
     if (d) d.style.display = "none";
@@ -267,27 +324,32 @@
 
     try { S.stream = await medyaAl(kind); }
     catch (err) { bitir("Mikrofon/kamera izni yok"); return; }
+    if (!S.stream) { bitir("Mikrofon/kamera izni yok"); return; }
     var loc = el("cv2Local"); if (loc) { loc.srcObject = S.stream; var p = loc.play(); if (p && p.catch) p.catch(function () {}); }
 
     S.ch = c.channel(room, { config: { broadcast: { self: false } } });
     S.ch.on("broadcast", { event: "sig" }, async function (m) {
       var p = m && m.payload; if (!p || !p.t) return;
       if (p.t === "offer") {
+        if (S.gotOffer) return;                 /* mukerrer teklif -> yoksay */
+        S.gotOffer = true;
         try {
-          S.pc = pcKur();
+          if (!S.pc) S.pc = pcKur();            /* S.cand korunur */
           S.stream.getTracks().forEach(function (t) { S.pc.addTrack(t, S.stream); });
           await S.pc.setRemoteDescription(p.sdp);
           for (var i = 0; i < S.cand.length; i++) { try { await S.pc.addIceCandidate(S.cand[i]); } catch (e) {} }
           S.cand = [];
           var ans = await S.pc.createAnswer();
           await S.pc.setLocalDescription(ans);
+          await iceTopla(S.pc);
           gonder({ t: "answer", sdp: S.pc.localDescription });
-        } catch (e) { bitir("Yanit olusturulamadi"); }
+        } catch (err) { S.gotOffer = false; bitir("Yanit olusturulamadi"); }
         return;
       }
       if (p.t === "ice") {
-        if (S.pc && S.pc.remoteDescription) { try { await S.pc.addIceCandidate(p.c); } catch (e) {} }
-        else if (p.c) S.cand.push(p.c);
+        if (!p.c) return;
+        if (S.pc && S.pc.remoteDescription) { try { await S.pc.addIceCandidate(p.c); S.candIn++; } catch (e) {} }
+        else { S.cand.push(p.c); S.candIn++; }
         return;
       }
       if (p.t === "bye") { bitir("Karsi taraf kapatti"); }
@@ -298,18 +360,29 @@
 
   /* ---------------- gelen davet dinleyicisi ---------------- */
   async function dinle() {
-    var c = client(); if (!c) return false;
-    var id = await kimlik(); if (!id) return false;
-    if (INVCH) { try { c.removeChannel(INVCH); } catch (e) {} INVCH = null; }
-    INVCH = c.channel("p2p_call:" + id, { config: { broadcast: { self: false } } });
-    INVCH.on("broadcast", { event: "invite" }, function (m) {
-      var p = m && m.payload; if (!p || !p.room) return;
-      if (S.state !== "idle") return;
-      if (el("cv2Wrap")) return;
-      gelenEkran(p.room, p.video ? "video" : "audio", p.name || "Kullanici");
-    });
-    await INVCH.subscribe();
-    return true;
+    if (DINLIYOR) return false;
+    DINLIYOR = true;
+    try {
+      var c = client(); if (!c) return false;
+      var id = await kimlik(); if (!id) return false;
+      if (INVCH) { try { c.removeChannel(INVCH); } catch (e) {} INVCH = null; }
+      INVCH = c.channel("p2p_call:" + id, { config: { broadcast: { self: false } } });
+      INVCH.on("broadcast", { event: "invite" }, function (m) {
+        var p = m && m.payload; if (!p) return;
+        /* --- YENI: arayan vazgecti -> zili sustur, ekrani kapat --- */
+        if (p.t === "cancel") {
+          if (S.state === "in") { zilDur(); bitir("Arama iptal edildi"); }
+          return;
+        }
+        if (!p.room) return;
+        if (S.state !== "idle") return;
+        if (el("cv2Wrap")) return;
+        gelenEkran(p.room, p.video ? "video" : "audio", p.name || "Kullanici");
+      });
+      await INVCH.subscribe();
+      return true;
+    } catch (e) { return false; }
+    finally { DINLIYOR = false; }
   }
 
   /* ---------------- dugmeleri devral ---------------- */
@@ -329,8 +402,22 @@
   document.addEventListener("click", devral, true);
 
   var n = 0;
-  var t = setInterval(function () { n++; dinle().then(function (ok) { if (ok || n >= 30) clearInterval(t); }); }, 2000);
+  var t = setInterval(function () {
+    n++;
+    dinle().then(function (ok) { if (ok || n >= 30) clearInterval(t); });
+  }, 2500);
   setTimeout(function () { dinle(); }, 800);
 
-  window.P2PCallV2 = { ara: ara, bitir: bitir, dinle: dinle, durum: function () { return { state: S.state, kind: S.kind, room: S.room }; } };
+  window.P2PCallV2 = {
+    ara: ara, bitir: bitir, dinle: dinle, cevapla: cevapla, reddet: reddet,
+    durum: function () {
+      return {
+        state: S.state, kind: S.kind, room: S.room,
+        ice: S.pc ? S.pc.iceConnectionState : "-",
+        conn: S.pc ? S.pc.connectionState : "-",
+        sig: S.pc ? S.pc.signalingState : "-",
+        candIn: S.candIn, candOut: S.candOut, pending: S.cand.length
+      };
+    }
+  };
 })();
