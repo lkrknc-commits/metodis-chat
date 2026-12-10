@@ -125,10 +125,76 @@
       if (e) e.textContent = ("0" + Math.floor(s / 60)).slice(-2) + ":" + ("0" + (s % 60)).slice(-2);
     }, 1000);
   }
+  /* --- otomatik oynatma: reddedilirse ilk dokunusta tekrar dene --- */
+  function oynat(m) {
+    if (!m) return;
+    var p = null;
+    try { p = m.play(); } catch (e) { p = null; }
+    if (p && p.catch) p.catch(function () {
+      S.kuyruk = S.kuyruk || [];
+      if (S.kuyruk.indexOf(m) < 0) S.kuyruk.push(m);
+      oynatKanca();
+    });
+  }
+  function oynatKanca() {
+    if (S.kanca) return;
+    S.kanca = true;
+    var f = function () {
+      var q = S.kuyruk || [];
+      S.kuyruk = [];
+      for (var i = 0; i < q.length; i++) { try { q[i].play(); } catch (e) {} }
+      document.removeEventListener("touchstart", f, true);
+      document.removeEventListener("click", f, true);
+      document.removeEventListener("pointerdown", f, true);
+      S.kanca = false;
+    };
+    document.addEventListener("touchstart", f, true);
+    document.addEventListener("click", f, true);
+    document.addEventListener("pointerdown", f, true);
+  }
+  function sesEl() {
+    var a = el("cv2Audio");
+    if (!a) {
+      a = document.createElement("audio");
+      a.id = "cv2Audio";
+      a.autoplay = true;
+      a.setAttribute("playsinline", "");
+      a.style.display = "none";
+      document.body.appendChild(a);
+    }
+    return a;
+  }
+  function gorselBekle(r) {
+    setTimeout(function () {
+      if (!r || !r.isConnected) return;
+      if (r.videoWidth > 0) return;
+      try { var s = r.srcObject; r.srcObject = null; r.srcObject = s; } catch (e) {}
+      oynat(r);
+      setTimeout(function () {
+        if (!r || !r.isConnected) return;
+        if (r.videoWidth > 0) return;
+        if (S.state === "live") durum("Goruntu gelmedi (ag/kodek)");
+      }, 2500);
+    }, 3500);
+  }
   function medyaBagla(stream) {
-    var vid = el("cv2Remote"), aud = el("cv2Audio");
-    if (vid) { try { vid.srcObject = stream; var p1 = vid.play(); if (p1 && p1.catch) p1.catch(function () {}); } catch (e) {} }
-    if (aud) { try { aud.srcObject = stream; var p2 = aud.play(); if (p2 && p2.catch) p2.catch(function () {}); } catch (e) {} }
+    if (!stream) return;
+    S.uzak = stream;
+    var r = el("cv2Remote");
+    if (r) {
+      /* sira onemli: once oznitelikler, sonra srcObject */
+      r.setAttribute("playsinline", "");
+      r.setAttribute("webkit-playsinline", "");
+      r.autoplay = true;
+      r.muted = true;                 /* gorsel garanti - ses ayri elemanda */
+      r.controls = false;
+      try { if (r.srcObject !== stream) r.srcObject = stream; } catch (e) {}
+      oynat(r);
+      gorselBekle(r);
+    }
+    var a = sesEl();
+    try { if (a.srcObject !== stream) a.srcObject = stream; } catch (e) {}
+    oynat(a);
   }
 
   /* ---------------- bitirme ---------------- */
@@ -197,7 +263,9 @@
     /* S.cand SILINMEZ - offer gelmeden once gelen candidate'lar korunur */
     pc.onicecandidate = function (e) { if (e.candidate) gonder({ t: "ice", c: e.candidate }); };
     pc.ontrack = function (e) {
-      if (e.streams && e.streams[0]) medyaBagla(e.streams[0]);
+      var st = (e.streams && e.streams[0]) ? e.streams[0] : null;
+      if (!st) { try { st = new MediaStream(); st.addTrack(e.track); } catch (x) { st = null; } }
+      if (st) medyaBagla(st);
     };
     pc.onconnectionstatechange = function () {
       if (!S.pc) return;
