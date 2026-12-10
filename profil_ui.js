@@ -29,6 +29,14 @@
     "#pfPower:hover{background:rgba(239,68,68,.26)}" +
     "#pfPower:active{transform:scale(.92)}" +
     "#pfPower svg{width:19px;height:19px;display:block}" +
+    /* --- kimlik blogu: baslikta ad + @kullanici adi --- */
+    "#profileModal .sheet-head h2{display:none!important}" +
+    ".pf-id{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:1px;line-height:1.15;margin-right:8px}" +
+    ".pf-id-name{font-size:15px;font-weight:600;color:#e8eef4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}" +
+    ".pf-id-user{font-size:12px;font-weight:500;color:#9aa9c2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}" +
+    /* --- sol menude isim kaldirildi (grup kur ikonunu kapatiyordu) --- */
+    ".side-head .me-info{display:none!important}" +
+    ".side-head .side-actions{margin-left:auto!important}" +
     /* --- dil ekrani --- */
     "html.p2p-has-lang #langScreen{display:none!important}";
 
@@ -171,8 +179,56 @@
     return n;
   }
 
+  /* ---------- kimlik: pencere basligi ---------- */
+  var ID = { name: "", user: "", loaded: false, busy: false };
+
+  function renderId() {
+    var m = document.getElementById("profileModal");
+    if (!m) return false;
+    var head = m.querySelector(".sheet-head");
+    if (!head) return false;
+    var box = document.getElementById("pfId");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "pfId"; box.className = "pf-id";
+      var h2 = head.querySelector("h2");
+      if (h2 && h2.parentNode === head) head.insertBefore(box, h2);
+      else head.insertBefore(box, head.firstChild);
+    }
+    var nm = box.querySelector(".pf-id-name");
+    if (!nm) { nm = document.createElement("div"); nm.className = "pf-id-name"; box.appendChild(nm); }
+    var us = box.querySelector(".pf-id-user");
+    if (!us) { us = document.createElement("div"); us.className = "pf-id-user"; box.appendChild(us); }
+    var n = ID.name || "\u2014";
+    if (nm.textContent !== n) nm.textContent = n;
+    var u = ID.user ? "@" + ID.user : "";
+    if (us.textContent !== u) us.textContent = u;
+    us.style.display = u ? "" : "none";
+    return true;
+  }
+
+  function loadId() {
+    var el = document.getElementById("meName");
+    var t = el ? (el.textContent || "").trim() : "";
+    if (t && t !== "\u2014") ID.name = t;
+    renderId();
+    if (ID.loaded || ID.busy) return;
+    var C = G.P2PCloud;
+    if (!C || typeof C.myProfile !== "function") return;
+    ID.busy = true;
+    try {
+      C.myProfile().then(function (p) {
+        ID.busy = false; ID.loaded = true;
+        if (!p) return;
+        if (p.full_name) ID.name = String(p.full_name).trim();
+        if (p.username) ID.user = String(p.username).trim().replace(/^@+/, "");
+        renderId();
+      }, function () { ID.busy = false; });
+    } catch (e) { ID.busy = false; }
+  }
+
   function boot() {
-    try { css(); ensureScreen(); addPower(); scrollRows(); } catch (e) {}
+    try { css(); ensureScreen(); addPower(); loadId(); scrollRows(); } catch (e) {}
   }
 
   var tries = 0;
@@ -196,5 +252,5 @@
     });
   } catch (e) {}
 
-  G.ProfilUI = { power: addPower, logout: doLogout, scroll: scrollRows, boot: boot };
+  G.ProfilUI = { power: addPower, logout: doLogout, scroll: scrollRows, boot: boot, identity: loadId };
 })();
