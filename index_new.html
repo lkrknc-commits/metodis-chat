@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="theme-color" content="#0b1220" />
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" href="icons/icon-192.png" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<link rel="stylesheet" href="style.css?v=3" />
+<title>P2P Smart Chat</title>
+
+<style>
+/* arama dugmeleri: renk ve aktif gorunum */
+.chat-tools .icon-btn > svg{width:20px;height:20px;display:block}
+.chat-tools #audioCallBtn{color:#22c55e;background:rgba(34,197,94,.14);border-color:rgba(34,197,94,.38)}
+.chat-tools #videoCallBtn{color:#3b82f6;background:rgba(59,130,246,.14);border-color:rgba(59,130,246,.38)}
+.chat-tools #audioCallBtn:hover{background:rgba(34,197,94,.26);color:#4ade80;border-color:rgba(34,197,94,.6)}
+.chat-tools #videoCallBtn:hover{background:rgba(59,130,246,.26);color:#60a5fa;border-color:rgba(59,130,246,.6)}
+.chat-tools #audioCallBtn:active,.chat-tools #videoCallBtn:active{transform:scale(.92)}
+</style>
+</head>
+<body data-theme="dark">
+<script>(function(){try{var K=["p2p_lang","p2pLang","lang","i18n_lang","metodis_lang","dil","p2p_lang_saved"],L=null,S=false,i,v;
+for(i=0;i<K.length;i++){try{v=localStorage.getItem(K[i])}catch(e){}if(v){L=v;break}}
+try{for(var k in localStorage){if(/^sb-.*auth-token/.test(k)||k==="p2p_account"||k==="p2p_session"){S=true;break}}}catch(e){}
+if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</script>
+<style>html.p2p-has-lang #langScreen{display:none!important}</style>
+
+
+<!-- ============ DİL SEÇİMİ ============ -->
+<section id="langScreen" class="screen active">
+  <div class="auth-card glass">
+    <img src="icons/icon-192.png" alt="logo" class="auth-logo" />
+    <h1>P2P Smart Chat</h1>
+    <p class="muted">Dilinizi seçin · Choose your language · Выберите язык · 选择语言</p>
+    <div class="auth-btns">
+      <button class="btn ghost lang-btn" data-lang="tr">Türkçe</button>
+      <button class="btn ghost lang-btn" data-lang="en">English</button>
+      <button class="btn ghost lang-btn" data-lang="ru">Русский</button>
+      <button class="btn ghost lang-btn" data-lang="zh">🇨🇳 中文</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ İLK KURULUM ============ -->
+<section id="onboardScreen" class="screen">
+  <div class="auth-card glass">
+    <div class="avatar-edit" id="onboardAvatarPick" title="Profil fotoğrafı">
+      <img id="onboardAvatar" alt="" />
+      <span class="avatar-plus">＋</span>
+    </div>
+    <h2 data-i18n="profileTitle">Profilinizi oluşturun</h2>
+    <label class="field">
+      <span data-i18n="nickLabel">Görünen ad</span>
+      <input id="onboardNick" maxlength="24" placeholder="Adınız" />
+    </label>
+    <label class="field">
+      <span data-i18n="phoneLabel">Telefon numarası (isteğe bağlı)</span>
+      <input id="onboardPhone" maxlength="20" inputmode="tel" placeholder="+90 5xx xxx xx xx" />
+    </label>
+    <p class="hint" data-i18n="phoneHint">Numaranız kimseyle paylaşılmaz; yalnızca QR kodunuz ve kimliğiniz üretilir.</p>
+    <button id="onboardSave" class="btn primary block" data-i18n="start">Başla</button>
+  </div>
+</section>
+
+<!-- ============ UYGULAMA ============ -->
+<section id="appScreen" class="screen">
+  <div class="app-shell">
+
+    <!-- ---------- SOL SÜTUN ---------- -->
+    <aside class="sidebar glass">
+      <header class="side-head">
+        <button class="pfp" id="profileBtn" title="Profil & Ayarlar">
+          <img id="meAvatar" alt="" />
+          <i class="pfp-dot" id="meStatusDot"></i>
+        </button>
+        <div class="me-info">
+          <div class="me-name" id="meName">—</div>
+          <div class="me-slogan" id="meSlogan"></div>
+        </div>
+        <div class="side-actions">
+          <button class="icon-btn" id="addContactBtn" data-i18n-title="addContact" title="Yeni Kişi Ekle">＋</button>
+          <button class="icon-btn" id="newGroupBtn" data-i18n-title="newGroup" title="Yeni Grup Kur">👥</button>
+          <button class="icon-btn" id="themeBtn" title="Tema">🌓</button>
+          <button class="icon-btn" id="lockBtn" title="Kilitle">🔒</button>
+        </div>
+      </header>
+
+      <div class="status-row">
+        <button class="status-chip" id="statusChip">
+          <i class="dot" id="statusChipDot"></i>
+          <span id="statusChipText">Müsait</span>
+          <span class="caret">▾</span>
+        </button>
+        <button class="chip-btn" id="myQrBtn" data-i18n="myQr">QR Kodum</button>
+      </div>
+
+      <div class="search-wrap">
+        <span class="search-ico">⌕</span>
+        <input id="chatSearch" data-i18n-ph="searchPh" placeholder="Sohbetlerde ara" />
+      </div>
+
+      <ul class="chat-list" id="chatList"></ul>
+
+      <footer class="side-foot">
+        <i id="netDot" class="net-dot"></i>
+        <span id="peerState">bağlanıyor…</span>
+      </footer>
+    </aside>
+
+    <!-- ---------- SOHBET ALANI ---------- -->
+    <main class="chat-pane glass" id="chatPane">
+      <div class="empty-state" id="emptyState">
+        <div class="empty-art">💬</div>
+        <h2>P2P Smart Chat</h2>
+        <p class="muted" data-i18n="emptyHint">Uçtan uca, sunucusuz mesajlaşma. Bir sohbet seçin ya da yeni bir kişi ekleyin.</p>
+      </div>
+
+      <div class="chat hidden" id="chatView">
+        <header class="chat-head">
+          <button class="icon-btn back-btn" id="backBtn" title="Geri">← Geri</button>
+          <button class="pfp sm" id="chatAvatarBtn">
+            <img id="chatAvatar" alt="" />
+            <i class="pfp-dot" id="chatStatusDot"></i>
+          </button>
+          <div class="chat-title">
+            <div class="nm" id="chatName">—</div>
+            <div class="sub" id="chatSub"></div>
+          </div>
+          <div class="chat-tools">
+            <button class="icon-btn" id="audioCallBtn" title="Sesli Arama"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></button>
+            <button class="icon-btn" id="videoCallBtn" title="Görüntülü Toplantı"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/></svg></button>
+            <button class="icon-btn" id="chatInfoBtn" title="Profil / Medya">ⓘ</button>
+            <button class="icon-btn" id="chatMenuBtn" title="Menü">⋯</button>
+          </div>
+        </header>
+
+        <div class="sched-strip hidden" id="schedStrip"></div>
+        <div class="messages" id="messages"></div>
+
+        <div class="reply-bar hidden" id="replyBar">
+          <div class="reply-txt"><b id="replyWho"></b><span id="replyBody"></span></div>
+          <button class="icon-btn" id="replyCancel">✕</button>
+        </div>
+
+        <div class="composer">
+          <button class="icon-btn" id="attachBtn" title="Dosya ekle">📎</button>
+          <div class="input-wrap">
+            <textarea id="msgInput" rows="1" data-i18n-ph="msgPh" placeholder="Mesaj yazın…"></textarea>
+          </div>
+          <button class="icon-btn" id="locPinBtn" title="Canlı Konum">📍</button>
+          <button class="icon-btn" id="scheduleBtn" title="Zamanla">⏰</button>
+          <button class="icon-btn" id="recordBtn" title="Ses kaydı">🎤</button>
+          <button class="send-btn" id="sendBtn" title="Gönder">➤</button>
+        </div>
+        <input type="file" id="fileInput" multiple hidden />
+      </div>
+    </main>
+  </div>
+</section>
+
+<!-- ============ MODAL: PROFİL & AYARLAR ============ -->
+<div class="modal hidden" id="profileModal">
+  <div class="sheet glass wide">
+    <header class="sheet-head">
+      <h2>Profil &amp; Ayarlar</h2>
+      <button class="icon-btn" data-close="profileModal">✕</button>
+    </header>
+    <nav class="tabs" id="profTabs">
+      <button class="tab active" data-tab="tabProfile">Profil</button>
+      <button class="tab" data-tab="tabSound">Konum &amp; Ses</button>
+      <button class="tab" data-tab="tabSec">Güvenlik</button>
+    </nav>
+    <div class="sheet-body">
+
+      <section class="tab-panel active" id="tabProfile">
+        <div class="prof-top">
+          <div class="avatar-edit big" id="profAvatarPick" title="Fotoğraf değiştir">
+            <img id="profAvatar" alt="" />
+            <span class="avatar-plus">📷</span>
+          </div>
+          <div class="prof-fields">
+            <label class="field"><span data-i18n="nickLabel">Görünen ad</span>
+              <input id="profNick" maxlength="24" /></label>
+            <label class="field"><span data-i18n="sloganLabel">Durum yazısı / Slogan</span>
+              <input id="profSlogan" maxlength="60" placeholder="Kısa bir not…" /></label>
+          </div>
+        </div>
+
+        <label class="field"><span data-i18n="phoneLabel">Telefon numarası</span>
+          <input id="profPhone" maxlength="20" inputmode="tel" placeholder="+90 5xx xxx xx xx" /></label>
+        <p class="hint" data-i18n="phoneHint">Numaranız kimseyle paylaşılmaz; yalnızca QR kodunuz ve kimliğiniz üretilir.</p>
+
+        <div class="qr-block">
+          <div class="qr-box" id="qrBox"><div class="qr-empty" id="qrEmpty">QR için telefon numaranızı girin</div></div>
+          <div class="qr-side">
+            <div class="label-mini">Kimliğim</div>
+            <div class="mono" id="myIdText">—</div>
+            <button class="btn ghost sm" id="copyIdBtn" data-i18n="copy">Kopyala</button>
+            <button class="btn ghost sm" id="shareQrBtn">QR Göster</button>
+          </div>
+        </div>
+
+        <div class="label-mini" data-i18n="statusLabel">Anlık durum</div>
+        <div class="status-picker" id="profStatusPicker">
+          <button class="st-opt" data-status="available"><i class="dot green"></i>Müsait</button>
+          <button class="st-opt" data-status="busy"><i class="dot yellow"></i>Yoğun</button>
+          <button class="st-opt" data-status="occupied"><i class="dot orange"></i>Meşgul</button>
+          <button class="st-opt" data-status="dnd"><i class="dot red"></i>Rahatsız Etmeyin</button>
+        </div>
+
+        <div class="row-between">
+          <span class="label-mini" data-i18n="themeLabel">Tema</span>
+          <div class="seg" id="themeSeg">
+            <button data-theme-val="dark">Koyu</button>
+            <button data-theme-val="light">Açık</button>
+          </div>
+        </div>
+        <div class="label-mini" style="margin-top:14px">Gizlilik</div>
+        <div class="row-between">
+          <span class="label-mini">Global aramada</span>
+          <select id="privSearchable" class="select-sm">
+            <option value="1">Görün</option>
+            <option value="0">Görünme</option>
+          </select>
+        </div>
+        <div class="row-between">
+          <span class="label-mini">E-postam görünsün</span>
+          <select id="privShowEmail" class="select-sm">
+            <option value="0">Kapalı</option>
+            <option value="1">Açık</option>
+          </select>
+        </div>
+        <div class="row-between">
+          <span class="label-mini">Telefonum görünsün</span>
+          <select id="privShowPhone" class="select-sm">
+            <option value="0">Kapalı</option>
+            <option value="1">Açık</option>
+          </select>
+        </div>
+        <div class="row-between">
+          <span class="label-mini">Görünürlük</span>
+          <select id="profPresence" class="select-sm">
+            <option value="online">Çevrimiçi (mavi tik)</option>
+            <option value="invisible">Görünmez (gri tik)</option>
+          </select>
+        </div>
+        <div class="row-between">
+          <span class="label-mini">Dil</span>
+          <select id="profLang" class="select-sm">
+            <option value="tr">Türkçe</option><option value="en">English</option><option value="ru">Русский</option>
+          </select>
+        </div>
+
+        <button class="btn primary block" id="profSave">Kaydet</button>
+      </section>
+
+      <section class="tab-panel" id="tabSound">
+        <div class="row-between card-line">
+          <div>
+            <div class="strong" data-i18n="liveLoc">Canlı Konumumu Paylaş</div>
+            <div class="hint" data-i18n="liveLocHint">Konumunuz 15–20 saniyede bir ekli kişilerle güncellenir.</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="locToggle" /><span></span></label>
+        </div>
+
+        <div class="label-mini" data-i18n="soundMsg">Mesaj Alma Sesi</div>
+        <div class="sound-row">
+          <select id="sndMsg" class="select-sm">
+            <option value="crystal">Kristal</option><option value="drop">Yumuşak Damla</option>
+            <option value="ping">Modern Ping</option><option value="silent">Sessiz</option>
+          </select>
+          <button class="btn ghost sm" data-preview="msg">▶ Dinle</button>
+        </div>
+
+        <div class="label-mini" data-i18n="soundCall">Sesli Arama Zil Sesi</div>
+        <div class="sound-row">
+          <select id="sndCall" class="select-sm">
+            <option value="corporate">Klasik Kurumsal</option><option value="wave">Dijital Dalga</option>
+            <option value="minimal">Minimal Melodi</option><option value="silent">Sessiz</option>
+          </select>
+          <button class="btn ghost sm" data-preview="call">▶ Dinle</button>
+        </div>
+
+        <div class="label-mini" data-i18n="soundVideo">Görüntülü Arama Zil Sesi</div>
+        <div class="sound-row">
+          <select id="sndVideo" class="select-sm">
+            <option value="meeting">Toplantı Çağrısı</option><option value="sapphire">Safir Zil</option>
+            <option value="dynamic">Dinamik Ton</option><option value="silent">Sessiz</option>
+          </select>
+          <button class="btn ghost sm" data-preview="video">▶ Dinle</button>
+        </div>
+        <p class="hint">Rahatsız Etmeyin modunda tüm sesler otomatik susturulur.</p>
+      </section>
+
+      <section class="tab-panel" id="tabSec">
+        <div class="row-between card-line">
+          <div>
+            <div class="strong">4 haneli hızlı PIN kilidi</div>
+            <div class="hint">Bilgisayardan kalkarken ekranı kilitler.</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="pinToggle" /><span></span></label>
+        </div>
+        <div class="pin-set-row">
+          <input id="pinInput" maxlength="4" inputmode="numeric" placeholder="••••" class="pin-input" />
+          <button class="btn ghost sm" id="pinSaveBtn">PIN Kaydet</button>
+        </div>
+        <div class="row-between card-line">
+          <div><div class="strong">Hareketsizlikte otomatik kilitle</div>
+            <div class="hint">3 dakika işlem yapılmazsa kilitlenir.</div></div>
+          <label class="switch"><input type="checkbox" id="autoLockToggle" /><span></span></label>
+        </div>
+
+        <div class="label-mini">Engellenenler</div>
+        <ul class="mini-list" id="blockedList"></ul>
+
+        <div class="label-mini">Hesabı sıfırla</div>
+        <button class="btn danger block" id="wipeBtn">Tüm verileri sil</button>
+      </section>
+
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL: YENİ KİŞİ ============ -->
+<div class="modal hidden" id="addContactModal">
+  <div class="sheet glass">
+    <header class="sheet-head"><h2>Yeni Kişi Ekle</h2>
+      <button class="icon-btn" data-close="addContactModal">✕</button></header>
+    <div class="sheet-body">
+      <label class="field"><span>Telefon numarası</span>
+        <input id="addPhone" maxlength="20" inputmode="tel" placeholder="+90 5xx xxx xx xx" /></label>
+      <p class="hint">Numara hiçbir yere kaydedilmez; yalnızca güvenli kimlik adresine dönüştürülür.</p>
+      <button class="btn primary block" id="addByPhoneBtn">Bağlantı isteği gönder</button>
+      <div class="or"><span>veya</span></div>
+      <button class="btn ghost block" id="scanQrBtn">⛶ QR kod okut</button>
+      <button class="btn ghost block" id="importContactsBtn">📇 Telefon rehberinden seç</button>
+      <div id="manualPhoneBox" class="hidden">
+        <label class="field"><span>Numaraları yapıştırın (her satıra veya virgülle bir numara)</span>
+          <textarea id="manualPhoneInput" rows="4" placeholder="+90 5xx xxx xx xx&#10;+90 5yy yyy yy yy"></textarea></label>
+        <button class="btn primary block" id="manualPhoneBtn">Eşleştir / Davet hazırla</button>
+      </div>
+      <ul class="pick-list" id="contactMatchList"></ul>
+      <video id="qrVideo" class="hidden" playsinline muted></video>
+      <div class="scan-hint hidden" id="scanHint">Kamerayı QR koda doğrultun…</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL: YENİ GRUP ============ -->
+<div class="modal hidden" id="newGroupModal">
+  <div class="sheet glass">
+    <header class="sheet-head"><h2>Yeni Grup Kur</h2>
+      <button class="icon-btn" data-close="newGroupModal">✕</button></header>
+    <div class="sheet-body">
+      <div class="group-head">
+        <div class="avatar-edit" id="groupAvatarPick">
+          <img id="groupAvatar" alt="" /><span class="avatar-plus">📷</span>
+        </div>
+        <label class="field grow"><span>Grup adı</span>
+          <input id="groupName" maxlength="32" placeholder="Ör. Tasarım Ekibi" /></label>
+      </div>
+      <div class="label-mini">Üyeler <span class="muted" id="groupCount">(0 seçili)</span></div>
+      <ul class="pick-list" id="groupMemberList"></ul>
+      <button class="btn primary block" id="createGroupBtn">Grubu Oluştur</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL: GELEN İSTEK ============ -->
+<div class="modal hidden" id="incomingReqModal">
+  <div class="sheet glass center">
+    <div class="avatar-lg" id="reqAvatar"></div>
+    <h2 id="reqName">—</h2>
+    <p class="muted">Size bağlantı isteği gönderdi.</p>
+    <div class="row gap">
+      <button class="btn danger grow" id="rejectBtn">Reddet</button>
+      <button class="btn primary grow" id="acceptBtn">Kabul Et</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL: KİŞİ / GRUP BİLGİSİ ============ -->
+<div class="modal hidden" id="infoModal">
+  <div class="sheet glass wide">
+    <header class="sheet-head"><h2 id="infoTitle">Profil</h2>
+      <button class="icon-btn" data-close="infoModal">✕</button></header>
+    <div class="sheet-body" id="infoBody"></div>
+  </div>
+</div>
+
+<!-- ============ MODAL: QR GÖSTER ============ -->
+<div class="modal hidden" id="qrModal">
+  <div class="sheet glass center narrow">
+    <header class="sheet-head"><h2>QR Kodum</h2>
+      <button class="icon-btn" data-close="qrModal">✕</button></header>
+    <div class="qr-box big" id="qrBoxBig"></div>
+    <p class="mono" id="qrIdText">—</p>
+    <p class="hint">Bu kodu okutan kişi size bağlantı isteği gönderebilir. Telefon numaranız kodda yer almaz.</p>
+  </div>
+</div>
+
+<!-- ============ MODAL: ZAMANLA ============ -->
+<div class="modal hidden" id="scheduleModal">
+  <div class="sheet glass">
+    <header class="sheet-head"><h2>⏰ Mesajı Zamanla</h2>
+      <button class="icon-btn" data-close="scheduleModal">✕</button></header>
+    <div class="sheet-body">
+      <div class="sched-preview" id="schedPreview"></div>
+      <div class="quick-row">
+        <button class="chip-btn" data-quick="10">10 dk sonra</button>
+        <button class="chip-btn" data-quick="60">1 saat sonra</button>
+        <button class="chip-btn" data-quick="tomorrow">Yarın 09:00</button>
+      </div>
+      <label class="field"><span>Tarih &amp; Saat</span>
+        <input type="datetime-local" id="schedDate" /></label>
+      <button class="btn primary block" id="schedConfirm">Zamanla</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL: ZAMANLANMIŞ LİSTE ============ -->
+<div class="modal hidden" id="schedListModal">
+  <div class="sheet glass">
+    <header class="sheet-head"><h2>⏰ Zamanlanmış Mesajlar</h2>
+      <button class="icon-btn" data-close="schedListModal">✕</button></header>
+    <div class="sheet-body" id="schedListBody"></div>
+  </div>
+</div>
+
+<!-- ============ GELEN ARAMA ============ -->
+<div class="modal hidden" id="incomingCallModal">
+  <div class="call-incoming glass">
+    <div class="pulse-ring"></div>
+    <div class="avatar-xl" id="incAvatar"></div>
+    <h2 id="incName">—</h2>
+    <p id="incKind" class="muted">Sesli arama</p>
+    <div class="row gap lg">
+      <button class="call-btn reject" id="incReject">✕</button>
+      <button class="call-btn accept" id="incAccept">📞️</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ GÖRÜŞME ODASI ============ -->
+<div class="call-overlay hidden" id="callOverlay">
+  <div class="call-stage" id="callStage">
+    <div class="video-grid" id="videoGrid"></div>
+    <div class="self-tile" id="selfTile" title="Sürükleyerek taşı · çift dokun ile yer değiştir">
+      <video id="selfVideo" autoplay muted playsinline></video>
+      <button class="self-swap" id="swapBtn" title="Karşı tarafın görüntüsüyle yer değiştir">⇄</button>
+      <div class="self-label">Siz</div>
+    </div>
+  </div>
+  <aside class="call-chat glass hidden" id="callChatPanel">
+    <header class="sheet-head"><h3>Toplantı Sohbeti</h3>
+      <button class="icon-btn" data-close-callchat="1">✕</button></header>
+    <div class="call-chat-list" id="callChatList"></div>
+    <div class="call-chat-input">
+      <input id="callChatInput" placeholder="Mesaj…" />
+      <button class="send-btn sm" id="callChatSend">➤</button>
+    </div>
+  </aside>
+  <header class="call-top">
+    <div class="call-info">
+      <span class="rec-dot"></span>
+      <span id="callTitle">Görüşme</span>
+      <span class="call-timer" id="callTimer">00:00</span>
+    </div>
+    <div class="call-top-right">
+      <select id="speakerSelect" class="select-xs hidden"></select>
+      <span class="zoom-label" id="zoomLabel">1.0x</span>
+      <button class="icon-btn" id="callMinBtn" title="Küçült">▾</button>
+    </div>
+  </header>
+  <footer class="call-bar">
+    <button class="cbtn" id="micBtn" title="Mikrofon">🎙️</button>
+    <button class="cbtn" id="camBtn" title="Kamera">📹️</button>
+    <button class="cbtn call-cam-btn" id="flipCamBtn" title="Kamera Değiştir (Ön / Arka)">🔄</button>
+    <button class="cbtn call-cam-btn" id="zoomOutBtn" title="Uzaklaştır">🔍-</button>
+    <button class="cbtn call-cam-btn" id="zoomInBtn" title="Yakınlaştır">🔍+</button>
+    <button class="cbtn call-cam-btn" id="fitBtn" title="Sığdır / Doldur">⛶ Doldur</button>
+    <button class="cbtn" id="speakerBtn" title="Hoparlör">🔊</button>
+    <button class="cbtn" id="shareBtn" title="Ekran paylaş">🖥️</button>
+    <button class="cbtn" id="handBtn" title="El kaldır">✋</button>
+    <button class="cbtn" id="callChatBtn" title="Sohbet">💬</button>
+    <button class="cbtn danger" id="hangupBtn" title="Ayrıl">📴</button>
+  </footer>
+</div>
+
+<!-- ============ KİLİT EKRANI ============ -->
+<div class="lock-screen hidden" id="lockScreen">
+  <div class="lock-box glass">
+    <div class="lock-ico">🔒</div>
+    <h2>Ekran kilitli</h2>
+    <p class="muted">Devam etmek için 4 haneli PIN girin</p>
+    <div class="pin-dots" id="pinDots"><i></i><i></i><i></i><i></i></div>
+    <div class="keypad" id="keypad">
+      <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+      <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+      <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+      <button data-k="clear">⌫</button><button data-k="0">0</button><button data-k="ok">✓</button>
+    </div>
+    <p class="pin-err" id="pinErr"></p>
+  </div>
+</div>
+
+<!-- ============ SOHBET MENÜSÜ ============ -->
+<div class="ctx-menu hidden" id="chatMenu">
+  <button data-m="info">Kişi / Grup Bilgisi</button>
+  <button data-m="mute">Sesi kapat / aç</button>
+  <button data-m="clear">Sohbeti temizle</button>
+  <button data-m="block" class="danger">Engelle</button>
+  <button data-m="remove" class="danger">Listeden sil</button>
+</div>
+
+
+<!-- ============ MODAL: KİŞİYİ SİL ONAYI ============ -->
+<div class="modal hidden" id="deleteContactModal">
+  <div class="sheet glass narrow">
+    <header class="sheet-head"><h2>Kişiyi Listeden Sil</h2>
+      <button class="icon-btn" data-close="deleteContactModal">✕</button></header>
+    <div class="sheet-body">
+      <p class="confirm-txt">Bu kişiyi listenizden silmek istediğinize emin misiniz? Ayrıca bu kişiyi engellemek ister misiniz?</p>
+      <div class="confirm-row">
+        <button class="btn ghost" id="delOnlyBtn">Sadece Sil</button>
+        <button class="btn danger" id="delBlockBtn">Sil ve Engelle</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL: MESAJ SİL (BENDEN / HERKESTEN) ============ -->
+<div class="modal hidden" id="deleteMsgModal">
+  <div class="sheet glass narrow">
+    <header class="sheet-head"><h2>Mesajı Sil</h2>
+      <button class="icon-btn" id="delMsgCancelBtn">✕</button></header>
+    <div class="sheet-body">
+      <p class="confirm-txt">Bu mesaj karşı taraftan da silinsin mi?</p>
+      <div class="confirm-row">
+        <button class="btn ghost" id="delMsgMeBtn">Benden Sil</button>
+        <button class="btn danger" id="delMsgAllBtn">Herkesten Sil</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL: HARİTA (Canlı Konum) ============ -->
+<div class="modal hidden" id="locMapModal">
+  <div class="sheet glass wide">
+    <header class="sheet-head"><h2>Canlı Konum</h2>
+      <button class="icon-btn" data-close="locMapModal">✕</button></header>
+    <div class="sheet-body">
+      <iframe id="locMapFrame" class="loc-frame" loading="lazy" title="Harita"></iframe>
+      <div class="confirm-row">
+        <a id="locOpenGoogle" class="btn ghost" target="_blank" rel="noopener">Google Haritalar</a>
+        <a id="locOpenYandex" class="btn ghost" target="_blank" rel="noopener">Yandex Haritalar</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL: GRUP YÖNETİMİ ============ -->
+<div class="modal hidden" id="groupMgrModal">
+  <div class="sheet glass wide">
+    <header class="sheet-head"><h2 id="groupMgrTitle">Grup Üyeleri</h2>
+      <button class="icon-btn" data-close="groupMgrModal">✕</button></header>
+    <div class="sheet-body" id="groupMgrBody"></div>
+  </div>
+</div>
+
+<!-- ============ GÖRSEL GÖRÜNTÜLEYİCİ ============ -->
+<div class="lightbox hidden" id="lightbox">
+  <button class="icon-btn close-lb" id="lbClose">✕</button>
+  <img id="lbImg" alt="" />
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="cloud.js"></script>
+<script src="native_bridge.js"></script>
+<script src="i18n.js"></script>
+<script src="open_in_app.js"></script>
+<script src="complaints.js"></script>
+  <script src="admin_chat.js"></script>
+<script src="install_icons.js"></script>
+  <script src="app.js"></script>
+<script src="features_6_7_10.js"></script>
+<script src="invite.js"></script>
+<script src="auth_pair.js"></script>
+<script src="discover.js"></script>
+<script src="translate.js"></script>
+<script src="share_msg.js"></script>
+<script src="notify_logout.js"></script>
+<script src="rec_desc.js"></script>
+  <script src="ui_extras.js"></script>
+  <script src="status_row.js"></script>
+  <script src="status_fix.js"></script>
+  <script src="notif_test.js"></script>
+  <script src="notif_real.js"></script>
+  <script src="push_client.js"></script>
+  <script src="user_call.js"></script>
+  <script src="izin.js"></script>
+  <script src="chat_fixes.js"></script>
+  <script src="kanal_kontrol.js"></script>
+  <script src="link_fix.js"></script>
+  <script src="media_fix.js"></script>
+<script src="call_v2.js?v=20261211"></script>
+  <script src="rehber_tab.js?v=2"></script>
+  <script src="profil_ui.js?v=3"></script>
+</body>
+</html>
