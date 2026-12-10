@@ -22,14 +22,20 @@
   })();
   let DEVKEY = DEV;
   window.__p2pDeviceKey = DEV;
-  const ICE = {
-    iceServers: [
+  const ICE = (function () {
+    var p = {};
+    try { p = window.P2P_CONFIG || {}; } catch (e) {}
+    var list = [
       { urls: "stun:stun.l.google.com:19302" },
-      { urls: "stun:stun1.l.google.com:19302" }
-      // farklı şehir/NAT için TURN ekleyin:
-      // { urls: "turn:turn.sunucunuz.com:3478", username: "u", credential: "p" }
-    ]
-  };
+      { urls: "stun:stun1.l.google.com:19302" },
+      { urls: "stun:stun.cloudflare.com:3478" }
+    ];
+    if (p.turnUrl && p.turnUser && p.turnPass) {
+      list.push({ urls: p.turnUrl, username: p.turnUser, credential: p.turnPass });
+      if (p.turnUrl2) list.push({ urls: p.turnUrl2, username: p.turnUser, credential: p.turnPass });
+    }
+    return { iceServers: list, iceCandidatePoolSize: 4 };
+  })();
   const IDCHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
   /* ---------------- kısayol / yardımcı ---------------- */
@@ -2155,26 +2161,39 @@
   }
   function mediaCall(pid) {
     if (!S.peer || !CALL.stream) return;
-    function _dev() {
-      try { const l = devicesFor(pid) || []; return l.length ? l[0] : null; } catch (e) { return null; }
+    var cands = [], i = 0, done = false;
+    function build() {
+      var d = [];
+      try { d = devicesFor(pid) || []; } catch (e) {}
+      var out = d.map(function (k) { return peerIdFor(pid, k); });
+      out.push(PREFIX + pid);
+      return out.filter(function (x, j, a) { return x && a.indexOf(x) === j; });
     }
-    function _dial(dev) {
-      const t = dev ? peerIdFor(pid, dev) : PREFIX + pid;
-      const c = S.peer.call(t, CALL.stream, { metadata: { cid: CALL.cid } });
-      if (c) { CALL.calls[pid] = c; wireCall(c, pid); }
-      return c;
-    }
-    const d = _dev();
-    _dial(d);
-    if (!d) {
-      // cihaz kimligi henuz bilinmiyor: RPC tamamlaninca bir kez daha dene
+    function attempt() {
+      if (done || !S.peer) return;
+      if (i === 0) cands = build();
+      if (i >= cands.length) return;
+      var id = cands[i++];
+      var c = null;
+      try { c = S.peer.call(id, CALL.stream, { metadata: { cid: CALL.cid } }); } catch (e) { return attempt(); }
+      if (!c) return attempt();
+      CALL.calls[pid] = c;
+      wireCall(c, pid);
+      c.on("stream", function () { done = true; });
+      var stop = false;
+      function next() { if (stop || done) return; stop = true; if (i < cands.length) setTimeout(attempt, 200); }
+      c.on("error", next);
+      c.on("close", next);
       setTimeout(function () {
-        const d2 = _dev();
-        if (!d2) return;
-        const old = CALL.calls[pid];
-        if (old) { try { old.__retried = 1; } catch (e) {} }
-        _dial(d2);
-      }, 900);
+        if (done || stop) return;
+        try { if (c.open) return; } catch (e) {}
+        stop = true;
+        if (i < cands.length) attempt();
+      }, 2600);
+    }
+    attempt();
+    if (!cands.length) {
+      setTimeout(function () { if (!done) { i = 0; attempt(); } }, 900);
     }
   }
   function onMediaCall(c) {

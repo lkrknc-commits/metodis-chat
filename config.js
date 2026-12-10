@@ -2,8 +2,19 @@
 window.P2P_CONFIG = {
   url: "https://uvzopmkttkcrtdlrkhmw.supabase.co",
   anonKey: "sb_publishable_1v5ZT00uGpJ7j444aDWkBw_PlMfAThF",
-  // Telegram botu (yalnızca herkese açık kullanıcı adı; token sunucuda saklanır)
   telegramBot: "metodis_p2p_2026_bot",
-  // Arka plan bildirimleri (Capacitor/APK) için; web'de boş bırakılabilir
-  pushEnabled: false
+  pushEnabled: false,
+
+  /* ---- TURN (mobil veride arama icin gerekli) ----
+     metered.ca -> TURN Server: 3 deger. Bos ise yalnizca STUN kullanilir.
+     Örnek:
+       turnUrl : "turn:global.relay.metered.ca:443",
+       turnUrl2: "turn:global.relay.metered.ca:80",
+       turnUser: "kullanici",
+       turnPass: "sifre"
+  */
+  turnUrl: "",
+  turnUrl2: "",
+  turnUser: "",
+  turnPass: ""
 };

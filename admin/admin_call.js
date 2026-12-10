@@ -13,9 +13,20 @@
   var ICE = { iceServers: [
     { urls: "stun:stun.l.google.com:19302" },
     { urls: "stun:stun1.l.google.com:19302" },
-    { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
-    { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" }
+    { urls: "stun:stun.cloudflare.com:3478" },
+    { urls: "stun:stun.nextcloud.com:3478" }
   ] };
+
+  /* TURN yapilandirmasi: config.js icine su 3 satiri ekleyin (ucretsiz hesap -> metered.ca)
+       turnUrl:"turn:global.relay.metered.ca:443", turnUser:"KULLANICI", turnPass:"SIFRE"
+     Verilmezse yalnizca STUN calisir: ayni wifi'de arama olur, mobil veride olmaz. */
+  (function () {
+    var k = {}; try { k = window.P2P_CONFIG || {}; } catch (e) {}
+    if (!k.turnUrl || !k.turnUser || !k.turnPass) return;
+    var u = k.turnUser, c = k.turnPass;
+    ICE.iceServers.push({ urls: [k.turnUrl, k.turnUrl.replace(":443", ":80")], username: u, credential: c });
+    ICE.iceServers.push({ urls: k.turnUrl.replace("turn:", "turns:"), username: u, credential: c });
+  })();
 
   var C = null;
   function cfg() { try { return window.P2P_CONFIG || {}; } catch (e) { return {}; } }

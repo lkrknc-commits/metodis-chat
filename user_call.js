@@ -8,12 +8,20 @@
 (function () {
   "use strict";
 
-  var ICE = { iceServers: [
-    { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-    { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
-    { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" }
-  ] };
+  var ICE = (function () {
+    var p = {};
+    try { p = window.P2P_CONFIG || {}; } catch (e) {}
+    var l = [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" },
+      { urls: "stun:stun.cloudflare.com:3478" }
+    ];
+    if (p.turnUrl && p.turnUser && p.turnPass) {
+      l.push({ urls: p.turnUrl, username: p.turnUser, credential: p.turnPass });
+      if (p.turnUrl2) l.push({ urls: p.turnUrl2, username: p.turnUser, credential: p.turnPass });
+    }
+    return { iceServers: l, iceCandidatePoolSize: 4 };
+  })();
 
   var C = null, UID = null, INVCH = null;
   var S = { pc: null, stream: null, ch: null, room: null, cand: [], ring: null, t0: 0, timer: null, muted: false };
