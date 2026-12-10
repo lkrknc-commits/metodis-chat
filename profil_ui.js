@@ -37,6 +37,10 @@
     /* --- sol menude isim kaldirildi (grup kur ikonunu kapatiyordu) --- */
     ".side-head .me-info{display:none!important}" +
     ".side-head .side-actions{margin-left:auto!important}" +
+    /* --- profil penceresi: isim satirindaki ad/@kullanici adi kaldirildi, dugmeler sola kaydi --- */
+    "#profTopBar .prof-topbar-me{display:none!important}" +
+    "#profTopBar{justify-content:flex-start!important}" +
+    "#profQuick{justify-content:flex-start!important;margin-left:0!important}" +
     /* --- dil ekrani --- */
     "html.p2p-has-lang #langScreen{display:none!important}";
 
