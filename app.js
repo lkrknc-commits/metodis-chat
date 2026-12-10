@@ -508,6 +508,8 @@
   }
   const cloudOn = id => !!(window.__p2pCloudOnline && window.__p2pCloudOnline[id]);
   const online = id => !!(S.conns[id] && S.conns[id].open) || cloudOn(id);
+  /* arama P2P ister; bulut "cevrimici" bilgisi aramayi ENGELLEMEMELI (baglanti kurulur) */
+  const reachable = id => !!id && id !== P.id;
   const profOf = id => contacts[id] || { id, nick: (id || "").slice(0, 6), status: "available" };
 
   function attachConn(conn) {
@@ -754,18 +756,51 @@
   };
   window.__p2pBroadcast = function (obj) { try { broadcast(obj); return true; } catch (e) { return false; } };
   window.__p2pCallPeers = function () { return Object.keys(CALL.calls || {}); };
+  function _qSend(conn, obj) {
+    if (!conn) return false;
+    if (conn.open) { try { conn.send(obj); return true; } catch (e) {} }
+    conn._sendQ = conn._sendQ || [];
+    conn._sendQ.push(obj);
+    if (!conn._qBound) {
+      conn._qBound = true;
+      conn.on("open", function () {
+        var l = conn._sendQ || []; conn._sendQ = [];
+        l.forEach(function (o) { try { conn.send(o); } catch (e) {} });
+      });
+    }
+    return true;
+  }
+  function _dialTargets(id) {
+    var out = [];
+    try { (devicesFor(id) || []).forEach(function (t) { if (t && t !== curPeerId() && out.indexOf(t) < 0) out.push(t); }); } catch (e) {}
+    var plain = PREFIX + id;
+    if (out.indexOf(plain) < 0) out.push(plain);
+    return out;
+  }
   function sendTo(id, obj) {
-    let sent = false;
-    const m = S.peers[id];
+    if (!id) return false;
+    var sent = false;
+    var m = S.peers[id];
     if (m) {
-      Object.keys(m).forEach(pid => {
-        const c = m[pid];
+      Object.keys(m).forEach(function (pid) {
+        var c = m[pid];
         if (c && c.open) { try { c.send(obj); sent = true; } catch (e) {} }
       });
     }
     if (!sent) {
-      const c = S.conns[id];
-      if (c && c.open) { try { c.send(obj); sent = true; } catch (e) {} }
+      var c2 = S.conns[id];
+      if (c2 && c2.open) { try { c2.send(obj); sent = true; } catch (e) {} }
+    }
+    if (!sent && S.peer && S.peer.open && id !== P.id) {
+      _dialTargets(id).forEach(function (t) {
+        if (sent) return;
+        var c = S.byPeer[t];
+        if (!c) {
+          try { c = S.peer.connect(t, { reliable: true, serialization: "json" }); attachConn(c); }
+          catch (e) { c = null; }
+        }
+        if (_qSend(c, obj)) sent = true;
+      });
     }
     return sent;
   }
@@ -1381,7 +1416,7 @@
       const fid = uid();
       const rec = { id: fid, chatId: cid, name: file.name, size: file.size, mime: file.type || "application/octet-stream", blob: file, ts: Date.now() };
       await storeFile(rec);
-      const recips = chatRecipients(cid).filter(online);
+      const recips = chatRecipients(cid).filter(reachable);
       let ok = false;
       for (const r of recips) { if (await sendFileTo(r, cid, file, { reply: S.replyTo })) ok = true; }
       pushMsg(cid, { id: uid(), me: true, type: "file", name: file.name, size: file.size, mime: rec.mime,
@@ -2072,7 +2107,7 @@
   };
   async function startCall(kind) {
     const cid = S.activeChat; if (!cid) return;
-    const recips = chatRecipients(cid).filter(online);
+    const recips = chatRecipients(cid).filter(reachable);
     if (!recips.length) return toast(T("onlineOnly"), "err");
     if (CALL.on) return;
     const stream = await getMedia(kind);
@@ -2165,7 +2200,7 @@
     function build() {
       var d = [];
       try { d = devicesFor(pid) || []; } catch (e) {}
-      var out = d.map(function (k) { return peerIdFor(pid, k); });
+      var out = d.slice();                    /* devicePeers TAM peer id dondurur */
       out.push(PREFIX + pid);
       return out.filter(function (x, j, a) { return x && a.indexOf(x) === j; });
     }

@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Metodis B2B Chat — Yönetim</title>
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<!-- GİRİŞ -->
+<section id="loginView" class="authw">
+  <div class="card login-card">
+    <img src="../icons/icon-192.png" alt="" class="logo">
+    <h1>Metodis B2B Chat</h1>
+    <p class="sub">Yönetim paneli · yetkili giriş</p>
+    <label class="f"><span>E-posta</span><input id="lgMail" type="email" autocomplete="username" placeholder="admin@ornek.com" spellcheck="false"></label>
+    <label class="f"><span>Şifre</span><input id="lgPass" type="password" autocomplete="current-password" placeholder="••••••••"></label>
+    <button class="btn primary" id="lgGo">Giriş Yap</button>
+    <p class="err hidden" id="lgErr"></p>
+    <p class="tiny">Bu alan yalnızca <b>admin</b> rolündeki hesaplara açıktır.</p>
+  </div>
+</section>
+
+<!-- PANEL -->
+<section id="adminView" class="hidden">
+  <header class="top">
+    <div class="brand"><img src="../icons/icon-192.png" alt=""><b>Metodis</b><span>Yönetim</span></div>
+    <div class="who"><span id="whoMail"></span><button class="btn ghost xs" id="lgOut">Çıkış</button></div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="users">Kullanıcılar</button>
+    <button class="tab" data-tab="notify">Bildirim</button>
+    <button class="tab" data-tab="version">Sürüm</button>
+    <button class="tab" data-tab="settings">Ayarlar</button>
+  </nav>
+
+  <main>
+    <!-- KULLANICILAR -->
+    <section class="pane" id="pane-users">
+      <div class="stats" id="stats"></div>
+      <div class="row">
+        <input id="uSearch" placeholder="Kullanıcı adı, e-posta veya isim ara…" class="grow">
+        <button class="btn ghost xs" id="uReload">Yenile</button>
+      </div>
+      <div class="tablewrap"><table id="uTable">
+        <thead><tr><th>Kullanıcı</th><th>E-posta</th><th>Durum</th><th>Rol</th><th>İşlem</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </section>
+
+    <!-- BİLDİRİM -->
+    <section class="pane hidden" id="pane-notify">
+      <h3>Tüm kullanıcılara bildirim</h3>
+      <label class="f"><span>Başlık</span><input id="nTitle" maxlength="60" placeholder="Örn. Yeni sürüm yayında"></label>
+      <label class="f"><span>Mesaj</span><textarea id="nBody" rows="3" maxlength="400" placeholder="Kullanıcıların göreceği metin"></textarea></label>
+      <button class="btn primary" id="nSend">Gönder</button>
+      <p class="tiny">Uygulama açık olan kullanıcılara <b>anında</b> düşer (Realtime). Kapalı uygulamaya sistem bildirimi göndermek FCM/APK gerektirir; o kullanıcı uygulamayı açınca görür.</p>
+      <h3>Son gönderilenler</h3>
+      <div id="nList" class="mini"></div>
+    </section>
+
+    <!-- SÜRÜM -->
+    <section class="pane hidden" id="pane-version">
+      <h3>Yeni sürüm yayınla</h3>
+      <div class="row">
+        <input id="vVer" placeholder="1.2.3" class="w120">
+        <input id="vUrl" placeholder="APK / indirme adresi (https://…)" class="grow">
+      </div>
+      <label class="f"><span>Notlar</span><textarea id="vNotes" rows="2" placeholder="Neler değişti?"></textarea></label>
+      <label class="chk"><input type="checkbox" id="vForce"> <span>Zorunlu güncelleme</span></label>
+      <button class="btn primary" id="vAdd">Yayınla</button>
+      <h3>Sürümler</h3>
+      <div id="vList" class="mini"></div>
+    </section>
+
+    <!-- AYARLAR -->
+    <section class="pane hidden" id="pane-settings">
+      <h3>Görüşme limitleri</h3>
+      <div class="row">
+        <label class="f w160"><span>Maks. süre (dakika)</span><input id="sCallMax" type="number" min="1" max="600"></label>
+        <label class="f w160"><span>Maks. katılımcı</span><input id="sParts" type="number" min="2" max="50"></label>
+      </div>
+      <h3>Özellikler</h3>
+      <div class="grid2">
+        <label class="chk"><input type="checkbox" id="fVideo"> <span>Görüntülü görüşme</span></label>
+        <label class="chk"><input type="checkbox" id="fVoice"> <span>Sesli görüşme</span></label>
+        <label class="chk"><input type="checkbox" id="fRecord"> <span>Kayıt izni</span></label>
+        <label class="chk"><input type="checkbox" id="fStatus"> <span>Durum (status)</span></label>
+        <label class="chk"><input type="checkbox" id="fTr"> <span>Canlı çeviri</span></label>
+        <label class="chk"><input type="checkbox" id="fFiles"> <span>Dosya paylaşımı</span></label>
+        <label class="chk"><input type="checkbox" id="fQr"> <span>QR eşleştirme</span></label>
+      </div>
+      <h3>Metinler</h3>
+      <label class="f"><span>Karşılama mesajı</span><input id="tWelcome" maxlength="200"></label>
+      <label class="f"><span>Bakım / duyuru bandı</span><input id="tMaint" maxlength="200"></label>
+      <h3>Görünüm</h3>
+      <label class="f"><span>Ek CSS (siteye uygulanır)</span><textarea id="tCss" rows="5" spellcheck="false" placeholder=":root{--accent:#5ab0ff}"></textarea></label>
+      <button class="btn primary" id="sSave">Ayarları Kaydet</button>
+      <p class="tiny">Bu CSS tüm kullanıcı arayüzüne uygulanır. Yalnızca admin yazabildiği için güvenlidir; yine de hatalı CSS arayüzü bozabilir.</p>
+    </section>
+  </main>
+  <div id="toast" class="toast hidden"></div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../config.js"></script>
+<script src="inbox.js"></script>
+<script src="admin.js"></script>
+<script src="admin_call.js"></script>
+</body>
+</html>
