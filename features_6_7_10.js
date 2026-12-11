@@ -546,7 +546,8 @@
       markViewed(x);
       stopTimer(); if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
       if (url) URL.revokeObjectURL(url);
-      url = URL.createObjectURL(x.blob);
+      if (!x || (!x.blob && !x.url)) { stage.innerHTML = '<div class="sv-loading">Durum yuklenemedi</div>'; return; }
+      url = x.url ? x.url : URL.createObjectURL(x.blob);
       stage.innerHTML = x.kind === "video"
         ? '<video src="' + url + '" playsinline muted></video>'
         : '<img src="' + url + '" alt="">';

@@ -287,7 +287,7 @@
       ".st-opt .dot.yellow{background:#eab308}" +
       ".st-opt .dot.orange{background:#f97316}" +
       ".st-opt .dot.red{background:#ef4444}" +
-      ".avatar-edit{display:block!important}" +
+      ".pfp>img,#meAvatar{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:cover!important;border-radius:50%!important;display:block!important}" +".pfp{overflow:hidden!important;border-radius:50%!important}" +".pfp.pf-has-st{overflow:visible!important}" +".st-avatar-wrap{position:relative!important;overflow:hidden!important;border-radius:50%!important}" +".st-avatar-wrap>img{width:100%!important;height:100%!important;object-fit:cover!important;border-radius:50%!important;display:block!important}" +".chat-item .pfp>img{width:100%!important;height:100%!important;object-fit:cover!important;border-radius:50%!important}" +".avatar-edit{display:block!important}" +
       ".avatar-edit>img,.avatar-edit>.avatar-fallback{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;margin:0!important;border-radius:50%!important;object-fit:cover!important;max-width:none!important}" +
       ".avatar-edit>img:not([src]),.avatar-edit>img[src=\"\"]{display:none!important}" +
       ".avatar-edit.pf-hasimg>.avatar-fallback{display:none!important}" +
@@ -326,7 +326,7 @@
       var contacts = {};
       try { contacts = JSON.parse(localStorage.getItem("p2p_contacts") || "{}") || {}; } catch (e) {}
       function srt(a, b) { return (a.ts || 0) - (b.ts || 0); }
-      AV.list = (arr || []).filter(function (x) { return (!x.owner || x.owner === me) && avAlive(x); }).sort(srt);
+      AV.list = (arr || []).filter(function (x) { return (!x.owner || x.owner === me) && avAlive(x) && (x.blob || x.media_path || x.url); }).sort(srt);
       if (!AV.list.length) {
         /* sahip alani farkli yazilmis olabilir: baskasinin durumlari rehberde vardir, benimki yoktur */
         AV.list = (arr || []).filter(function (x) { return avAlive(x) && !contacts[x.owner]; }).sort(srt);
@@ -355,7 +355,7 @@
       var F = G.P2PFeat;
       if (!(list && list.length && F && typeof F.openStatusViewer === "function" && typeof F.getStatusRec === "function")) { avPhoto(); return; }
       Promise.all(list.map(function (x) { return F.getStatusRec(x.id).catch(function () { return null; }); })).then(function (recs) {
-        var full = (recs || []).filter(function (r) { return r && r.blob; }).sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+        var full = (recs || []).filter(function (r) { return r && (r.blob || r.media_path || r.url); }).sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
         if (!full.length) { avPhoto(); return; }
         try { F.openStatusViewer(avMyId(), full); } catch (e) { avPhoto(); }
       });
