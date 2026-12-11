@@ -1,4 +1,4 @@
-/* status_row.js — v3
+/* status_row.js — v4
    Sohbetler listesinin ustune WhatsApp tarzi "Durumlar" seridi.
    v2 yenilikleri:
      - 24 saatten eski durumlar seritte GORUNMEZ (suresi dolan otomatik duser)
@@ -34,7 +34,9 @@
       "white-space:nowrap;text-align:center;color:var(--fg-mute,#9db0c9)}" +
       ".stc.mine .stc-lbl{color:var(--fg,#e6edf7);font-weight:600}" +
       ".stc.plain .stc-av{border:0}" +
-      ".stc.seen .stc-lbl{opacity:.72}";
+      ".stc.seen .stc-lbl{opacity:.72}" +
+      ".stc-busy{opacity:.55}" +
+      ".stc-busy .stc-ring{filter:grayscale(.4)}";
     document.head.appendChild(s);
   }
 
@@ -80,6 +82,48 @@
     return true;
   }
 
+  /* ---- dogrudan acma: Durum sekmesine gecmeden, buluttan o kisinin durumlarini cek ---- */
+  function openOwnerDirect(ownerId) {
+    return new Promise(function (resolve) {
+      var F = G.P2PFeat, C = G.P2PCloud;
+      if (!F || !F.openStatusViewer || !C || !C.configured || !C.configured()) return resolve(false);
+      C.friendStatuses().then(function (rows) {
+        var mine = me().id || "";
+        var list = (rows || []).filter(function (r) {
+          return r && r.owner_id === ownerId && r.media_path && alive({
+            ts: r.created_at ? new Date(r.created_at).getTime() : 0,
+            expires_at: r.expires_at || null });
+        });
+        if (!list.length) return resolve(false);
+        list.sort(function (a, b) {
+          return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+        });
+        var out = [], i = 0;
+        (function step() {
+          if (i >= list.length) return finish();
+          var r = list[i++];
+          C.signedUrl(r.media_path).then(function (u) {
+            if (u) out.push({
+              id: r.id, owner: r.owner_id, kind: r.media_type,
+              url: u, mime: r.media_type, name: "",
+              ts: new Date(r.created_at).getTime(),
+              expiresAt: new Date(r.expires_at).getTime(),
+              viewers: r.views || r.viewers || [],
+              reactions: [], comments: [], cloud: true
+            });
+            step();
+          }).catch(function () { step(); });
+        })();
+        function finish() {
+          if (!out.length) return resolve(false);
+          try { F.openStatusViewer(ownerId, out); resolve(true); }
+          catch (e) { resolve(false); }
+        }
+      }).catch(function () { resolve(false); });
+      setTimeout(function () { resolve(false); }, 9000);
+    });
+  }
+
   function build(data) {
     var box = document.getElementById("stStrip");
     if (!box) return;
@@ -94,7 +138,8 @@
 
 
     (data.others || []).forEach(function (o) {
-      var viewed = o.ids.filter(function (id) { return !!seen[id]; }).length;
+      var srv = o.srv || {};
+      var viewed = o.ids.filter(function (id) { return !!seen[id] || !!srv[id]; }).length;
       var all = viewed >= o.count && o.count > 0;
       h += '<button class="stc' + (all ? " seen" : "") + '" data-owner="' + esc(o.id) + '" title="' + esc(o.name) + '">' +
              '<span class="stc-ring">' +
@@ -122,13 +167,25 @@
         } else {
           var id = b.dataset.owner;
           var o = (data.others || []).filter(function (z) { return z.id === id; })[0];
-          if (o) markSeen(o.ids);                     /* acinca izlendi say */
-          goStatus(function () {
-            var row = document.querySelector('.st-row[data-owner="' + id + '"]');
-            if (!row) return false;
-            row.click(); return true;
-          });
-          setTimeout(function () { try { refresh(); } catch (e) {} }, 2500);
+          if (b._busy) return;
+          b._busy = 1; b.classList.add("stc-busy");
+          function done() { b._busy = 0; b.classList.remove("stc-busy"); }
+          openOwnerDirect(id).then(function (ok) {
+            if (ok) {
+              if (o) markSeen(o.ids);                 /* gercekten acildi -> izlendi */
+              setTimeout(function () { done(); try { refresh(); } catch (e) {} }, 350);
+              return;
+            }
+            /* yedek: Durum sekmesindeki satiri ac */
+            if (o) markSeen(o.ids);
+            done();
+            goStatus(function () {
+              var row = document.querySelector('.st-row[data-owner="' + id + '"]');
+              if (!row) return false;
+              row.click(); return true;
+            });
+            setTimeout(function () { try { refresh(); } catch (e) {} }, 2500);
+          }).catch(done);
         }
       };
     });
@@ -164,17 +221,20 @@
                       ts: r.created_at ? new Date(r.created_at).getTime() : 0,
                       expires_at: r.expires_at || null };
           if (!alive(row)) return;                       /* 24 saat gectiyse gosterme */
-          var o = map[id] || (map[id] = { id: id, count: 0, ids: [],
+          var o = map[id] || (map[id] = { id: id, count: 0, ids: [], srv: {},
             name: (r.owner && (r.owner.nick || r.owner.username)) || "Kullanıcı",
             avatar: (r.owner && r.owner.avatar) || "", latest: 0 });
           o.count++; if (r.id) o.ids.push(r.id);
+          /* sunucu tarafi izleme kaydi (varsa) — cihaz defteriyle birlestirilir */
+          var sv = r.views || r.viewers || null;
+          if (r.id && sv && sv.length && p.id && sv.indexOf(p.id) >= 0) o.srv[r.id] = 1;
           o.latest = Math.max(o.latest, row.ts);
         });
         /* siralama: izlenmemis -> kismi -> tamamen izlenmis */
         var seen = seenMap();
         out.others = Object.keys(map).map(function (k) {
           var o = map[k];
-          o.viewed = o.ids.filter(function (id) { return !!seen[id]; }).length;
+          o.viewed = o.ids.filter(function (id) { return !!seen[id] || !!o.srv[id]; }).length;
           o.rank = o.count > 0 && o.viewed >= o.count ? 2 : (o.viewed > 0 ? 1 : 0);
           return o;
         }).sort(function (a, b) {
