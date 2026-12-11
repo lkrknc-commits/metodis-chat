@@ -272,6 +272,21 @@
       "#pfRing svg{width:100%!important;height:100%!important;display:block}" +
       ".side-head .pfp .pfp-dot{z-index:3}" +
       ".side-head .pfp.pf-has-st .pfp-dot{border:0!important;right:0;bottom:0}" +
+      ".avatar-edit,#profAvatar,.pfp{position:relative!important}" +
+      ".avatar-edit{overflow:hidden!important;border-radius:50%!important;display:block!important;aspect-ratio:1/1!important}" +
+      ".avatar-edit>img,.avatar-edit>.avatar-fallback,#profAvatar>img{max-width:100%!important;max-height:100%!important;overflow:hidden!important}" +
+      "#profAvatar{overflow:hidden!important;border-radius:50%!important}" +
+      ".pfp-dot.p2p-dot-off{background:#9ca3af!important}" +
+      ".pfp-dot.p2p-dot-bg{background:#f59e0b!important}" +
+      ".pfp-dot.p2p-dot-av{background:#22c55e!important}" +
+      ".pfp-dot.p2p-dot-busy{background:#eab308!important}" +
+      ".pfp-dot.p2p-dot-occ{background:#f97316!important}" +
+      ".pfp-dot.p2p-dot-dnd{background:#ef4444!important}" +
+      ".st-opt .dot{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:6px}" +
+      ".st-opt .dot.green{background:#22c55e}" +
+      ".st-opt .dot.yellow{background:#eab308}" +
+      ".st-opt .dot.orange{background:#f97316}" +
+      ".st-opt .dot.red{background:#ef4444}" +
       ".avatar-edit{display:block!important}" +
       ".avatar-edit>img,.avatar-edit>.avatar-fallback{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;margin:0!important;border-radius:50%!important;object-fit:cover!important;max-width:none!important}" +
       ".avatar-edit>img:not([src]),.avatar-edit>img[src=\"\"]{display:none!important}" +
@@ -537,4 +552,201 @@
     ensure(null);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
+})();
+
+/* ---- varlik noktasi: musaitlik secimi + uygulama durumu ile senkron ---- */
+(function () {
+  var MAP = { available: "av", busy: "busy", occupied: "occ", dnd: "dnd" };
+  function sinif(status, hidden) {
+    if (hidden) return "p2p-dot-bg";
+    if (status === "dnd") return "p2p-dot-dnd";
+    return "p2p-dot-" + (MAP[status] || "av");
+  }
+  function boya(el, status, hidden) {
+    if (!el) return;
+    var cls = ["p2p-dot-off", "p2p-dot-bg", "p2p-dot-av", "p2p-dot-busy", "p2p-dot-occ", "p2p-dot-dnd"];
+    for (var i = 0; i < cls.length; i++) el.classList.remove(cls[i]);
+    el.classList.add(sinif(status, hidden));
+  }
+  function kendiDurumu() {
+    try {
+      var P = window.P2PState && window.P2PState.P;
+      if (!P) { try { P = JSON.parse(localStorage.getItem("p2p_profile_v2") || "null"); } catch (e) {} }
+      return (P && P.status) || "available";
+    } catch (e) { return "available"; }
+  }
+  function tazele() {
+    var hidden = !!document.hidden;
+    var st = kendiDurumu();
+    boya(document.getElementById("meStatusDot"), st, hidden);
+    window.__p2pDotRenk = function (status) { return sinif(status, false); };
+    window.__p2pDotRenkUzak = function (online, status) {
+      if (!online) return "p2p-dot-off";
+      return sinif(status || "available", false);
+    };
+  }
+  document.addEventListener("visibilitychange", tazele);
+  setInterval(tazele, 2000);
+  if (document.readyState !== "loading") tazele();
+  else document.addEventListener("DOMContentLoaded", tazele);
+  window.P2PDot = { tazele: tazele, sinif: sinif, boya: boya, kendiDurumu: kendiDurumu };
+})();
+
+/* ==========================================================
+   EK: Musaitlik/presence SUNUCUYA yazma + nokta renkleri + DND arama kilidi
+   - Ekleyici (additive). Mevcut hicbir fonksiyon silinmedi.
+   - Sunucu: p2p_set_avail / p2p_avail_of (SQL ile kurulur)
+   ========================================================== */
+(function () {
+  "use strict";
+  if (window.__p2pAvailLoaded) return;
+  window.__p2pAvailLoaded = true;
+
+  var C = { available: "#22c55e", busy: "#eab308", occupied: "#f97316",
+            dnd: "#ef4444", bg: "#f59e0b", off: "#9ca3af" };
+  var NAMES = { available: "Müsait", busy: "Yoğun", occupied: "Meşgul", dnd: "Rahatsız Etmeyin" };
+  var OFF_MS = 90000;
+
+  function rpc(fn, args) {
+    try { if (window.P2PCloud && typeof P2PCloud.rpc === "function") return P2PCloud.rpc(fn, args); } catch (e) {}
+    return Promise.resolve(null);
+  }
+  function prof() { try { return JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}; } catch (e) { return {}; } }
+  function myStatus() { var s = prof().status; return NAMES[s] ? s : "available"; }
+  function myId() { return prof().id || ""; }
+  function isBg() { return document.visibilityState === "hidden"; }
+
+  function selfColor() {
+    var s = myStatus();
+    if (s === "dnd") return C.dnd;
+    if (isBg()) return C.bg;
+    return C[s] || C.available;
+  }
+  function selfLabel() { return isBg() ? "Arka planda" : (NAMES[myStatus()] || "Müsait"); }
+
+  function paintSelf() {
+    var col = selfColor();
+    ["meStatusDot", "chatStatusDot"].forEach(function (id) {
+      var d = document.getElementById(id); if (!d) return;
+      try { d.style.background = col; d.style.boxShadow = "0 0 0 2px rgba(0,0,0,.18)"; } catch (e) {}
+    });
+    try {
+      document.querySelectorAll("#profileBtn .p2p-self-dot, #profAvatar .p2p-self-dot").forEach(function (d) {
+        d.style.background = col;
+      });
+    } catch (e) {}
+    var chip = document.getElementById("statusChipText");
+    if (chip && chip.textContent && chip.textContent.trim() && document.getElementById("meSlogan")) {
+      try { document.getElementById("meSlogan").title = selfLabel(); } catch (e) {}
+    }
+  }
+
+  var sentKey = "";
+  function pushAvail(force) {
+    var s = myStatus(), bg = isBg(), key = s + "|" + bg;
+    if (!force && key === sentKey) return;
+    sentKey = key;
+    rpc("p2p_set_avail", { p_avail: s, p_bg: bg });
+  }
+
+  /* ---- arkadas noktalari: sohbet listesi ---- */
+  var peerCache = {};
+  function peerColor(id) {
+    var p = peerCache[id];
+    if (!p) return null;
+    var seen = p.last_seen ? new Date(p.last_seen).getTime() : 0;
+    var online = !!p.is_online || (Date.now() - seen < OFF_MS);
+    if (!online) return C.off;
+    if (p.avail === "dnd") return C.dnd;
+    if (p.bg) return C.bg;
+    return C[p.avail] || C.available;
+  }
+  function paintPeers() {
+    try {
+      document.querySelectorAll(".chat-item[data-cid]").forEach(function (li) {
+        var cid = li.dataset.cid; if (!cid || cid.indexOf("g:") === 0) return;
+        var col = peerColor(cid); if (!col) return;
+        var dot = li.querySelector(".chat-dot"); if (!dot) return;
+        dot.style.background = col;
+      });
+    } catch (e) {}
+  }
+  function refreshPeers() {
+    var ids = [];
+    try {
+      document.querySelectorAll(".chat-item[data-cid]").forEach(function (li) {
+        var cid = li.dataset.cid;
+        if (cid && cid.indexOf("g:") !== 0 && ids.indexOf(cid) < 0) ids.push(cid);
+      });
+    } catch (e) {}
+    var me = myId(); if (me && ids.indexOf(me) < 0) ids.push(me);
+    if (!ids.length) return;
+    rpc("p2p_avail_of", { p_users: ids }).then(function (rows) {
+      if (!rows) return;
+      var arr = Array.isArray(rows) ? rows : (rows.data || []);
+      arr.forEach(function (r) {
+        if (!r || !r.id) return;
+        peerCache[r.id] = { is_online: r.is_online, last_seen: r.last_seen, avail: r.avail, bg: !!r.bg };
+      });
+      if (me) { var m = peerCache[me]; if (m && m.avail) {} }
+      paintPeers();
+    }).catch(function () {});
+  }
+
+  /* ---- DND: arama kilidi (arayan taraf) ---- */
+  function guardCall() {
+    var api = window.P2PCallV2;
+    if (!api || api.__dndWrapped) return;
+    var orig = api.ara;
+    if (typeof orig !== "function") return;
+    api.ara = function () {
+      var args = Array.prototype.slice.call(arguments);
+      var uid = "";
+      for (var i = 0; i < args.length; i++) { if (typeof args[i] === "string") { uid = args[i]; break; } }
+      var col = uid ? peerColor(uid) : null;
+      var p = uid ? peerCache[uid] : null;
+      if (p && p.avail === "dnd") {
+        try { alert("Bu kişi 'Rahatsız Etmeyin' modunda. Yalnızca mesaj gönderebilirsiniz, arama yapılamaz."); } catch (e) {}
+        return;
+      }
+      return orig.apply(api, args);
+    };
+    api.__dndWrapped = true;
+  }
+
+  function tick() { paintSelf(); refreshPeers(); pushAvail(false); }
+  function boot() {
+    guardCall();
+    paintSelf();
+    try { if (window.P2PCloud && P2PCloud.presenceMap) {} } catch (e) {}
+    /* musaitlik listesi: app.js isleyicisini BOZMAZ, ek dinleyici */
+    try {
+      document.querySelectorAll("#profStatusPicker .st-opt").forEach(function (b) {
+        if (b.__availHooked) return;
+        b.__availHooked = true;
+        b.addEventListener("click", function () {
+          setTimeout(function () { paintSelf(); pushAvail(true); }, 30);
+        });
+      });
+    } catch (e) {}
+    document.addEventListener("visibilitychange", function () {
+      paintSelf(); pushAvail(true); refreshPeers();
+    });
+    window.addEventListener("focus", function () { paintSelf(); pushAvail(true); });
+    window.addEventListener("blur", function () { paintSelf(); pushAvail(true); });
+    window.addEventListener("beforeunload", function () { rpc("p2p_set_avail", { p_avail: myStatus(), p_bg: true }); });
+    setInterval(tick, 4000);
+    setTimeout(tick, 600);
+  }
+
+  window.P2PAvail = {
+    self: function () { return { status: myStatus(), bg: isBg(), color: selfColor(), label: selfLabel() }; },
+    peers: function () { return peerCache; },
+    push: function () { pushAvail(true); },
+    refresh: refreshPeers,
+    color: function (s) { return C[s] || C.available; }
+  };
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
 })();
