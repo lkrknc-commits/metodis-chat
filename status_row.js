@@ -1,4 +1,4 @@
-/* status_row.js — v2
+/* status_row.js — v3
    Sohbetler listesinin ustune WhatsApp tarzi "Durumlar" seridi.
    v2 yenilikleri:
      - 24 saatten eski durumlar seritte GORUNMEZ (suresi dolan otomatik duser)
@@ -61,7 +61,13 @@
 
   function goStatus(then) {
     try { G.P2PFeat.showTab("status"); } catch (e) { return; }
-    setTimeout(function () { try { then(); } catch (e) {} }, 320);
+    var n = 0;
+    (function tick() {
+      var ok = false;
+      try { ok = then() === true; } catch (e) { ok = false; }
+      if (ok) return;
+      if (++n < 30) setTimeout(tick, 220);      /* Durum sekmesi buluta soruyor; satir gec gelir */
+    })();
   }
 
   /* ---- 24 saat filtresi ---- */
@@ -108,9 +114,10 @@
         ev.stopPropagation(); ev.preventDefault();
         if (b.dataset.own) {
           goStatus(function () {
-            if (!mine.length) return;            /* durum yok -> sadece Durum sekmesi acilir */
+            if (!mine.length) return true;
             var row = document.getElementById("stMine");
-            if (row) row.click();
+            if (!row) return false;
+            row.click(); return true;
           });
         } else {
           var id = b.dataset.owner;
@@ -118,9 +125,10 @@
           if (o) markSeen(o.ids);                     /* acinca izlendi say */
           goStatus(function () {
             var row = document.querySelector('.st-row[data-owner="' + id + '"]');
-            if (row) row.click();
+            if (!row) return false;
+            row.click(); return true;
           });
-          setTimeout(function () { try { refresh(); } catch (e) {} }, 1800);
+          setTimeout(function () { try { refresh(); } catch (e) {} }, 2500);
         }
       };
     });

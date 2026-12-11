@@ -267,8 +267,9 @@
     var s = document.createElement("style"); s.id = "pfAvCss";
     s.textContent =
       ".side-head .pfp.pf-has-st{border-color:transparent!important}" +
-      "#pfRing{position:absolute;left:-3px;top:-3px;width:52px;height:52px;pointer-events:none;z-index:1}" +
-      "#pfRing svg{width:52px;height:52px;display:block}" +
+      "#profileBtn{position:relative!important;overflow:visible!important}" +
+      "#pfRing{position:absolute;left:-3px;top:-3px;right:-3px;bottom:-3px;pointer-events:none;z-index:1;display:flex;align-items:center;justify-content:center}" +
+      "#pfRing svg{width:100%!important;height:100%!important;display:block}" +
       ".side-head .pfp .pfp-dot{z-index:3}" +
       ".side-head .pfp.pf-has-st .pfp-dot{border:0!important;right:0;bottom:0}" +
       ".avatar-edit{display:block!important}" +
@@ -291,7 +292,10 @@
     var b = document.getElementById("profileBtn"); if (!b) return;
     var F = G.P2PFeat, n = AV.list.length, r = document.getElementById("pfRing");
     if (!n || !F || !F.ringSVG) { if (r) r.remove(); b.classList.remove("pf-has-st"); return; }
+    b.style.position = "relative"; b.style.overflow = "visible";
+    b.style.setProperty("position", "relative", "important");
     if (!r) { r = document.createElement("span"); r.id = "pfRing"; b.appendChild(r); }
+    r.style.cssText = "position:absolute;left:-3px;top:-3px;right:-3px;bottom:-3px;pointer-events:none;z-index:1;display:flex;align-items:center;justify-content:center";
     if (r.dataset.k !== String(n)) { r.innerHTML = F.ringSVG(n, 0, 52); r.dataset.k = String(n); }
     b.classList.add("pf-has-st");
   }
@@ -302,8 +306,14 @@
     AV.busy = true;
     return Promise.resolve().then(function () { return F.listMyStatuses(); }).then(function (arr) {
       var me = avMyId();
-      AV.list = (arr || []).filter(function (x) { return (!x.owner || x.owner === me) && avAlive(x); })
-        .sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+      var contacts = {};
+      try { contacts = JSON.parse(localStorage.getItem("p2p_contacts") || "{}") || {}; } catch (e) {}
+      function srt(a, b) { return (a.ts || 0) - (b.ts || 0); }
+      AV.list = (arr || []).filter(function (x) { return (!x.owner || x.owner === me) && avAlive(x); }).sort(srt);
+      if (!AV.list.length) {
+        /* sahip alani farkli yazilmis olabilir: baskasinin durumlari rehberde vardir, benimki yoktur */
+        AV.list = (arr || []).filter(function (x) { return avAlive(x) && !contacts[x.owner]; }).sort(srt);
+      }
       avRing();
       return AV.list;
     }).catch(function () { return AV.list; }).then(function (l) { AV.busy = false; return l; });
@@ -389,4 +399,140 @@
   } catch (e) {}
 
   G.ProfilUI = { avatar: avClick, photo: avPhoto, openProfile: avOpenProfile, power: addPower, logout: doLogout, scroll: scrollRows, boot: boot, identity: loadId, side: sideId };
+})();
+
+/* ================= v10 emniyet katmani =================
+   - kendi durumun bulutta ise de avatar halkasi cikar
+   - Durum sekmesindeki "Durumum +" alani her durumda bulunur
+   - durum izleyici hata verirse sessiz kalmaz
+   Hicbir mevcut fonksiyon degistirilmez; yalnizca sarmalar/ekler. */
+(function () {
+  "use strict";
+  var G = window, done = {}, lastItems = [], busy = false;
+
+  function meProf() { try { return JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}; } catch (e) { return {}; } }
+  function toast(t, k) { try { if (typeof G.toast === "function") G.toast(t, k || "err"); } catch (e) {} }
+
+  function wrapFeature() {
+    var F = G.P2PFeat; if (!F || done.list) return false;
+    done.list = 1;
+
+    /* kendi durumlari: once yerel, bos ise bulut (arkadas durumlari icinde kendi id'm) */
+    if (typeof F.listMyStatuses === "function") {
+      var orig = F.listMyStatuses;
+      F.listMyStatuses = function () {
+        return Promise.resolve().then(function () { return orig.apply(F, arguments); }).then(function (arr) {
+          arr = arr || [];
+          var me = meProf().id || "";
+          if (arr.length || !me || !G.P2PCloud || !G.P2PCloud.configured()) return arr;
+          return Promise.resolve().then(function () { return G.P2PCloud.friendStatuses(); }).then(function (rows) {
+            var out = [], seen = {};
+            (rows || []).forEach(function (r) {
+              if (r.owner_id !== me || seen[r.id]) return; seen[r.id] = 1;
+              out.push({ id: r.id, kind: r.media_type, name: "", ts: new Date(r.created_at).getTime(),
+                         expiresAt: new Date(r.expires_at).getTime(), cloud: true });
+            });
+            return out.length ? out : arr;
+          }).catch(function () { return arr; });
+        }).catch(function () { return []; });
+      };
+    }
+
+    /* izleyici hata verirse gorunur olsun */
+    if (typeof F.openStatusViewer === "function") {
+      var ov = F.openStatusViewer;
+      F.openStatusViewer = function () {
+        try { return ov.apply(F, arguments); }
+        catch (e) { toast("Durum acilamadi: " + (e && e.message ? e.message : e)); }
+      };
+    }
+    return true;
+  }
+
+  function fullRecs(ids) {
+    var F = G.P2PFeat;
+    if (!F || typeof F.getStatusRec !== "function") return Promise.resolve([]);
+    return Promise.all(ids.map(function (id) { return Promise.resolve().then(function () { return F.getStatusRec(id); }).catch(function () { return null; }); }))
+      .then(function (a) { return a.filter(Boolean); });
+  }
+
+  function isStatusPanel(p) {
+    if (!p) return false;
+    if (p.querySelector(".st-row[data-owner]")) return true;
+    var t = p.querySelector(".st-section-title");
+    return !!(t && /Son Güncellemeler|Durumum/i.test(t.textContent || ""));
+  }
+
+  function ownRow() {
+    var prof = meProf(), F = G.P2PFeat;
+    var av = prof.avatar || "";
+    var n = lastItems.length;
+    var ring = (n && F && F.ringSVG) ? F.ringSVG(n, 0, 56) : "";
+    var sub = n ? (n + " durum") : "Durum ekleyin";
+    var h = '<div class="st-row mine" id="stMine" data-p2p-own="1">' +
+      '<div class="st-avatar-wrap" style="position:relative;width:56px;height:56px;flex:none">' + ring +
+      '<div class="st-avatar" style="position:absolute;inset:6px;border-radius:50%;overflow:hidden;background:var(--surface-3,#1b2942);display:flex;align-items:center;justify-content:center;font-weight:700">' +
+      (av ? '<img src="' + av.replace(/"/g, "&quot;") + '" alt="" style="width:100%;height:100%;object-fit:cover;display:block">' : "🙂") + "</div>" +
+      '<span class="st-plus" data-p2p-add="1" style="position:absolute;right:-2px;bottom:-2px;width:20px;height:20px;border-radius:50%;background:#25d366;color:#fff;font-size:15px;line-height:19px;text-align:center;font-weight:700;border:2px solid #0b1220;z-index:3;display:block">＋</span>' +
+      "</div>" +
+      '<div class="st-info" style="flex:1;min-width:0"><div class="st-name">Durumum</div><div class="st-sub">' + sub + "</div></div>" +
+      (n ? '<button class="btn ghost xs" data-p2p-manage="1">Yönet</button>' : "") + "</div>";
+    var d = document.createElement("div");
+    d.innerHTML = '<div class="st-section-title" data-p2p-own-title="1">Durumum</div>' + h;
+    var frag = document.createDocumentFragment();
+    while (d.firstChild) frag.appendChild(d.firstChild);
+    return frag;
+  }
+
+  function wireMine(row) {
+    if (!row || row.__wired) return; row.__wired = 1;
+    row.addEventListener("click", function (ev) {
+      var F = G.P2PFeat; if (!F) return;
+      if (ev.target.closest("[data-p2p-add],[data-p2p-manage]")) return;
+      ev.stopPropagation();
+      var ids = lastItems.map(function (x) { return x.id; });
+      if (!ids.length) { if (F.openAddStatusMenu) F.openAddStatusMenu(); return; }
+      fullRecs(ids).then(function (recs) {
+        if (!recs.length) { if (F.openAddStatusMenu) F.openAddStatusMenu(); return; }
+        var me = meProf().id || "";
+        F.openStatusViewer(me, recs.sort(function (a, b) { return a.ts - b.ts; }));
+        setTimeout(function () { try { if (G.StatusRow) G.StatusRow.refresh(); } catch (e) {} }, 900);
+      });
+    }, true);
+    var add = row.querySelector("[data-p2p-add]");
+    if (add) add.addEventListener("click", function (ev) { ev.stopPropagation(); ev.preventDefault(); if (G.P2PFeat.openAddStatusMenu) G.P2PFeat.openAddStatusMenu(); }, true);
+  }
+
+  function ensure(panel) {
+    var F = G.P2PFeat;
+    if (!F || typeof F.listMyStatuses !== "function") return;
+    if (busy) return; busy = true;
+    Promise.resolve().then(function () { return F.listMyStatuses(); }).then(function (arr) {
+      busy = false; lastItems = arr || [];
+      var p = panel || document.getElementById("tabPanel");
+      if (!p || !isStatusPanel(p)) return;
+      if (p.querySelector("#stMine")) { wireMine(p.querySelector("#stMine")); return; }
+      var anchor = null;
+      var titles = p.querySelectorAll(".st-section-title");
+      for (var i = 0; i < titles.length; i++) if (/Son Güncellemeler/i.test(titles[i].textContent || "")) { anchor = titles[i]; break; }
+      p.insertBefore(ownRow(), anchor || p.firstChild);
+      wireMine(p.querySelector("#stMine"));
+    }).catch(function () { busy = false; });
+  }
+
+  function boot() {
+    if (!wrapFeature()) { setTimeout(boot, 500); return; }
+    var obs = new MutationObserver(function (m) {
+      for (var i = 0; i < m.length; i++) {
+        if (m[i].target && m[i].target.id === "tabPanel") { ensure(m[i].target); return; }
+      }
+      ensure(document.getElementById("tabPanel"));
+    });
+    var p = document.getElementById("tabPanel");
+    if (p) obs.observe(p, { childList: true });
+    setTimeout(function () { try { obs.observe(document.body, { childList: true, subtree: false }); } catch (e) {} }, 1000);
+    setInterval(function () { try { ensure(null); } catch (e) {} }, 2500);
+    ensure(null);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 })();

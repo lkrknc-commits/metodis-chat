@@ -216,10 +216,10 @@
     const myAvatar = (LS.get("p2p_profile_v2", {}) || {}).avatar || "";
     let h = '<div class="st-section-title">Durumum (My Status)</div>';
     h += '<div class="st-row mine" id="stMine">' +
-         '<div class="st-avatar-wrap">' +
+         '<div class="st-avatar-wrap" style="position:relative">' +
            (myItems.length ? ringSVG(myItems.length, 0, 56) : "") +
            '<div class="st-avatar">' + (myAvatar ? '<img src="' + esc(myAvatar) + '" alt="">' : "🙂") + "</div>" +
-           '<span class="st-plus" data-act="addStatus">＋</span>' +
+           '<span class="st-plus" data-act="addStatus" style="position:absolute;right:-2px;bottom:-2px;width:20px;height:20px;border-radius:50%;background:#25d366;color:#fff;font-size:15px;line-height:18px;text-align:center;font-weight:700;border:2px solid #0b1220;z-index:3;display:block">＋</span>' +
          "</div>" +
          '<div class="st-info"><div class="st-name">Durumum</div>' +
          '<div class="st-sub">' + (myItems.length ? myItems.length + " durum · " + timeAgo(Math.max(...myItems.map(z => z.ts))) : "Durum ekleyin") + "</div></div>" +
@@ -230,11 +230,12 @@
     if (!owners.length) h += '<div class="empty-list">Henüz güncelleme yok</div>';
     owners.forEach(o => {
       const list = byOwner[o].sort((a, b) => a.ts - b.ts);
-      const viewed = list.filter(x => (x.viewers || []).includes(mine)).length;
+      let sm = {}; try { sm = (window.StatusRow && StatusRow.seen) ? StatusRow.seen() : {}; } catch (e1) {}
+      const viewed = list.filter(x => (x.viewers || []).includes(mine) || !!sm[x.id]).length;
       const c = contacts[o] || {};
       const latest = list[list.length - 1];
       h += '<div class="st-row" data-owner="' + esc(o) + '">' +
-           '<div class="st-avatar-wrap">' + ringSVG(list.length, viewed, 56) +
+           '<div class="st-avatar-wrap" style="position:relative">' + ringSVG(list.length, viewed, 56) +
            '<div class="st-avatar">' + (c.avatar ? '<img src="' + esc(c.avatar) + '" alt="">' : esc((c.nick || "?").slice(0, 1).toUpperCase())) + "</div></div>" +
            '<div class="st-info"><div class="st-name">' + esc(c.nick || o) + '</div>' +
            '<div class="st-sub">' + timeAgo(latest.ts) + " · " + list.length + " medya</div></div></div>";
@@ -243,7 +244,13 @@
 
     panel.querySelectorAll("[data-act='addStatus']").forEach(b => b.onclick = e => { e.stopPropagation(); openAddStatusMenu(); });
     panel.querySelectorAll("[data-act='manageStatus']").forEach(b => b.onclick = () => manageMyStatus(myItems));
-    panel.querySelectorAll(".st-row[data-owner]").forEach(r => r.onclick = () => openStatusViewer(r.dataset.owner, byOwner[r.dataset.owner]));
+    panel.querySelectorAll(".st-row[data-owner]").forEach(r => r.onclick = () => {
+      const l = byOwner[r.dataset.owner] || [];
+      try { if (window.StatusRow && StatusRow.markSeen) StatusRow.markSeen(l.map(x => x.id)); } catch (e1) {}
+      openStatusViewer(r.dataset.owner, l);
+      setTimeout(() => { try { renderStatusTab(); } catch (e2) {} }, 700);
+      setTimeout(() => { try { if (window.StatusRow) StatusRow.refresh(); } catch (e3) {} }, 1000);
+    });
     try { decorateChatRings(); } catch (e) {}
     const mineRow = panel.querySelector("#stMine");
     if (mineRow) mineRow.onclick = e => {
