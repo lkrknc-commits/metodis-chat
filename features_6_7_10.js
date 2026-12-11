@@ -661,7 +661,7 @@
     if (typeof window.__p2pSendTo === "function") window.__p2pSendTo(owner, payload);
     // sohbette durum alıntılı mesaj (karşı taraf da görsün diye aynı paket)
     if (typeof window.__p2pSendTo === "function")
-      window.__p2pSendTo(owner, { t: isEmoji ? "status-reply" : "status-reply", sid: x.id, text: text, ts: now, emoji: isEmoji ? text : "" });
+      window.__p2pSendTo(owner, { t: "status-reply", sid: x.id, text: text, ts: now, emoji: isEmoji ? text : "", kind: x.kind || "image", mime: x.mime || "", cap: x.text || x.caption || "", exp: x.expiresAt || x.expires_at || (now + 86400000), path: x.media_path || x.mediaPath || x.path || "", url: x.url || x.signed || "" });
     toastMsg(isEmoji ? "Tepki gönderildi " + text : "Yorum gönderildi", "ok");
   }
 
