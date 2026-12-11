@@ -511,6 +511,10 @@
     function markViewed(x) {
       if (owner === mine) return;
       x.views = x.views || [];
+      try {
+        if (window.P2PCloud && window.P2PCloud.markViewed && x.id)
+          window.P2PCloud.markViewed(x.id).catch(() => {});
+      } catch (e) {}
       if (!x.views.some(v => v.by === mine)) {
         x.views.push({ by: mine, ts: Date.now() });
         x.viewers = (x.viewers || []).concat([mine]);
@@ -541,7 +545,7 @@
         return;
       }
       if (i + 1 < list.length) show(i + 1);
-      else if (vid || true) restartCurrent();     // son medya: baştan başlat
+      else close();                              // son durum bitti: pencere kapansın
     }
     function prev() {
       const vid = stage.querySelector("video");
@@ -658,6 +662,10 @@
     const mine = ((LS.get("p2p_profile_v2", {}) || {}).id || "");
     const isEmoji = REACTIONS.indexOf(text) >= 0;
     const now = Date.now();
+    try {
+      if (window.P2PCloud && window.P2PCloud.react && x.id)
+        window.P2PCloud.react(x.id, { emoji: isEmoji ? text : "", comment: isEmoji ? "" : text }).catch(() => {});
+    } catch (e) {}
     // yerel kopyaya da işle
     if (isEmoji) {
       x.reactions = (x.reactions || []).filter(r => r.by !== mine);
@@ -698,40 +706,79 @@
     if (document.getElementById("stInsight")) document.getElementById("stInsight").remove();
     const contacts = LS.get("p2p_contacts", {});
     const profile = LS.get("p2p_profile_v2", {}) || {};
-    const views = (x.views || (x.viewers || []).map(id => ({ by: id, ts: x.ts }))).slice().sort((a, b) => (b.ts || 0) - (a.ts || 0));
-    const reactions = x.reactions || [], comments = x.comments || [];
-    const byOf = id => {
-      if (id === profile.id) return { nick: profile.nick || "Siz", username: profile.username || "", avatar: profile.avatar || "" };
-      const c = contacts[id] || {};
-      return { nick: c.nick || c.username || id.slice(0, 10), username: c.username || "", avatar: c.avatar || "" };
-    };
-    const avatar = p => p.avatar ? '<img src="' + esc(p.avatar) + '" alt="">' : '<div class="avatar-fallback">' + esc((p.nick || "?").slice(0, 1).toUpperCase()) + "</div>";
-    const rows = views.map(v => {
-      const p = byOf(v.by);
-      const r = reactions.filter(z => z.by === v.by).map(z => z.emoji).join(" ");
-      const cm = comments.filter(z => z.by === v.by).map(z => z.text);
-      return '<div class="ins-row"><div class="avatar">' + avatar(p) + "</div>" +
-        '<div class="ins-info"><div class="ins-name">' + esc(p.nick) + (p.username ? ' <span class="ins-u">@' + esc(p.username) + "</span>" : "") + "</div>" +
-        '<div class="ins-sub">' + (v.ts ? timeStrShort(v.ts) : "") + "</div>" +
-        (r ? '<div class="ins-react">' + esc(r) + "</div>" : "") +
-        cm.map(t => '<div class="ins-cmt">💬 ' + esc(t) + "</div>").join("") +
-        "</div></div>";
-    }).join("");
-    const unreacted = reactions.filter(r => !views.some(v => v.by === r.by));
     const panel = document.createElement("div");
     panel.id = "stInsight"; panel.className = "status-viewer insights";
     panel.innerHTML = '<div class="ins-head"><button class="sv-btn" data-close>← Geri</button>' +
-      '<span class="sv-who">👁️ İzleyenler (' + views.length + ' Kişi)</span><span style="width:64px"></span></div>' +
-      '<div class="ins-body">' +
-        (views.length ? rows : '<div class="empty-list">Henüz kimse izlemedi</div>') +
-        (unreacted.length ? '<div class="st-section-title">Tepkiler</div>' + unreacted.map(r => {
-          const p = byOf(r.by);
-          return '<div class="ins-row"><div class="avatar">' + avatar(p) + '</div><div class="ins-info"><div class="ins-name">' + esc(p.nick) + '</div><div class="ins-react">' + esc(r.emoji) + "</div></div></div>";
-        }).join("") : "") +
-      "</div>";
+      '<span class="sv-who" data-who>👁️ İzleyenler (0 Kişi)</span><span style="width:64px"></span></div>' +
+      '<div class="ins-body" data-body><div class="empty-list">Yükleniyor…</div></div>';
     document.body.appendChild(panel);
     panel.querySelector("[data-close]").onclick = () => panel.remove();
+
+    const avatarHTML = p => p.avatar ? '<img src="' + esc(p.avatar) + '" alt="">'
+      : '<div class="avatar-fallback">' + esc(String(p.nick || "?").slice(0, 1).toUpperCase()) + "</div>";
+    const byOf = (id, prof) => {
+      if (prof && (prof.nick || prof.full_name || prof.username || prof.avatar || prof.avatar_url))
+        return { nick: prof.nick || prof.full_name || prof.username || String(id || "").slice(0, 10),
+                 username: prof.username || "", avatar: prof.avatar_url || prof.avatar || "" };
+      if (id === profile.id) return { nick: profile.nick || "Siz", username: profile.username || "", avatar: profile.avatar || "" };
+      const c = contacts[id] || {};
+      return { nick: c.nick || c.username || String(id || "").slice(0, 10), username: c.username || "", avatar: c.avatar || "" };
+    };
+
+    function render(views, reactions, comments) {
+      const rows = views.map(v => {
+        const p = byOf(v.by, v.profile);
+        const r = reactions.filter(z => z.by === v.by).map(z => z.emoji).join(" ");
+        const cm = comments.filter(z => z.by === v.by).map(z => z.text);
+        return '<div class="ins-row"><div class="avatar">' + avatarHTML(p) + "</div>" +
+          '<div class="ins-info"><div class="ins-name">' + esc(p.nick) +
+          (p.username ? ' <span class="ins-u">@' + esc(p.username) + "</span>" : "") + "</div>" +
+          '<div class="ins-sub">' + (v.ts ? timeStrShort(v.ts) : "") + "</div>" +
+          (r ? '<div class="ins-react">' + esc(r) + "</div>" : "") +
+          cm.map(t => '<div class="ins-cmt">💬 ' + esc(t) + "</div>").join("") + "</div></div>";
+      }).join("");
+      const unreacted = reactions.filter(r => !views.some(v => v.by === r.by));
+      panel.querySelector("[data-who]").textContent = "👁️ İzleyenler (" + views.length + " Kişi)";
+      panel.querySelector("[data-body]").innerHTML =
+        (views.length ? rows : '<div class="empty-list">Henüz kimse izlemedi</div>') +
+        (unreacted.length ? '<div class="st-section-title">Tepkiler</div>' + unreacted.map(r => {
+          const p = byOf(r.by, r.profile);
+          return '<div class="ins-row"><div class="avatar">' + avatarHTML(p) + '</div><div class="ins-info"><div class="ins-name">' +
+            esc(p.nick) + '</div><div class="ins-react">' + esc(r.emoji) + "</div></div></div>";
+        }).join("") : "");
+    }
+
+    const local = (x.views || (x.viewers || []).map(id => ({ by: id, ts: x.ts })))
+      .slice().sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    render(local, x.reactions || [], x.comments || []);
+
+    (async () => {
+      try {
+        if (!(window.P2PCloud && window.P2PCloud.statusInsights) || !x.id) return;
+        const s2 = await window.P2PCloud.statusInsights(x.id);
+        if (!s2) return;
+        const vmap = {};
+        local.forEach(v => { vmap[v.by] = v; });
+        (s2.views || []).forEach(v => {
+          const by = v.viewer_id, ts = v.viewed_at ? new Date(v.viewed_at).getTime() : Date.now();
+          vmap[by] = Object.assign({}, vmap[by] || {}, { by: by, ts: ts, profile: v.profile || {} });
+        });
+        const merged = Object.keys(vmap).map(k => vmap[k]).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+        const rmap = {};
+        (x.reactions || []).forEach(r => { rmap[r.by] = r; });
+        const cm = (x.comments || []).slice();
+        (s2.reactions || []).forEach(r => {
+          if (r.emoji) rmap[r.user_id] = Object.assign({}, rmap[r.user_id] || {}, { by: r.user_id, emoji: r.emoji, profile: r.profile || {} });
+          if (r.comment && !cm.some(c => c.by === r.user_id && c.text === r.comment))
+            cm.push({ by: r.user_id, text: r.comment });
+        });
+        x.views = merged; x.reactions = Object.keys(rmap).map(k => rmap[k]); x.comments = cm;
+        try { dbPut(x); } catch (e2) {}
+        render(merged, x.reactions, cm);
+      } catch (e3) {}
+    })();
   }
+
   function timeStrShort(ts) {
     const d = new Date(ts), p = n => String(n).padStart(2, "0");
     return p(d.getHours()) + ":" + p(d.getMinutes()) + " · " + p(d.getDate()) + "." + p(d.getMonth() + 1);

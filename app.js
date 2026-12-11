@@ -1178,6 +1178,7 @@
     return h + '</div>';
   }
   function jumpToStatusMsg(cid, mid) {
+    try { window.__p2pOpenChatMsg = jumpToStatusMsg; } catch (e) {}
     try { if (S.activeChat === cid) closeChat(); } catch (e) {}
     openChat(cid);
     setTimeout(function () {
