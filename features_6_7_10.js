@@ -455,6 +455,12 @@
     c = c || {};
     return c.full_name || c.fullName || c.nick || c.name || c.displayName || (c.username ? "@" + c.username : "") || "Kişi";
   }
+  function viewsCountOf(x) {
+    var m = {};
+    ((x && x.views) || []).forEach(function (v) { if (v && v.by) m[v.by] = 1; });
+    ((x && x.viewers) || []).forEach(function (id) { if (id) m[id] = 1; });
+    return Object.keys(m).length;
+  }
   function openStatusViewer(owner, list) {
     const mine = ((LS.get("p2p_profile_v2", {}) || {}).id || "");
     const contacts = LS.get("p2p_contacts", {});
@@ -507,6 +513,28 @@
       if (i > list.length - 1) i = list.length - 1;
       if (expOf(list[i]) && expOf(list[i]) <= now) { clearInterval(expWatch); close(); toastMsg("Durumun süresi doldu", "ok"); }
     }, 1000);
+    var fetchedIds = {};
+    function refreshCount(x) {
+      try {
+        if (!x || !x.id || fetchedIds[x.id]) return;
+        if (!(window.P2PCloud && window.P2PCloud.statusInsights)) return;
+        fetchedIds[x.id] = 1;
+        window.P2PCloud.statusInsights(x.id).then(function (s2) {
+          if (!s2) return;
+          var vmap = {};
+          (x.views || []).forEach(function (v) { if (v && v.by) vmap[v.by] = v; });
+          (x.viewers || []).forEach(function (id) { if (id && !vmap[id]) vmap[id] = { by: id, ts: x.ts }; });
+          (s2.views || []).forEach(function (v) {
+            var by = v.viewer_id;
+            vmap[by] = Object.assign({}, vmap[by] || {}, { by: by,
+              ts: v.viewed_at ? new Date(v.viewed_at).getTime() : Date.now(), profile: v.profile || {} });
+          });
+          x.views = Object.keys(vmap).map(function (k) { return vmap[k]; });
+          try { dbPut(x); } catch (e2) {}
+          var el = ov.querySelector("[data-vc]"); if (el) el.textContent = viewsCountOf(x);
+        }).catch(function () {});
+      } catch (e) {}
+    }
 
     function markViewed(x) {
       if (owner === mine) return;
@@ -600,7 +628,7 @@
         startTimer(IMG_MS);
       }
       if (music) music.play().catch(() => {});
-      if (owner === mine) { const vc = ov.querySelector("[data-vc]"); if (vc) vc.textContent = (x.viewers || []).length; }
+      if (owner === mine) { const vc = ov.querySelector("[data-vc]"); if (vc) vc.textContent = viewsCountOf(x); refreshCount(x); }
     }
 
     /* ---- dokunmatik kontroller: sağ = ileri, sol = geri, basılı tut = duraklat ---- */
@@ -775,6 +803,7 @@
         x.views = merged; x.reactions = Object.keys(rmap).map(k => rmap[k]); x.comments = cm;
         try { dbPut(x); } catch (e2) {}
         render(merged, x.reactions, cm);
+        try { const vc2 = document.querySelector(".status-viewer:not(.insights) [data-vc]"); if (vc2) vc2.textContent = viewsCountOf(x); } catch (e4) {}
       } catch (e3) {}
     })();
   }

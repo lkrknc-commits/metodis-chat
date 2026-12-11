@@ -116,8 +116,19 @@
       var d = (n && n.data) || {};
       yerelBildirim((n && n.title) || "Metodis Chat", (n && n.body) || d.body || "Yeni mesaj");
     });
-    pn.addListener("pushNotificationActionPerformed", function () {
-      try { var b = document.querySelector('[data-tab="inbox"], #tabInbox, .tabbar'); if (b) b.click(); } catch (e) {}
+    pn.addListener("pushNotificationActionPerformed", function (ev) {
+      var n = (ev && ev.notification) || ev || {};
+      var d = n.data || {};
+      var cid = d.cid || d.chatId || d.sender_id || d.from || d.actor_id || "";
+      var mid = d.mid || d.client_msg_id || d.clientMsgId || "";
+      var tries = 0;
+      (function git() {
+        try {
+          if (window.__p2pOpenChatMsg && cid) { window.__p2pOpenChatMsg(cid, mid); return; }
+        } catch (e) {}
+        if (++tries < 30) return setTimeout(git, 400);
+        try { var b = document.querySelector('[data-tab="inbox"], #tabInbox, .tabbar'); if (b) b.click(); } catch (e) {}
+      })();
     });
 
     return kanalOnar()

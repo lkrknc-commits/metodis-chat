@@ -1178,19 +1178,23 @@
     return h + '</div>';
   }
   function jumpToStatusMsg(cid, mid) {
-    try { window.__p2pOpenChatMsg = jumpToStatusMsg; } catch (e) {}
+    if (!cid) return;
     try { if (S.activeChat === cid) closeChat(); } catch (e) {}
     openChat(cid);
-    setTimeout(function () {
-      try {
-        var row = document.querySelector('#messages .msg-row[data-mid="' + mid + '"]');
-        if (!row) return;
-        if (row.scrollIntoView) row.scrollIntoView({ block: "center", behavior: "smooth" });
+    var tries = 0;
+    (function look() {
+      var row = null;
+      try { row = document.querySelector('#messages .msg-row[data-mid="' + mid + '"]'); } catch (e) {}
+      if (row) {
+        try { if (row.scrollIntoView) row.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {}
         row.classList.add("sc-jump");
         setTimeout(function () { row.classList.remove("sc-jump"); }, 2800);
-      } catch (e) {}
-    }, 300);
+        return;
+      }
+      if (mid && ++tries < 12) return setTimeout(look, 400);
+    })();
   }
+  try { window.__p2pOpenChatMsg = function (c, m) { try { jumpToStatusMsg(c, m); } catch (e) {} }; } catch (e) {}
   function statusReplyBanner(cid, sr, mid) {
     try {
       scEnsureCSS();
