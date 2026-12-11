@@ -192,10 +192,12 @@
     const contacts = LS.get("p2p_contacts", {});
     // --- BULUT durumları (arkadaşım çevrimdışı olsa da görünür) ---
     let cloudItems = [];
+    const ownerHint = {};
     if (window.P2PCloud && window.P2PCloud.configured()) {
       try {
         const rows = await window.P2PCloud.friendStatuses();
         for (const r of rows) {
+          try { if (r && r.owner && (r.owner.full_name || r.owner.username || r.owner.avatar_url)) ownerHint[(r.owner_id === mine) ? mine : r.owner_id] = r.owner; } catch (eH) {}
           if (items.some(x => x.id === r.id)) continue;         // yerelde varsa tekrar ekleme
           const ownerId = (r.owner_id === mine) ? mine : r.owner_id;
           const base = { id: r.id, owner: ownerId, kind: r.media_type, blob: null, mime: "",
@@ -222,24 +224,50 @@
 
     const myAvatar = (LS.get("p2p_profile_v2", {}) || {}).avatar || "";
     /* --- sahip adlari: rehber -> bulut -> "Bir kişi" (asla undefined) --- */
+    /* --- sahip adi + PROFIL FOTOGRAFI: rehber -> durum satiri -> bulut -> RPC --- */
     const names = {};
+    function putName(o, nm, av) {
+      if (!o) return;
+      const cur = names[o] || {};
+      const nick = (nm && String(nm).trim()) ? String(nm).trim() : cur.nick || "";
+      const avatar = (av && String(av).trim()) ? String(av).trim() : cur.avatar || "";
+      if (nick || avatar) names[o] = { nick: nick, avatar: avatar };
+    }
     owners.forEach(function (o) {
       const c = contacts[o] || {};
-      const nm = c.nick || c.full_name || c.fullName || c.name || c.displayName || (c.username ? "@" + c.username : "");
-      if (nm) names[o] = { nick: nm, avatar: c.avatar || c.avatar_url || "" };
+      putName(o,
+        c.nick || c.full_name || c.fullName || c.name || c.displayName || (c.username ? "@" + c.username : ""),
+        c.avatar || c.avatar_url || c.photo || c.photo_url || "");
     });
-    const missing = owners.filter(function (o) { return !names[o]; });
+    owners.forEach(function (o) {
+      const q = ownerHint[o] || {};
+      putName(o, q.full_name || (q.username ? "@" + q.username : ""), q.avatar_url || q.avatar || "");
+    });
+    // eksik kalanlar (ad veya avatar) icin buluttan profil cek
+    const missing = owners.filter(function (o) { return !names[o] || !names[o].avatar; });
     if (missing.length && window.P2PCloud && typeof window.P2PCloud.profilesByIds === "function") {
       try {
         const map = await window.P2PCloud.profilesByIds(missing);
         missing.forEach(function (o) {
           const q = (map && map[o]) || {};
-          names[o] = { nick: q.full_name || q.username || "Bir kişi", avatar: q.avatar_url || "" };
+          putName(o, q.full_name || (q.username ? "@" + q.username : ""), q.avatar_url || q.avatar || "");
         });
-      } catch (e) {
-        missing.forEach(function (o) { names[o] = { nick: "Bir kişi", avatar: "" }; });
+      } catch (e) {}
+    }
+    if (missing.length && window.P2PCloud && typeof window.P2PCloud.profilesBasic === "function") {
+      const still = missing.filter(function (o) { return !names[o] || !names[o].avatar; });
+      if (still.length) {
+        try {
+          const map2 = await window.P2PCloud.profilesBasic(still);
+          still.forEach(function (o) {
+            const q = (map2 && map2[o]) || {};
+            putName(o, q.full_name || (q.username ? "@" + q.username : ""), q.avatar_url || q.avatar || "");
+          });
+        } catch (e) {}
       }
     }
+    /* "Bir kişi" gibi kayit yok: adi cozulemeyen sahip listeye HIC yazilmaz */
+    const showOwners = owners.filter(function (o) { return !!(names[o] && names[o].nick); });
 
     /* --- Yeni durum ekle: daire icinde sadece yesil + (kenar rozeti YOK) --- */
     let h = '<div class="st-section-title">Durum ekle</div>';
@@ -252,10 +280,10 @@
 
     /* --- Diger kullanicilarin durumlari: ad + profil fotografi --- */
     h += '<div class="st-section-title">Son Güncellemeler</div>';
-    if (!owners.length) h += '<div class="st-sub" style="padding:10px 4px">Henüz durum yok</div>';
-    owners.forEach(function (o) {
+    if (!showOwners.length) h += '<div class="st-sub" style="padding:10px 4px">Henüz durum yok</div>';
+    showOwners.forEach(function (o) {
       const list = byOwner[o] || [];
-      const nm = (names[o] && names[o].nick) || "Bir kişi";
+      const nm = (names[o] && names[o].nick) || "";
       const av = (names[o] && names[o].avatar) || "";
       const viewed = list.filter(function (x) {
         const v = (x.viewers || []).concat(x.views || []);
@@ -263,8 +291,8 @@
       }).length;
       const ringColor = (list.length && viewed >= list.length) ? "#8b96a8" : "#22c55e";
       h += '<div class="st-row" data-owner="' + esc(o) + '">' +
-        '<div class="st-avatar-wrap" style="position:relative;width:56px;height:56px;flex:none;border-radius:50%;padding:3px;background:' + ringColor + ';box-sizing:border-box">' +
-          '<div class="st-avatar" style="width:100%;height:100%;border-radius:50%;overflow:hidden;background:var(--surface-3,#1b2942);display:flex;align-items:center;justify-content:center;font-weight:700">' +
+        '<div class="st-avatar-wrap" style="position:relative;width:56px;height:56px;flex:none;border-radius:50%;background:' + ringColor + '">' +
+          '<div class="st-avatar" style="position:absolute;inset:3px;width:auto;height:auto;border-radius:50%;overflow:hidden;background:var(--surface-3,#1b2942);display:flex;align-items:center;justify-content:center;font-weight:700">' +
             (av ? '<img src="' + esc(av) + '" alt="" style="width:100%;height:100%;object-fit:cover;display:block">' : esc(nm.slice(0, 1).toUpperCase())) +
           '</div>' +
         '</div>' +

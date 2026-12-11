@@ -1256,7 +1256,10 @@
       try { scMiss(cid); } catch (e) {}
     })();
   }
-  try { window.__p2pOpenChatMsg = function (c, m, w) { try { jumpToStatusMsg(c, m, w); } catch (e) {} }; } catch (e) {}
+  try { window.__p2pOpenChatMsg = function (c, m, w, d) {
+    try { if (d && typeof d === "object") { try { onStatusReply(c, d); } catch (e0) {} } } catch (e1) {}
+    try { jumpToStatusMsg(c, m, w); } catch (e) {}
+  }; } catch (e) {}
   function statusReplyBanner(cid, sr, mid) {
     try {
       scEnsureCSS();

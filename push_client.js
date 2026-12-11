@@ -14,26 +14,43 @@
   function isNative() { var c = C(); return !!(c && c.isNativePlatform && c.isNativePlatform()); }
 
   /* --- bildirime dokunma: uygulama acilirken ANINDA baglanir --- */
+  function gitSohbet(d, yedekBaslik) {
+    d = d || {};
+    var cid = d.cid || d.chatId || d.sender_id || d.from || d.actor_id || "";
+    var mid = d.mid || d.client_msg_id || d.clientMsgId || "";
+    var bas = d.title || d.notification_title || yedekBaslik || "";
+    var tries = 0;
+    (function git() {
+      try { if (window.__p2pOpenChatMsg && cid) { window.__p2pOpenChatMsg(cid, mid, bas, d); return; } } catch (e) {}
+      if (++tries < 45) return setTimeout(git, 300);
+      try { var b = document.querySelector('[data-tab="inbox"], #tabInbox'); if (b) b.click(); } catch (e) {}
+    })();
+  }
   function erkenDinle() {
     var c = window.Capacitor || null;
     var pn = (c && c.Plugins && c.Plugins.PushNotifications) || null;
     if (!pn || typeof pn.addListener !== "function") return false;
-    if (window.__p2pPushActionBound) return true;
-    window.__p2pPushActionBound = true;
-    try {
-      pn.addListener("pushNotificationActionPerformed", function (ev) {
-        var n = (ev && ev.notification) || ev || {};
-        var d = n.data || {};
-        var cid = d.cid || d.chatId || d.sender_id || d.from || d.actor_id || "";
-        var mid = d.mid || d.client_msg_id || d.clientMsgId || "";
-        var tries = 0;
-        (function git() {
-          try { if (window.__p2pOpenChatMsg && cid) { window.__p2pOpenChatMsg(cid, mid, d.title || d.notification_title || ""); return; } } catch (e) {}
-          if (++tries < 45) return setTimeout(git, 300);
-          try { var b = document.querySelector('[data-tab="inbox"], #tabInbox'); if (b) b.click(); } catch (e) {}
-        })();
-      });
-    } catch (e) {}
+    if (!window.__p2pPushActionBound) {
+      window.__p2pPushActionBound = true;
+      try {
+        pn.addListener("pushNotificationActionPerformed", function (ev) {
+          var n = (ev && ev.notification) || ev || {};
+          gitSohbet(n.data || {}, n.title || "");
+        });
+      } catch (e) {}
+    }
+    /* Uygulama ACIKKEN gelen push yerel bildirime cevrilir; Android o durumda
+       pushNotificationActionPerformed DEGIL localNotificationActionPerformed yollar. */
+    var ln = (c && c.Plugins && c.Plugins.LocalNotifications) || null;
+    if (ln && typeof ln.addListener === "function" && !window.__p2pLocalActionBound) {
+      window.__p2pLocalActionBound = true;
+      try {
+        ln.addListener("localNotificationActionPerformed", function (ev) {
+          var n = (ev && ev.notification) || ev || {};
+          gitSohbet((n.extra && typeof n.extra === "object") ? n.extra : (n.data || {}), n.title || "");
+        });
+      } catch (e) {}
+    }
     return true;
   }
   try { erkenDinle(); } catch (e) {}
@@ -120,11 +137,13 @@
     });
   }
 
-  function yerelBildirim(title, body) {
+  function yerelBildirim(title, body, extra) {
     return kanalOnar().then(function (ok) {
       if (!ok) return false;
       var id = (Math.floor(Date.now() / 1000) % 80000) + 2000;
-      var opts = { notifications: [{ id: id, title: title || "Metodis Chat", body: body || "", channelId: CH, autoCancel: true }] };
+      var n = { id: id, title: title || "Metodis Chat", body: body || "", channelId: CH, sound: SES, autoCancel: true };
+      if (extra && typeof extra === "object") n.extra = extra;
+      var opts = { notifications: [n] };
       var ln = LN();
       return Promise.resolve(ln && ln.schedule ? ln.schedule(opts) : native("LocalNotifications", "schedule", opts))
         .then(function () { return true; }).catch(function () { return false; });
@@ -140,7 +159,7 @@
     pn.addListener("registrationError", function (e) { durum.kayit = "kayit hatasi: " + JSON.stringify(e); });
     pn.addListener("pushNotificationReceived", function (n) {
       var d = (n && n.data) || {};
-      yerelBildirim((n && n.title) || "Metodis Chat", (n && n.body) || d.body || "Yeni mesaj");
+      yerelBildirim((n && n.title) || "Metodis Chat", (n && n.body) || d.body || "Yeni mesaj", d);
     });
     erkenDinle();
 
