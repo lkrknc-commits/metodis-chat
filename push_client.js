@@ -14,47 +14,86 @@
   function isNative() { var c = C(); return !!(c && c.isNativePlatform && c.isNativePlatform()); }
 
   /* --- bildirime dokunma: uygulama acilirken ANINDA baglanir --- */
-  function gitSohbet(d, yedekBaslik) {
+  var SON = { sayi: 0, olay: "", cid: "", mid: "", zaman: "", veri: {} };
+  var CID_KEYS = ["cid","chatId","chat_id","sender_id","senderId","from","actor_id","actorId","uid","user_id","userId","peer"];
+  var MID_KEYS = ["mid","client_msg_id","clientMsgId","msgId","msg_id","message_id"];
+  function pik(box, keys) {
+    if (!box || typeof box !== "object") return "";
+    for (var i = 0; i < keys.length; i++) { var v = box[keys[i]]; if (v) return String(v); }
+    return "";
+  }
+  function torba(d, n) {
+    var out = {};
+    var src = [d, (d && d.data), (d && d.extra), (n && n.data), (n && n.extra)];
+    for (var i = 0; i < src.length; i++) {
+      var o = src[i]; if (!o || typeof o !== "object") continue;
+      for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k) && !(k in out)) out[k] = o[k];
+    }
+    return out;
+  }
+  function cidBul(p) { return pik(p, CID_KEYS); }
+  function midBul(p) { return pik(p, MID_KEYS); }
+  function sonKaydet(olay, p) {
+    try { SON.sayi++; SON.olay = olay; SON.veri = p || {}; SON.cid = cidBul(p); SON.mid = midBul(p); SON.zaman = new Date().toLocaleTimeString(); } catch (e) {}
+  }
+  window.P2PPushSon = function () { return SON; };
+
+  /* Bildirime dokunma -> sohbet. cid bulunamazsa SESSIZ KALMAZ. */
+  function gitSohbet(d, yedekBaslik, olayAdi, n) {
     d = d || {};
-    var cid = d.cid || d.chatId || d.sender_id || d.from || d.actor_id || "";
-    var mid = d.mid || d.client_msg_id || d.clientMsgId || "";
-    var bas = d.title || d.notification_title || yedekBaslik || "";
+    var paket = torba(d, n);
+    sonKaydet(olayAdi || "?", paket);
+    var cid = cidBul(paket), mid = midBul(paket);
+    var bas = paket.title || paket.notification_title || yedekBaslik || "";
+    if (!cid) {
+      try { var b0 = document.querySelector('[data-tab="inbox"], #tabInbox'); if (b0) b0.click(); } catch (e0) {}
+      try { if (typeof window.toastMsg === "function") window.toastMsg("Bildirimde sohbet kimliği yok", "warn"); } catch (e1) {}
+      return;
+    }
     var tries = 0;
     (function git() {
-      try { if (window.__p2pOpenChatMsg && cid) { window.__p2pOpenChatMsg(cid, mid, bas, d); return; } } catch (e) {}
+      try { if (window.__p2pOpenChatMsg) { window.__p2pOpenChatMsg(cid, mid, bas, paket); return; } } catch (e) {}
       if (++tries < 45) return setTimeout(git, 300);
       try { var b = document.querySelector('[data-tab="inbox"], #tabInbox'); if (b) b.click(); } catch (e) {}
     })();
   }
+
   function erkenDinle() {
     var c = window.Capacitor || null;
-    var pn = (c && c.Plugins && c.Plugins.PushNotifications) || null;
-    if (!pn || typeof pn.addListener !== "function") return false;
-    if (!window.__p2pPushActionBound) {
-      window.__p2pPushActionBound = true;
-      try {
-        pn.addListener("pushNotificationActionPerformed", function (ev) {
-          var n = (ev && ev.notification) || ev || {};
-          gitSohbet(n.data || {}, n.title || "");
-        });
-      } catch (e) {}
+    if (!c) return false;
+    var okPN = false, okLN = false;
+    var pn = c.Plugins && c.Plugins.PushNotifications;
+    if (pn && typeof pn.addListener === "function") {
+      if (!window.__p2pPushActionBound) {
+        try {
+          pn.addListener("pushNotificationActionPerformed", function (ev) {
+            var n = (ev && ev.notification) || {};
+            gitSohbet(n.data || {}, n.title || "", "push-action", n);
+          });
+          window.__p2pPushActionBound = true;
+        } catch (e) {}
+      }
+      okPN = !!window.__p2pPushActionBound;
     }
-    /* Uygulama ACIKKEN gelen push yerel bildirime cevrilir; Android o durumda
-       pushNotificationActionPerformed DEGIL localNotificationActionPerformed yollar. */
-    var ln = (c && c.Plugins && c.Plugins.LocalNotifications) || null;
-    if (ln && typeof ln.addListener === "function" && !window.__p2pLocalActionBound) {
-      window.__p2pLocalActionBound = true;
-      try {
-        ln.addListener("localNotificationActionPerformed", function (ev) {
-          var n = (ev && ev.notification) || ev || {};
-          gitSohbet((n.extra && typeof n.extra === "object") ? n.extra : (n.data || {}), n.title || "");
-        });
-      } catch (e) {}
+    var ln = c.Plugins && c.Plugins.LocalNotifications;
+    if (ln && typeof ln.addListener === "function") {
+      if (!window.__p2pLocalActionBound) {
+        try {
+          ln.addListener("localNotificationActionPerformed", function (ev) {
+            var n = (ev && ev.notification) || {};
+            gitSohbet(n.extra || n.data || {}, n.title || "", "local-action", n);
+          });
+          window.__p2pLocalActionBound = true;
+        } catch (e) {}
+      }
+      okLN = !!window.__p2pLocalActionBound;
     }
-    return true;
+    /* LocalNotifications eklentisi de hazir olmadan 'tamam' demiyoruz;
+       eskiden yalniz Push varken true donup dongu erken kapaniyordu. */
+    return !!(okPN && okLN);
   }
   try { erkenDinle(); } catch (e) {}
-  var _edn = 0, _edt = setInterval(function () { if (erkenDinle() || ++_edn > 40) clearInterval(_edt); }, 300);
+  var _edn = 0, _edt = setInterval(function () { if (erkenDinle() || ++_edn > 60) clearInterval(_edt); }, 400);
 
   function native(plugin, method, opts) {
     var c = C();
@@ -139,14 +178,14 @@
 
   function yerelBildirim(title, body, extra) {
     return kanalOnar().then(function (ok) {
-      if (!ok) return false;
       var id = (Math.floor(Date.now() / 1000) % 80000) + 2000;
-      var n = { id: id, title: title || "Metodis Chat", body: body || "", channelId: CH, sound: SES, autoCancel: true };
+      var n = { id: id, title: title || "Metodis Chat", body: body || "", autoCancel: true };
+      if (ok) { n.channelId = CH; n.sound = SES; }
       if (extra && typeof extra === "object") n.extra = extra;
       var opts = { notifications: [n] };
       var ln = LN();
       return Promise.resolve(ln && ln.schedule ? ln.schedule(opts) : native("LocalNotifications", "schedule", opts))
-        .then(function () { return true; }).catch(function () { return false; });
+        .then(function () { sonKaydet("local-scheduled", extra || {}); return true; }).catch(function () { return false; });
     });
   }
 

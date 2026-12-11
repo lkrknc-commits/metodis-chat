@@ -760,8 +760,25 @@
     show(0);
   }
 
-  const REACTIONS = ["❤️", "👍", "🔥", "😂", "😍", "👏", "😮"];
+  /* GONDEREN tarafta imzala: pakette calisan url gitsin, alici depolamaya takilmasin */
   function sendReaction(owner, x, text) {
+    if (!x) return;
+    var p = x.media_path || x.mediaPath || x.path || "";
+    var go = function () { try { _sendReactionCore(owner, x, text); } catch (e) {} };
+    if (!x.url && p && window.P2PCloud && window.P2PCloud.signedUrl) {
+      try {
+        window.P2PCloud.signedUrl(p).then(function (u) {
+          if (u) { x.url = u; try { dbPut(x); } catch (e0) {} }
+          go();
+        }).catch(function () { go(); });
+        return;
+      } catch (e) {}
+    }
+    go();
+  }
+
+  const REACTIONS = ["❤️", "👍", "🔥", "😂", "😍", "👏", "😮"];
+  function _sendReactionCore(owner, x, text) {
     if (!x) return;
     const mine = ((LS.get("p2p_profile_v2", {}) || {}).id || "");
     const isEmoji = REACTIONS.indexOf(text) >= 0;
