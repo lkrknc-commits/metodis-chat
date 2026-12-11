@@ -1210,8 +1210,10 @@
       text: d.cap || "", exp: d.exp || 0, path: d.path || "", url: d.url || "" };
     if (!snap.exp) snap.exp = (d.ts || Date.now()) + 86400000;
     const sr = { emoji: d.emoji || "", text: text };
-    const mrec = { id: uid(), me: false, senderId: rid, type: "status", ts: d.ts || Date.now(), sc: snap, sr: sr };
-    pushMsg(cid, mrec);
+    const mid = "sc:" + (snap.sid || "") + ":" + (d.ts || Date.now());
+    const mrec = { id: mid, me: false, senderId: rid, type: "status", ts: d.ts || Date.now(), sc: snap, sr: sr };
+    const _dupe = (msgs[cid] || []).some(function (x) { return x && x.id === mid; });
+    if (!_dupe) pushMsg(cid, mrec);
     if (snap.path && !snap.url) {
       try {
         if (window.P2PCloud && window.P2PCloud.signedUrl) {
@@ -3126,6 +3128,16 @@
           if (!cid) return;
           const list = msgs[cid] = msgs[cid] || [];
           if (list.some(x => x.id === r.client_msg_id || x.cloudId === r.id)) return;
+          if (r.meta && r.meta.sc) {
+            const q = r.meta.sc;
+            list.push({ id: r.client_msg_id || r.id, cloudId: r.id, me: mine, senderId: mine ? me : cid,
+              type: "status", ts: new Date(r.created_at).getTime(), read: !!r.read_at,
+              sc: { sid: q.sid || "", kind: q.kind || "image", mime: q.mime || "", text: q.cap || "",
+                    exp: q.exp || 0, path: q.path || "", url: q.url || "" },
+              sr: { emoji: q.emoji || "", text: q.text || "" } });
+            added++;
+            return;
+          }
           list.push({ id: r.client_msg_id || r.id, cloudId: r.id, me: mine, senderId: mine ? me : cid,
             type: r.kind === "file" ? "file" : (r.kind === "loc" ? "loc" : "text"),
             text: r.body || "", name: (r.meta && r.meta.fileName) || "",
@@ -3141,6 +3153,39 @@
     };
     pull();
     setInterval(pull, 20000);
+    /* --- genel bildirim kuyrugu --- */
+    const pullNotif = async () => {
+      try {
+        if (!(window.P2PCloud && window.P2PCloud.pullNotifies)) return;
+        const rows = await window.P2PCloud.pullNotifies(true);
+        if (!rows || !rows.length) return;
+        const done = [];
+        rows.slice().reverse().forEach(n => {
+          const d = n.data || {};
+          if (!d.sid || !n.actor_id) { done.push(n.id); return; }
+          const mid = n.client_key || ("sc:" + d.sid + ":" + d.ts);
+          const cid = n.actor_id;
+          const list = msgs[cid] = msgs[cid] || [];
+          if (!list.some(x => x.id === mid)) {
+            list.push({ id: mid, me: false, senderId: cid, type: "status", ts: d.ts || Date.now(),
+              sc: { sid: d.sid, kind: d.kind || "image", mime: d.mime || "", text: d.cap || "",
+                    exp: d.exp || 0, path: d.path || "", url: d.url || "" },
+              sr: { emoji: d.emoji || "", text: d.text || "" } });
+          }
+          if (S.activeChat !== cid) {
+            SND.msg(P.sounds && P.sounds.msg);
+            statusReplyBanner(cid, { emoji: d.emoji, text: d.text }, mid);
+          }
+          done.push(n.id);
+        });
+        if (done.length) {
+          saveAll(); renderAll(); if (S.activeChat) renderMessages();
+          window.P2PCloud.readNotifies(done).catch(() => {});
+        }
+      } catch (e) {}
+    };
+    pullNotif();
+    setInterval(pullNotif, 20000);
     /* --- varlik (presence): kendim online, arkadaslarin durumunu cek --- */
     const beat = async () => {
       try { if (window.P2PCloud.touchPresence) await window.P2PCloud.touchPresence(); } catch (e) {}
@@ -3155,7 +3200,7 @@
     };
     beat();
     setInterval(beat, 25000);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) beat(); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { beat(); pullNotif(); } });
     try {
       window.P2PCloud.subscribe({
         onMessage: m => { if (m && m.sender_id !== P.id) pull(); },

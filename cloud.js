@@ -408,6 +408,35 @@
     await c.from("messages").update({ deleted_for_all: true, body: "" }).eq("id", id);
   }
 
+  /* ---------------- genel bildirim kuyrugu ---------------- */
+  async function pushNotify(o) {
+    const c = client(); if (!c) return null;
+    const u = await currentUser(); if (!u) return null;
+    const d0 = o || {};
+    if (!d0.toId) return null;
+    const { data, error } = await c.from("p2p_notifications").insert({
+      user_id: d0.toId, actor_id: u.id, kind: d0.kind || "info",
+      title: d0.title || "", body: d0.body || "",
+      data: d0.data || {}, client_key: d0.clientKey || null
+    }).select().maybeSingle();
+    if (error) { console.warn("pushNotify", error.message); return null; }
+    return data;
+  }
+  async function pullNotifies(unreadOnly) {
+    const c = client(); if (!c) return [];
+    const u = await currentUser(); if (!u) return [];
+    let q = c.from("p2p_notifications").select("*").eq("user_id", u.id)
+      .order("created_at", { ascending: false }).limit(50);
+    if (unreadOnly !== false) q = q.eq("read", false);
+    const { data, error } = await q;
+    if (error) { console.warn("pullNotifies", error.message); return []; }
+    return data || [];
+  }
+  async function readNotifies(ids) {
+    const c = client(); if (!c || !ids || !ids.length) return;
+    await c.from("p2p_notifications").update({ read: true }).in("id", ids);
+  }
+
   /* ---------------- durumlar (24 saat) ---------------- */
   async function uploadStatus({ blob, type, durationSec, musicUrl, caption }) {
     const c = client(); if (!c) throw new Error("Bulut yapılandırılmadı");
@@ -622,7 +651,7 @@
     listFriendships, sendFriendRequest, acceptRequest, removeFriendship,
     touchPresence, leavePresence, presenceMap,
     deviceRegister, devicePeers, deviceList, deviceUnregister,
-    pushMessage, pullQueue, markRead, deleteForAll,
+    pushMessage, pullQueue, markRead, deleteForAll, pushNotify, pullNotifies, readNotifies,
     uploadStatus, friendStatuses, signedUrl, markViewed, react, statusInsights,
     subscribe
   };

@@ -672,6 +672,23 @@
     // sohbette durum alıntılı mesaj (karşı taraf da görsün diye aynı paket)
     if (typeof window.__p2pSendTo === "function")
       window.__p2pSendTo(owner, { t: "status-reply", sid: x.id, text: text, ts: now, emoji: isEmoji ? text : "", kind: x.kind || "image", mime: x.mime || "", cap: x.text || x.caption || "", exp: x.expiresAt || x.expires_at || (now + 86400000), path: x.media_path || x.mediaPath || x.path || "", url: x.url || x.signed || "" });
+    // çevrimdışı kuyruğu: sohbet mesajı + genel bildirim
+    try {
+      var card = { sid: x.id, text: text, ts: now, emoji: isEmoji ? text : "",
+        kind: x.kind || "image", mime: x.mime || "", cap: x.text || x.caption || "",
+        exp: x.expiresAt || x.expires_at || (now + 86400000),
+        path: x.media_path || x.mediaPath || x.path || "", url: x.url || x.signed || "" };
+      var ckey = "sc:" + x.id + ":" + now;
+      if (window.P2PCloud && window.P2PCloud.pushMessage)
+        window.P2PCloud.pushMessage({ recipientId: owner, kind: "text", body: text,
+          meta: { sc: card }, clientMsgId: ckey }).catch(function () {});
+      var meP = LS.get("p2p_profile_v2", {}) || {};
+      if (window.P2PCloud && window.P2PCloud.pushNotify)
+        window.P2PCloud.pushNotify({ toId: owner,
+          kind: isEmoji ? "status_reaction" : "status_comment",
+          title: (meP.nick || meP.full_name || "Bir kişi"), body: text || "",
+          data: card, clientKey: ckey }).catch(function () {});
+    } catch (e) {}
     toastMsg(isEmoji ? "Tepki gönderildi " + text : "Yorum gönderildi", "ok");
   }
 
