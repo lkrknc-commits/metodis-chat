@@ -1177,18 +1177,42 @@
     if (sr.text) h += '<div class="scard-cmt">\uD83D\uDCAC ' + esc(sr.text) + '</div>';
     return h + '</div>';
   }
-  function jumpToStatusMsg(cid, mid) {
+  function scMiss(cid) {
+    try {
+      if (!cid || S.activeChat !== cid) return;
+      var box = $("messages"); if (!box) return;
+      if (box.querySelector(".sc-miss")) return;
+      var w = document.createElement("div"); w.className = "msg-row sc-miss";
+      w.innerHTML = '<div class="bubble" style="opacity:.9"><b>Durum tepkisi yüklenemedi</b>' +
+        '<div style="font-size:12px;opacity:.8;margin-top:4px">Bildirim geldi ama içerik sunucudan alınamadı. Dokun → yenile.</div></div>';
+      w.onclick = function () {
+        try { w.remove(); } catch (e) {}
+        try { if (window.__p2pPullQueue) window.__p2pPullQueue(); } catch (e) {}
+        try { if (window.__p2pPullNotif) window.__p2pPullNotif({ all: true }); } catch (e) {}
+        setTimeout(function () { try { if (window.__p2pPullNotif) window.__p2pPullNotif({ all: true }); } catch (e) {} }, 800);
+      };
+      box.appendChild(w); box.scrollTop = box.scrollHeight;
+    } catch (e) {}
+  }
+  function jumpToStatusMsg(cid, mid, who) {
     cid = cid ? String(cid).trim() : "";
+    who = who ? String(who).trim() : "";
     if (!cid) { try { var ib = document.querySelector('[data-tab="inbox"], #tabInbox'); if (ib) ib.click(); } catch (e) {} return; }
-    /* 1) kisi kayitli degilse profilini bul (SADECE isim/fotograf; acmayi engellemez) */
+    /* 1) isim: push basligi -> kayit -> profil. Ham uid ASLA basliga yazilmaz */
     if (!contacts[cid]) {
+      contacts[cid] = { id: cid, nick: who || "Bir kişi", username: "", avatar: "" };
+      try { save("p2p_contacts", contacts); } catch (e) {}
+    } else if (who && (!contacts[cid].nick || contacts[cid].nick === contacts[cid].id)) {
+      contacts[cid].nick = who; try { save("p2p_contacts", contacts); } catch (e) {}
+    }
+    if (!contacts[cid].full) {
       try {
         if (window.P2PCloud && window.P2PCloud.profilesByIds) {
           var pr = window.P2PCloud.profilesByIds([cid]);
           if (pr && pr.then) pr.then(function (map) {
             var p = map && map[cid];
             if (!p) return;
-            contacts[cid] = { id: cid, nick: p.full_name || p.username || String(cid).slice(0, 8),
+            contacts[cid] = { id: cid, nick: p.full_name || p.username || contacts[cid].nick || "Bir kişi",
               username: p.username || "", avatar: p.avatar_url || "" };
             save("p2p_contacts", contacts);
             try { renderChatList(); } catch (e) {}
@@ -1228,15 +1252,16 @@
         setTimeout(function () { row.classList.remove("sc-jump"); }, 2800);
         return;
       }
-      if (++tries < 14) return setTimeout(look, 400);
+      if (++tries < 20) return setTimeout(look, 400);
+      try { scMiss(cid); } catch (e) {}
     })();
   }
-  try { window.__p2pOpenChatMsg = function (c, m) { try { jumpToStatusMsg(c, m); } catch (e) {} }; } catch (e) {}
+  try { window.__p2pOpenChatMsg = function (c, m, w) { try { jumpToStatusMsg(c, m, w); } catch (e) {} }; } catch (e) {}
   function statusReplyBanner(cid, sr, mid) {
     try {
       scEnsureCSS();
       var old = document.getElementById("scBanner"); if (old) old.remove();
-      var who = (contacts[cid] && contacts[cid].nick) || cid;
+      var who = (contacts[cid] && contacts[cid].nick) || "Bir kişi";
       var el = document.createElement("div"); el.id = "scBanner";
       el.innerHTML = '<div class="scb-ico">\uD83D\uDCAC</div><div class="scb-txt"><b>' + esc(who) + '</b><span>' +
         (sr && sr.emoji ? 'durumunuza tepki verdi ' + esc(sr.emoji) : 'durumunuza yorum yapt\u0131') + '</span></div>';
@@ -3208,6 +3233,11 @@
           if (!d.sid || !n.actor_id) { done.push(n.id); return; }
           const mid = n.client_key || ("sc:" + d.sid + ":" + d.ts);
           const cid = n.actor_id;
+          try {
+            if (!contacts[cid]) contacts[cid] = { id: cid, nick: n.title || "Bir kişi", username: "", avatar: "" };
+            else if (n.title && (!contacts[cid].nick || contacts[cid].nick === cid)) contacts[cid].nick = n.title;
+            save("p2p_contacts", contacts);
+          } catch (e) {}
           const list = msgs[cid] = msgs[cid] || [];
           if (!list.some(x => x.id === mid)) {
             list.push({ id: mid, me: false, senderId: cid, type: "status", ts: d.ts || Date.now(),

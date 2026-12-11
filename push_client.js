@@ -28,7 +28,7 @@
         var mid = d.mid || d.client_msg_id || d.clientMsgId || "";
         var tries = 0;
         (function git() {
-          try { if (window.__p2pOpenChatMsg && cid) { window.__p2pOpenChatMsg(cid, mid); return; } } catch (e) {}
+          try { if (window.__p2pOpenChatMsg && cid) { window.__p2pOpenChatMsg(cid, mid, d.title || d.notification_title || ""); return; } } catch (e) {}
           if (++tries < 45) return setTimeout(git, 300);
           try { var b = document.querySelector('[data-tab="inbox"], #tabInbox'); if (b) b.click(); } catch (e) {}
         })();

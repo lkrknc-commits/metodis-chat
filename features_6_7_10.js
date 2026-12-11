@@ -221,32 +221,57 @@
     const owners = Object.keys(byOwner).sort((a, b) => Math.max(...byOwner[b].map(z => z.ts)) - Math.max(...byOwner[a].map(z => z.ts)));
 
     const myAvatar = (LS.get("p2p_profile_v2", {}) || {}).avatar || "";
-    let h = '<div class="st-section-title">Durumum (My Status)</div>';
-    h += '<div class="st-row mine" id="stMine">' +
-         '<div class="st-avatar-wrap" style="position:relative">' +
-           (myItems.length ? ringSVG(myItems.length, 0, 56) : "") +
-           '<div class="st-avatar">' + (myAvatar ? '<img src="' + esc(myAvatar) + '" alt="">' : "🙂") + "</div>" +
-           '<span class="st-plus" data-act="addStatus" style="position:absolute;right:-2px;bottom:-2px;width:20px;height:20px;box-sizing:border-box;border-radius:50%;background:#25d366;color:#fff;font-size:14px;line-height:1;text-align:center;font-weight:700;border:2px solid #0b1220;z-index:3;display:flex;align-items:center;justify-content:center">+</span>' +
-         "</div>" +
-         '<div class="st-info"><div class="st-name">Durumum</div>' +
-         '<div class="st-sub">' + (myItems.length ? myItems.length + " durum · " + timeAgo(Math.max(...myItems.map(z => z.ts))) : "Durum ekleyin") + "</div></div>" +
-         (myItems.length ? '<button class="btn ghost xs" data-act="manageStatus">Yönet</button>' : "") +
-         "</div>";
-
-    h += '<div class="st-section-title">Son Güncellemeler</div>';
-    if (!owners.length) h += '<div class="empty-list">Henüz güncelleme yok</div>';
-    owners.forEach(o => {
-      const list = byOwner[o].sort((a, b) => a.ts - b.ts);
-      let sm = {}; try { sm = (window.StatusRow && StatusRow.seen) ? StatusRow.seen() : {}; } catch (e1) {}
-      const viewed = list.filter(x => (x.viewers || []).includes(mine) || (x.views || []).some(v => v.by === mine) || !!sm[x.id]).length;
+    /* --- sahip adlari: rehber -> bulut -> "Bir kişi" (asla undefined) --- */
+    const names = {};
+    owners.forEach(function (o) {
       const c = contacts[o] || {};
-      const latest = list[list.length - 1];
-      h += '<div class="st-row" data-owner="' + esc(o) + '">' +
-           '<div class="st-avatar-wrap" style="position:relative">' + ringSVG(list.length, viewed, 56) +
-           '<div class="st-avatar">' + (c.avatar ? '<img src="' + esc(c.avatar) + '" alt="">' : esc((c.nick || "?").slice(0, 1).toUpperCase())) + "</div></div>" +
-           '<div class="st-info"><div class="st-name">' + esc(c.nick || o) + '</div>' +
-           '<div class="st-sub">' + timeAgo(latest.ts) + " · " + list.length + " medya</div></div></div>";
+      const nm = c.nick || c.full_name || c.fullName || c.name || c.displayName || (c.username ? "@" + c.username : "");
+      if (nm) names[o] = { nick: nm, avatar: c.avatar || c.avatar_url || "" };
     });
+    const missing = owners.filter(function (o) { return !names[o]; });
+    if (missing.length && window.P2PCloud && typeof window.P2PCloud.profilesByIds === "function") {
+      try {
+        const map = await window.P2PCloud.profilesByIds(missing);
+        missing.forEach(function (o) {
+          const q = (map && map[o]) || {};
+          names[o] = { nick: q.full_name || q.username || "Bir kişi", avatar: q.avatar_url || "" };
+        });
+      } catch (e) {
+        missing.forEach(function (o) { names[o] = { nick: "Bir kişi", avatar: "" }; });
+      }
+    }
+
+    /* --- Yeni durum ekle: daire icinde sadece yesil + (kenar rozeti YOK) --- */
+    let h = '<div class="st-section-title">Durum ekle</div>';
+    h += '<div class="st-row mine" id="stMine" data-p2p-own="1">' +
+      '<div class="st-avatar-wrap" style="position:relative;width:56px;height:56px;flex:none">' +
+        '<div class="st-avatar st-add" data-act="addStatus" data-p2p-add="1" style="position:absolute;inset:0;border-radius:50%;background:#25d366;color:#fff;display:flex;align-items:center;justify-content:center;font-size:30px;line-height:1;font-weight:600;overflow:hidden;cursor:pointer">+</div>' +
+      '</div>' +
+      '<div class="st-info"><div class="st-name">Yeni durum</div>' +
+      '<div class="st-sub">Metin, fotoğraf veya video ekleyin</div></div></div>';
+
+    /* --- Diger kullanicilarin durumlari: ad + profil fotografi --- */
+    h += '<div class="st-section-title">Son Güncellemeler</div>';
+    if (!owners.length) h += '<div class="st-sub" style="padding:10px 4px">Henüz durum yok</div>';
+    owners.forEach(function (o) {
+      const list = byOwner[o] || [];
+      const nm = (names[o] && names[o].nick) || "Bir kişi";
+      const av = (names[o] && names[o].avatar) || "";
+      const viewed = list.filter(function (x) {
+        const v = (x.viewers || []).concat(x.views || []);
+        return v.indexOf(mine) !== -1;
+      }).length;
+      const ringColor = (list.length && viewed >= list.length) ? "#8b96a8" : "#22c55e";
+      h += '<div class="st-row" data-owner="' + esc(o) + '">' +
+        '<div class="st-avatar-wrap" style="position:relative;width:56px;height:56px;flex:none;border-radius:50%;padding:3px;background:' + ringColor + ';box-sizing:border-box">' +
+          '<div class="st-avatar" style="width:100%;height:100%;border-radius:50%;overflow:hidden;background:var(--surface-3,#1b2942);display:flex;align-items:center;justify-content:center;font-weight:700">' +
+            (av ? '<img src="' + esc(av) + '" alt="" style="width:100%;height:100%;object-fit:cover;display:block">' : esc(nm.slice(0, 1).toUpperCase())) +
+          '</div>' +
+        '</div>' +
+        '<div class="st-info"><div class="st-name">' + esc(nm) + '</div>' +
+        '<div class="st-sub">' + list.length + ' durum · ' + timeAgo(Math.max.apply(null, list.map(function (z) { return z.ts; }))) + '</div></div></div>';
+    });
+
     panel.innerHTML = h;
 
     panel.querySelectorAll("[data-act='addStatus']").forEach(b => b.onclick = e => { e.stopPropagation(); openAddStatusMenu(); });
