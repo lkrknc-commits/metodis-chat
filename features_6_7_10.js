@@ -185,10 +185,33 @@
   /* =====================================================
      7) Durum sekmesi: "Durumum" + "Son Güncellemeler"
      ===================================================== */
+  /* ---- kendi kimliklerim: yerel id + bulut (auth) id ---- */
+  let __myCloudId = "", __myCloudAt = 0;
+  async function myIdSet() {
+    const p = LS.get("p2p_profile_v2", {}) || {};
+    const set = {};
+    if (p.id) set[p.id] = 1;
+    if (p.uid) set[p.uid] = 1;
+    if (p.cloudId) set[p.cloudId] = 1;
+    if (!__myCloudId || Date.now() - __myCloudAt > 60000) {
+      try {
+        if (window.P2PCloud && typeof window.P2PCloud.currentUser === "function") {
+          const u = await window.P2PCloud.currentUser();
+          if (u && u.id) { __myCloudId = String(u.id); __myCloudAt = Date.now(); }
+        }
+      } catch (e) {}
+    }
+    if (__myCloudId) set[__myCloudId] = 1;
+    return set;
+  }
+
   async function renderStatusTab() {
     const panel = $("tabPanel"); if (!panel) return;
     const items = await purgeExpired();
     const mine = ((LS.get("p2p_profile_v2", {}) || {}).id || "");
+    const mineSet = await myIdSet();
+    const isMineOwner = function (o) { return !!(o && mineSet[o]); };
+    const seenByMe = function (v) { return (v || []).some(function (id) { return !!mineSet[id]; }); };
     const contacts = LS.get("p2p_contacts", {});
     // --- BULUT durumları (arkadaşım çevrimdışı olsa da görünür) ---
     let cloudItems = [];
@@ -199,8 +222,9 @@
         for (const r of rows) {
           try { if (r && r.owner && (r.owner.full_name || r.owner.username || r.owner.avatar_url)) ownerHint[(r.owner_id === mine) ? mine : r.owner_id] = r.owner; } catch (eH) {}
           if (items.some(x => x.id === r.id)) continue;         // yerelde varsa tekrar ekleme
-          const ownerId = (r.owner_id === mine) ? mine : r.owner_id;
+          const ownerId = isMineOwner(r.owner_id) ? mine : r.owner_id;
           const base = { id: r.id, owner: ownerId, kind: r.media_type, blob: null, mime: "",
+            media_path: r.media_path || "", caption: r.caption || r.cap || "",
             url: "", name: "", ts: new Date(r.created_at).getTime(),
             expiresAt: new Date(r.expires_at).getTime(), viewers: [], reactions: [], comments: [], cloud: true };
           try {
@@ -214,8 +238,8 @@
       } catch (e) { /* ağ yoksa yerel liste kalır */ }
     }
     const allItems = items.concat(cloudItems);
-    const myItems = allItems.filter(x => x.owner === mine);
-    const others = allItems.filter(x => x.owner !== mine);
+    const myItems = allItems.filter(x => isMineOwner(x.owner));
+    const others = allItems.filter(x => !isMineOwner(x.owner));
 
     // gruplama: sahibe göre
     const byOwner = {};
@@ -286,8 +310,7 @@
       const nm = (names[o] && names[o].nick) || "";
       const av = (names[o] && names[o].avatar) || "";
       const viewed = list.filter(function (x) {
-        const v = (x.viewers || []).concat(x.views || []);
-        return v.indexOf(mine) !== -1;
+        return seenByMe((x.viewers || []).concat(x.views || []));
       }).length;
       const ringColor = (list.length && viewed >= list.length) ? "#8b96a8" : "#22c55e";
       h += '<div class="st-row" data-owner="' + esc(o) + '">' +
@@ -755,15 +778,18 @@
       x.comments = (x.comments || []).concat([{ by: mine, text: text, ts: now }]);
     }
     dbPut(x);
-    const payload = { t: isEmoji ? "status-react" : "status-comment", sid: x.id, from: mine,
+    const meProf = LS.get("p2p_profile_v2", {}) || {};
+    const meNick = meProf.fullName || meProf.full_name || meProf.nick || meProf.name || (meProf.username ? "@" + meProf.username : "");
+    const meAv = meProf.avatar || meProf.avatar_url || "";
+    const payload = { t: isEmoji ? "status-react" : "status-comment", sid: x.id, from: mine, nick: meNick, avatar: meAv,
       emoji: isEmoji ? text : "", text: isEmoji ? "" : text, ts: now };
     if (typeof window.__p2pSendTo === "function") window.__p2pSendTo(owner, payload);
     // sohbette durum alıntılı mesaj (karşı taraf da görsün diye aynı paket)
     if (typeof window.__p2pSendTo === "function")
-      window.__p2pSendTo(owner, { t: "status-reply", sid: x.id, text: text, ts: now, emoji: isEmoji ? text : "", kind: x.kind || "image", mime: x.mime || "", cap: x.text || x.caption || "", exp: x.expiresAt || x.expires_at || (now + 86400000), path: x.media_path || x.mediaPath || x.path || "", url: x.url || x.signed || "" });
+      window.__p2pSendTo(owner, { t: "status-reply", sid: x.id, text: text, ts: now, nick: meNick, avatar: meAv, emoji: isEmoji ? text : "", kind: x.kind || "image", mime: x.mime || "", cap: x.text || x.caption || "", exp: x.expiresAt || x.expires_at || (now + 86400000), path: x.media_path || x.mediaPath || x.path || "", url: x.url || x.signed || "" });
     // çevrimdışı kuyruğu: sohbet mesajı + genel bildirim
     try {
-      var card = { sid: x.id, text: text, ts: now, emoji: isEmoji ? text : "",
+      var card = { sid: x.id, text: text, ts: now, nick: meNick, avatar: meAv, emoji: isEmoji ? text : "",
         kind: x.kind || "image", mime: x.mime || "", cap: x.text || x.caption || "",
         exp: x.expiresAt || x.expires_at || (now + 86400000),
         path: x.media_path || x.mediaPath || x.path || "", url: x.url || x.signed || "" };
@@ -775,7 +801,7 @@
       if (window.P2PCloud && window.P2PCloud.pushNotify)
         window.P2PCloud.pushNotify({ toId: owner,
           kind: isEmoji ? "status_reaction" : "status_comment",
-          title: (meP.nick || meP.full_name || "Bir kişi"), body: text || "",
+          title: (meP.nick || meP.full_name || meP.fullName || meP.name || (meP.username ? "@" + meP.username : "") || ""), body: text || "",
           data: card, clientKey: ckey }).catch(function () {});
     } catch (e) {}
     toastMsg(isEmoji ? "Tepki gönderildi " + text : "Yorum gönderildi", "ok");

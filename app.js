@@ -1163,6 +1163,9 @@
       var st = m.sc;
       if (st.url || !st.path) return;
       if (!(window.P2PCloud && window.P2PCloud.signedUrl)) return;
+      if (!cid) { try { cid = S.activeChat || ""; } catch (e0) { cid = ""; } }
+      st._try = (st._try || 0) + 1;
+      if (st._try > 3) return;
       window.P2PCloud.signedUrl(st.path).then(function (u) {
         if (!u) return;
         st.url = u;
@@ -1202,6 +1205,9 @@
       h += '<img class="scard-media" src="' + esc(sc.url) + '" alt="">';
     } else if (sc.text) {
       h += '<div class="scard-text">' + esc(sc.text) + '</div>';
+    } else if (sc.path) {
+      h += '<div class="scard-ph">\u23F3 Durum y\u00FCkleniyor\u2026</div>';
+      try { setTimeout(function () { try { scSign("", x); } catch (eS) {} }, 0); } catch (eS2) {}
     } else {
       h += '<div class="scard-ph">\uD83D\uDDBC Durum</div>';
     }
@@ -1232,11 +1238,19 @@
     who = who ? String(who).trim() : "";
     if (!cid) { try { var ib = document.querySelector('[data-tab="inbox"], #tabInbox'); if (ib) ib.click(); } catch (e) {} return; }
     /* 1) isim: push basligi -> kayit -> profil. Ham uid ASLA basliga yazilmaz */
+    var __okName = function (v) {
+      v = String(v || "").trim();
+      if (!v || v === "Bir kişi") return false;
+      if (/^[0-9a-f]{6,}$/i.test(v.replace(/-/g, ""))) return false;
+      return true;
+    };
     if (!contacts[cid]) {
-      contacts[cid] = { id: cid, nick: who || "Bir kişi", username: "", avatar: "" };
+      contacts[cid] = { id: cid, nick: __okName(who) ? who : "", username: "", avatar: "" };
       try { save("p2p_contacts", contacts); } catch (e) {}
-    } else if (who && (!contacts[cid].nick || contacts[cid].nick === contacts[cid].id)) {
+    } else if (__okName(who) && (!__okName(contacts[cid].nick) || contacts[cid].nick === contacts[cid].id)) {
       contacts[cid].nick = who; try { save("p2p_contacts", contacts); } catch (e) {}
+    } else if (!__okName(contacts[cid].nick)) {
+      try { delete contacts[cid].nick; save("p2p_contacts", contacts); } catch (e) {}
     }
     if (!contacts[cid].full) {
       try {
@@ -1245,7 +1259,7 @@
           if (pr && pr.then) pr.then(function (map) {
             var p = map && map[cid];
             if (!p) return;
-            contacts[cid] = { id: cid, nick: p.full_name || p.username || contacts[cid].nick || "Bir kişi",
+            contacts[cid] = { id: cid, nick: p.full_name || (p.username ? "@" + p.username : "") || contacts[cid].nick || "",
               username: p.username || "", avatar: p.avatar_url || "" };
             save("p2p_contacts", contacts);
             try { renderChatList(); } catch (e) {}
@@ -1298,9 +1312,9 @@
     try {
       scEnsureCSS();
       var old = document.getElementById("scBanner"); if (old) old.remove();
-      var who = (contacts[cid] && contacts[cid].nick) || "Bir kişi";
+      var who = (contacts[cid] && contacts[cid].nick) || "";
       var el = document.createElement("div"); el.id = "scBanner";
-      el.innerHTML = '<div class="scb-ico">\uD83D\uDCAC</div><div class="scb-txt"><b>' + esc(who) + '</b><span>' +
+      el.innerHTML = '<div class="scb-ico">\uD83D\uDCAC</div><div class="scb-txt">' + (who ? '<b>' + esc(who) + '</b>' : '') + '<span>' +
         (sr && sr.emoji ? 'durumunuza tepki verdi ' + esc(sr.emoji) : 'durumunuza yorum yapt\u0131') + '</span></div>';
       el.onclick = function () { try { el.remove(); jumpToStatusMsg(cid, mid); } catch (e) {} };
       document.body.appendChild(el);
@@ -3444,4 +3458,23 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run);
   else run();
+})();
+
+/* ==== Birikmis bozuk kisi adlarini temizle (Bir kişi / uid) ==== */
+(function () {
+  try {
+    var LSX = window.localStorage; if (!LSX) return;
+    for (var i = 0; i < LSX.length; i++) {
+      var k = LSX.key(i); if (!k || k.indexOf("p2p_contacts") < 0) continue;
+      var raw = LSX.getItem(k); if (!raw) continue;
+      var box = JSON.parse(raw); if (!box || typeof box !== "object") continue;
+      var ch = false;
+      Object.keys(box).forEach(function (id) {
+        var v = box[id] || {}, n = String(v.nick || "").trim();
+        if (!n) return;
+        if (n === "Bir kişi" || /^[0-9a-f]{6,}$/i.test(n.replace(/-/g, ""))) { delete v.nick; box[id] = v; ch = true; }
+      });
+      if (ch) LSX.setItem(k, JSON.stringify(box));
+    }
+  } catch (e) {}
 })();
