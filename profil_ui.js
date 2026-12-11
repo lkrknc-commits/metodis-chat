@@ -267,9 +267,15 @@
     var s = document.createElement("style"); s.id = "pfAvCss";
     s.textContent =
       ".side-head .pfp.pf-has-st{border-color:transparent!important}" +
-      "#pfRing{position:absolute;left:-7px;top:-7px;width:60px;height:60px;pointer-events:none;z-index:1}" +
-      "#pfRing svg{width:60px;height:60px;display:block}" +
-      ".side-head .pfp .pfp-dot{z-index:2}" +
+      "#pfRing{position:absolute;left:-3px;top:-3px;width:52px;height:52px;pointer-events:none;z-index:1}" +
+      "#pfRing svg{width:52px;height:52px;display:block}" +
+      ".side-head .pfp .pfp-dot{z-index:3}" +
+      ".side-head .pfp.pf-has-st .pfp-dot{border:0!important;right:0;bottom:0}" +
+      ".avatar-edit{display:block!important}" +
+      ".avatar-edit>img,.avatar-edit>.avatar-fallback{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;margin:0!important;border-radius:50%!important;object-fit:cover!important;max-width:none!important}" +
+      ".avatar-edit>img:not([src]),.avatar-edit>img[src=\"\"]{display:none!important}" +
+      ".avatar-edit.pf-hasimg>.avatar-fallback{display:none!important}" +
+      ".avatar-edit>.avatar-plus{z-index:2}" +
       ".side-head .me-info{cursor:pointer}" +
       "#pfPhotoView{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.92);display:flex;flex-direction:column;" +
       "align-items:center;justify-content:center;gap:14px;padding:20px}" +
@@ -286,7 +292,7 @@
     var F = G.P2PFeat, n = AV.list.length, r = document.getElementById("pfRing");
     if (!n || !F || !F.ringSVG) { if (r) r.remove(); b.classList.remove("pf-has-st"); return; }
     if (!r) { r = document.createElement("span"); r.id = "pfRing"; b.appendChild(r); }
-    if (r.dataset.k !== String(n)) { r.innerHTML = F.ringSVG(n, 0, 60); r.dataset.k = String(n); }
+    if (r.dataset.k !== String(n)) { r.innerHTML = F.ringSVG(n, 0, 52); r.dataset.k = String(n); }
     b.classList.add("pf-has-st");
   }
   function avLoad() {
@@ -320,10 +326,12 @@
   function avClick() {
     avLoad().then(function (list) {
       var F = G.P2PFeat;
-      if (list && list.length && F && typeof F.openStatusViewer === "function") {
-        try { F.openStatusViewer(avMyId(), list.slice()); return; } catch (e) {}
-      }
-      avPhoto();
+      if (!(list && list.length && F && typeof F.openStatusViewer === "function" && typeof F.getStatusRec === "function")) { avPhoto(); return; }
+      Promise.all(list.map(function (x) { return F.getStatusRec(x.id).catch(function () { return null; }); })).then(function (recs) {
+        var full = (recs || []).filter(function (r) { return r && r.blob; }).sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+        if (!full.length) { avPhoto(); return; }
+        try { F.openStatusViewer(avMyId(), full); } catch (e) { avPhoto(); }
+      });
     });
   }
   function avOpenProfile() {
@@ -344,6 +352,14 @@
       mi.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); avOpenProfile(); });
     }
   }
+  function avEditFix() {
+    var a = document.querySelectorAll(".avatar-edit");
+    for (var i = 0; i < a.length; i++) {
+      var im = a[i].querySelector(":scope>img"), ok = !!(im && im.getAttribute("src"));
+      a[i].classList.toggle("pf-hasimg", ok);
+    }
+  }
+  setInterval(function () { try { avEditFix(); } catch (e) {} }, 700);
   setInterval(function () { try { avHook(); avLoad(); } catch (e) {} }, 5000);
 
   function boot() {

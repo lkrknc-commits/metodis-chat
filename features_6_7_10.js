@@ -433,6 +433,15 @@
   }
 
   /* ---- tam ekran durum oynatıcı (fotoğraf/video, otomatik ilerleme, izleyenler, reaksiyon) ---- */
+  function svName(owner, mine, c) {
+    if (owner === mine) {
+      const p = LS.get("p2p_profile_v2", {}) || {};
+      const el = document.getElementById("meName");
+      return p.fullName || p.full_name || p.nick || (el && el.textContent.trim()) || "Durumum";
+    }
+    c = c || {};
+    return c.full_name || c.fullName || c.nick || c.name || c.displayName || (c.username ? "@" + c.username : "") || "Kişi";
+  }
   function openStatusViewer(owner, list) {
     const mine = ((LS.get("p2p_profile_v2", {}) || {}).id || "");
     const contacts = LS.get("p2p_contacts", {});
@@ -443,7 +452,7 @@
     ov.innerHTML =
       '<div class="sv-top"><div class="sv-bars"></div>' +
       '<div class="sv-head"><button class="sv-btn" data-x>← Geri</button>' +
-      '<span class="sv-who">' + esc(c.nick || owner) + '</span>' +
+      '<span class="sv-who">' + esc(svName(owner, mine, c)) + '</span>' +
       '<button class="sv-btn" data-x2>✕ Kapat</button></div></div>' +
       '<div class="sv-stage"></div>' +
       '<div class="sv-foot">' +
