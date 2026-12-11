@@ -296,8 +296,10 @@
     b.style.setProperty("position", "relative", "important");
     if (!r) { r = document.createElement("span"); r.id = "pfRing"; b.appendChild(r); }
     r.style.cssText = "position:absolute;left:-3px;top:-3px;right:-3px;bottom:-3px;pointer-events:none;z-index:1;display:flex;align-items:center;justify-content:center";
-    if (r.dataset.k !== String(n)) { r.innerHTML = F.ringSVG(n, 0, 52); r.dataset.k = String(n); }
+    if (r.dataset.k !== String(n)) { r.innerHTML = F.ringSVG(n, 0, 100); var sv0 = r.querySelector("svg"); if (sv0) { sv0.setAttribute("width","100%"); sv0.setAttribute("height","100%"); sv0.style.width="100%"; sv0.style.height="100%"; } r.dataset.k = String(n); }
     b.classList.add("pf-has-st");
+    var dots = b.querySelectorAll(".pfp-dot,.dot,.online-dot");
+    for (var di = 0; di < dots.length; di++) { dots[di].style.display = (di === 0 ? "" : "none"); }
   }
   function avLoad() {
     var F = G.P2PFeat;

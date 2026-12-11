@@ -231,7 +231,7 @@
     owners.forEach(o => {
       const list = byOwner[o].sort((a, b) => a.ts - b.ts);
       let sm = {}; try { sm = (window.StatusRow && StatusRow.seen) ? StatusRow.seen() : {}; } catch (e1) {}
-      const viewed = list.filter(x => (x.viewers || []).includes(mine) || !!sm[x.id]).length;
+      const viewed = list.filter(x => (x.viewers || []).includes(mine) || (x.views || []).some(v => v.by === mine) || !!sm[x.id]).length;
       const c = contacts[o] || {};
       const latest = list[list.length - 1];
       h += '<div class="st-row" data-owner="' + esc(o) + '">' +
@@ -821,13 +821,16 @@
       const old = av.querySelector(".chat-ring"); if (old) old.remove();
       const list = byOwner[cid];
       if (!list) return;
-      const seen = list.filter(x => (x.views || []).some(v => v.by === mine)).length;
+      const seen = list.filter(x => (x.views || []).some(v => v.by === mine) || (x.viewers || []).indexOf(mine) >= 0).length;
       const svg = ringSVG(list.length, seen, 48);
       if (!svg) return;
+      av.style.position = "relative";
       const wrap = document.createElement("div");
       wrap.className = "chat-ring";
       wrap.innerHTML = svg;
-      wrap.style.cssText = "position:absolute;inset:-3px;width:calc(100% + 6px);height:calc(100% + 6px);pointer-events:none";
+      wrap.style.cssText = "position:absolute;left:-4px;top:-4px;right:-4px;bottom:-4px;pointer-events:none;display:flex;align-items:center;justify-content:center";
+      const sv = wrap.querySelector("svg");
+      if (sv) { sv.setAttribute("width","100%"); sv.setAttribute("height","100%"); sv.style.width="100%"; sv.style.height="100%"; }
       av.appendChild(wrap);
     });
   }
