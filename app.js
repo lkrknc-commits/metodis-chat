@@ -1156,6 +1156,39 @@
       "#scBanner .scb-txt span{display:block;font-size:11.8px;color:#9fb2cc;margin-top:2px}";
     document.head.appendChild(s);
   }
+  /* --- durum karti: imzali URL cozumle + gonderen adi --- */
+  function scSign(cid, m) {
+    try {
+      if (!m || m.type !== "status" || !m.sc) return;
+      var st = m.sc;
+      if (st.url || !st.path) return;
+      if (!(window.P2PCloud && window.P2PCloud.signedUrl)) return;
+      window.P2PCloud.signedUrl(st.path).then(function (u) {
+        if (!u) return;
+        st.url = u;
+        try { saveAll(); } catch (e1) {}
+        try { if (cid && S.activeChat === cid) renderMessages(); } catch (e2) {}
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  function scContactName(cid, d, n) {
+    try {
+      d = d || {};
+      var nick = d.nick || d.name || "";
+      if (!nick && n && n.title) {
+        var t = String(n.title).trim();
+        if (t && t !== "Bir kişi" && !/^[0-9a-f]{6,}$/i.test(t.replace(/-/g, ""))) nick = t;
+      }
+      if (!nick) return;
+      var c = contacts[cid] || { id: cid };
+      var cur = c.nick || "";
+      if (!cur || cur === cid || cur === "Bir kişi") c.nick = nick;
+      if (d.avatar) c.avatar = d.avatar;
+      contacts[cid] = c;
+      try { save("p2p_contacts", contacts); } catch (e1) {}
+    } catch (e) {}
+  }
+
   function statusCardHTML(x) {
     scEnsureCSS();
     var sc = x.sc || {}, sr = x.sr || {};
@@ -1244,7 +1277,7 @@
       var row = null;
       try { if (mid) row = document.querySelector('#messages .msg-row[data-mid="' + mid + '"]'); } catch (e) {}
       if (!row) {
-        try { var c0 = document.querySelector("#messages .msg-row .scard"); if (c0 && c0.closest) row = c0.closest(".msg-row"); } catch (e) {}
+        try { var c0 = document.querySelector("#messages .scard"); if (c0) row = (c0.closest && c0.closest(".msg-row")) || c0.parentElement || c0; } catch (e) {}
       }
       if (row) {
         try { if (row.scrollIntoView) row.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {}
@@ -1253,6 +1286,7 @@
         return;
       }
       if (++tries < 20) return setTimeout(look, 400);
+      try { var any = document.querySelector("#messages .scard"); if (any) { try { if (any.scrollIntoView) any.scrollIntoView({ block: "center" }); } catch (e0) {} return; } } catch (e1) {}
       try { scMiss(cid); } catch (e) {}
     })();
   }
@@ -1275,6 +1309,16 @@
   }
   function onStatusReply(rid, d) {
     const cid = rid;
+    try {
+      if (d && (d.nick || d.name || d.avatar)) {
+        contacts[cid] = contacts[cid] || { id: cid };
+        if (d.nick || d.name) contacts[cid].nick = d.nick || d.name;
+        if (d.avatar) contacts[cid].avatar = d.avatar;
+        try { save("p2p_contacts", contacts); } catch (e1) {}
+        try { renderChatList(); } catch (e2) {}
+        try { if (S.activeChat === cid) renderChatHead(); } catch (e3) {}
+      }
+    } catch (e0) {}
     const text = d.text && d.text.length ? d.text : "";
     const snap = { sid: d.sid || "", kind: d.kind || "image", mime: d.mime || "",
       text: d.cap || "", exp: d.exp || 0, path: d.path || "", url: d.url || "" };
@@ -3200,11 +3244,14 @@
           if (list.some(x => x.id === r.client_msg_id || x.cloudId === r.id)) return;
           if (r.meta && r.meta.sc) {
             const q = r.meta.sc;
-            list.push({ id: r.client_msg_id || r.id, cloudId: r.id, me: mine, senderId: mine ? me : cid,
+            const mrec = { id: r.client_msg_id || r.id, cloudId: r.id, me: mine, senderId: mine ? me : cid,
               type: "status", ts: new Date(r.created_at).getTime(), read: !!r.read_at,
               sc: { sid: q.sid || "", kind: q.kind || "image", mime: q.mime || "", text: q.cap || "",
                     exp: q.exp || 0, path: q.path || "", url: q.url || "" },
-              sr: { emoji: q.emoji || "", text: q.text || "" } });
+              sr: { emoji: q.emoji || "", text: q.text || "" } };
+            list.push(mrec);
+            if (!mine) scContactName(cid, q, null);
+            scSign(cid, mrec);
             added++;
             return;
           }
@@ -3236,17 +3283,17 @@
           if (!d.sid || !n.actor_id) { done.push(n.id); return; }
           const mid = n.client_key || ("sc:" + d.sid + ":" + d.ts);
           const cid = n.actor_id;
-          try {
-            if (!contacts[cid]) contacts[cid] = { id: cid, nick: n.title || "Bir kişi", username: "", avatar: "" };
-            else if (n.title && (!contacts[cid].nick || contacts[cid].nick === cid)) contacts[cid].nick = n.title;
-            save("p2p_contacts", contacts);
-          } catch (e) {}
+          try { scContactName(cid, d, n); } catch (e) {}
           const list = msgs[cid] = msgs[cid] || [];
           if (!list.some(x => x.id === mid)) {
-            list.push({ id: mid, me: false, senderId: cid, type: "status", ts: d.ts || Date.now(),
+            const mrec = { id: mid, me: false, senderId: cid, type: "status", ts: d.ts || Date.now(),
               sc: { sid: d.sid, kind: d.kind || "image", mime: d.mime || "", text: d.cap || "",
                     exp: d.exp || 0, path: d.path || "", url: d.url || "" },
-              sr: { emoji: d.emoji || "", text: d.text || "" } });
+              sr: { emoji: d.emoji || "", text: d.text || "" } };
+            list.push(mrec);
+            scSign(cid, mrec);
+          } else {
+            try { const ex = list.filter(x => x.id === mid)[0]; if (ex) scSign(cid, ex); } catch (e) {}
           }
           if (S.activeChat !== cid && !allN) {
             SND.msg(P.sounds && P.sounds.msg);
