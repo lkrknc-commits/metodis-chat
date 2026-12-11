@@ -350,14 +350,37 @@
     v.onclick = function () { v.remove(); };
     document.body.appendChild(v);
   }
+  function avRecs(list) {
+    var F = G.P2PFeat;
+    return Promise.all(list.map(function (x) {
+      if (!F || typeof F.getStatusRec !== "function") return x;
+      return Promise.resolve().then(function () { return F.getStatusRec(x.id); })
+        .then(function (r) { return r || x; }).catch(function () { return x; });
+    })).then(function (recs) {
+      var need = recs.filter(function (r) { return r && !r.blob && !r.url; });
+      if (!need.length || !G.P2PCloud || !G.P2PCloud.configured()) return recs;
+      return Promise.resolve().then(function () { return G.P2PCloud.friendStatuses(); }).then(function (rows) {
+        var by = {}; (rows || []).forEach(function (r) { by[r.id] = r; });
+        return Promise.all(recs.map(function (r) {
+          if (!r || r.blob || r.url) return r;
+          var row = by[r.id]; if (!row) return r;
+          return Promise.resolve().then(function () { return G.P2PCloud.signedUrl(row.media_path); }).then(function (u) {
+            if (u) { r.url = u; r.media_path = row.media_path; r.kind = row.media_type || r.kind; }
+            return r;
+          }).catch(function () { return r; });
+        }));
+      }).catch(function () { return recs; });
+    }).catch(function () { return list; });
+  }
   function avClick() {
     avLoad().then(function (list) {
       var F = G.P2PFeat;
-      if (!(list && list.length && F && typeof F.openStatusViewer === "function" && typeof F.getStatusRec === "function")) { avPhoto(); return; }
-      Promise.all(list.map(function (x) { return F.getStatusRec(x.id).catch(function () { return null; }); })).then(function (recs) {
-        var full = (recs || []).filter(function (r) { return r && (r.blob || r.media_path || r.url); }).sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+      if (!(list && list.length && F && typeof F.openStatusViewer === "function")) { avPhoto(); return; }
+      avRecs(list).then(function (recs) {
+        var full = (recs || []).filter(function (r) { return r && (r.blob || r.url || r.media_path); })
+          .sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
         if (!full.length) { avPhoto(); return; }
-        try { F.openStatusViewer(avMyId(), full); } catch (e) { avPhoto(); }
+        try { F.openStatusViewer(avMyId(), full); } catch (e2) { avPhoto(); }
       });
     });
   }
@@ -490,7 +513,7 @@
       '<div class="st-avatar-wrap" style="position:relative;width:56px;height:56px;flex:none">' + ring +
       '<div class="st-avatar" style="position:absolute;inset:6px;border-radius:50%;overflow:hidden;background:var(--surface-3,#1b2942);display:flex;align-items:center;justify-content:center;font-weight:700">' +
       (av ? '<img src="' + av.replace(/"/g, "&quot;") + '" alt="" style="width:100%;height:100%;object-fit:cover;display:block">' : "🙂") + "</div>" +
-      '<span class="st-plus" data-p2p-add="1" style="position:absolute;right:-2px;bottom:-2px;width:20px;height:20px;border-radius:50%;background:#25d366;color:#fff;font-size:15px;line-height:19px;text-align:center;font-weight:700;border:2px solid #0b1220;z-index:3;display:block">＋</span>' +
+      '<span class="st-plus" data-p2p-add="1" style="position:absolute;right:-2px;bottom:-2px;width:20px;height:20px;box-sizing:border-box;border-radius:50%;background:#25d366;color:#fff;font-size:14px;line-height:1;text-align:center;font-weight:700;border:2px solid #0b1220;z-index:3;display:flex;align-items:center;justify-content:center">+</span>' +
       "</div>" +
       '<div class="st-info" style="flex:1;min-width:0"><div class="st-name">Durumum</div><div class="st-sub">' + sub + "</div></div>" +
       (n ? '<button class="btn ghost xs" data-p2p-manage="1">Yönet</button>' : "") + "</div>";
@@ -508,14 +531,7 @@
       if (row.getAttribute("data-p2p-own") !== "1") return;
       if (ev.target.closest("[data-p2p-add],[data-p2p-manage],[data-act],.st-plus")) return;
       ev.stopPropagation();
-      var ids = lastItems.map(function (x) { return x.id; });
-      if (!ids.length) { if (F.openAddStatusMenu) F.openAddStatusMenu(); return; }
-      fullRecs(ids).then(function (recs) {
-        if (!recs.length) { if (F.openAddStatusMenu) F.openAddStatusMenu(); return; }
-        var me = meProf().id || "";
-        F.openStatusViewer(me, recs.sort(function (a, b) { return a.ts - b.ts; }));
-        setTimeout(function () { try { if (G.StatusRow) G.StatusRow.refresh(); } catch (e) {} }, 900);
-      });
+      if (F.openAddStatusMenu) F.openAddStatusMenu();   /* Durum sekmesi avatar = SADECE ekleme */
     }, true);
     var add = row.querySelector("[data-p2p-add]");
     if (add) add.addEventListener("click", function (ev) { ev.stopPropagation(); ev.preventDefault(); if (G.P2PFeat.openAddStatusMenu) G.P2PFeat.openAddStatusMenu(); }, true);

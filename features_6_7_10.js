@@ -153,6 +153,8 @@
     if (chatList) chatList.classList.toggle("hidden", !isChats);
     if (search) search.classList.toggle("hidden", !isChats);
     panel.classList.toggle("hidden", isChats);
+    /* durum seridi: YALNIZ Durum sekmesinde gizle; diger sekmelerde kalsin */
+    { const strip = $("stStrip"); if (strip) strip.classList.toggle("hidden", t === "status"); }
     if (t === "status") renderStatusTab();
     if (t === "calls") renderCallsTab();
   }
@@ -224,7 +226,7 @@
          '<div class="st-avatar-wrap" style="position:relative">' +
            (myItems.length ? ringSVG(myItems.length, 0, 56) : "") +
            '<div class="st-avatar">' + (myAvatar ? '<img src="' + esc(myAvatar) + '" alt="">' : "🙂") + "</div>" +
-           '<span class="st-plus" data-act="addStatus" style="position:absolute;right:-2px;bottom:-2px;width:20px;height:20px;border-radius:50%;background:#25d366;color:#fff;font-size:15px;line-height:18px;text-align:center;font-weight:700;border:2px solid #0b1220;z-index:3;display:block">＋</span>' +
+           '<span class="st-plus" data-act="addStatus" style="position:absolute;right:-2px;bottom:-2px;width:20px;height:20px;box-sizing:border-box;border-radius:50%;background:#25d366;color:#fff;font-size:14px;line-height:1;text-align:center;font-weight:700;border:2px solid #0b1220;z-index:3;display:flex;align-items:center;justify-content:center">+</span>' +
          "</div>" +
          '<div class="st-info"><div class="st-name">Durumum</div>' +
          '<div class="st-sub">' + (myItems.length ? myItems.length + " durum · " + timeAgo(Math.max(...myItems.map(z => z.ts))) : "Durum ekleyin") + "</div></div>" +
@@ -260,8 +262,7 @@
     const mineRow = panel.querySelector("#stMine");
     if (mineRow) mineRow.onclick = e => {
       if (e.target.closest("[data-act]") || e.target.closest("button")) return;
-      if (myItems.length) openStatusViewer(mine, myItems.slice().sort((a, b) => a.ts - b.ts));
-      else pickStatusMedia();
+      openAddStatusMenu();   /* avatar = SADECE ekleme; izleme ana sayfa avatarinda */
     };
   }
   function timeAgo(ts) {

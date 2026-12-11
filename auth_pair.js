@@ -1181,3 +1181,59 @@
     tick = setInterval(check, 15000);
   };
 })();
+
+/* ---- sifre alanlarina "goz" ikonu (bagimsiz blok; mevcut kodu degistirmez) ---- */
+(function () {
+  "use strict";
+  var SVG_ON = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>';
+  var SVG_OFF = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
+  function css() {
+    if (document.getElementById("pwEyeCss")) return;
+    var s = document.createElement("style");
+    s.id = "pwEyeCss";
+    s.textContent =
+      ".pw-field{position:relative!important}" +
+      ".pw-field>input{padding-right:46px!important}" +
+      ".pw-eye{position:absolute;right:6px;bottom:6px;width:34px;height:34px;display:flex;align-items:center;justify-content:center;" +
+      "background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:9px;color:#9aa9c2;cursor:pointer;" +
+      "padding:0;margin:0;z-index:2;-webkit-tap-highlight-color:transparent}" +
+      ".pw-eye.on{color:#25d366;border-color:rgba(37,211,102,.55);background:rgba(37,211,102,.14)}";
+    document.head.appendChild(s);
+  }
+
+  function attach() {
+    css();
+    var list = document.querySelectorAll('input[type="password"]');
+    for (var i = 0; i < list.length; i++) {
+      var inp = list[i];
+      if (inp.__pwEye) continue;
+      var host = inp.parentElement;
+      if (!host) continue;
+      inp.__pwEye = 1;
+      host.classList.add("pw-field");
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "pw-eye"; b.tabIndex = -1;
+      b.setAttribute("aria-label", "Sifreyi goster");
+      b.innerHTML = SVG_ON;
+      b.addEventListener("click", function (ev) {
+        ev.preventDefault(); ev.stopPropagation();
+        var el = this.parentElement ? this.parentElement.querySelector("input") : null;
+        if (!el) return;
+        var show = el.type === "password";
+        el.type = show ? "text" : "password";
+        this.classList.toggle("on", show);
+        this.innerHTML = show ? SVG_OFF : SVG_ON;
+        this.setAttribute("aria-label", show ? "Sifreyi gizle" : "Sifreyi goster");
+      });
+      host.appendChild(b);
+    }
+  }
+
+  var tid = null;
+  function soon() { clearTimeout(tid); tid = setTimeout(attach, 40); }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", soon);
+  else soon();
+  try { new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
+  setInterval(attach, 1500);
+})();
