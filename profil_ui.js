@@ -505,7 +505,8 @@
     if (!row || row.__wired) return; row.__wired = 1;
     row.addEventListener("click", function (ev) {
       var F = G.P2PFeat; if (!F) return;
-      if (ev.target.closest("[data-p2p-add],[data-p2p-manage]")) return;
+      if (row.getAttribute("data-p2p-own") !== "1") return;
+      if (ev.target.closest("[data-p2p-add],[data-p2p-manage],[data-act],.st-plus")) return;
       ev.stopPropagation();
       var ids = lastItems.map(function (x) { return x.id; });
       if (!ids.length) { if (F.openAddStatusMenu) F.openAddStatusMenu(); return; }

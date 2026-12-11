@@ -195,12 +195,17 @@
         const rows = await window.P2PCloud.friendStatuses();
         for (const r of rows) {
           if (items.some(x => x.id === r.id)) continue;         // yerelde varsa tekrar ekleme
-          const url = await window.P2PCloud.signedUrl(r.media_path);
-          if (!url) continue;
-          const blob = await (await fetch(url)).blob();
-          cloudItems.push({ id: r.id, owner: r.owner_id, kind: r.media_type, blob: blob,
-            mime: blob.type, name: "", ts: new Date(r.created_at).getTime(),
-            expiresAt: new Date(r.expires_at).getTime(), viewers: [], reactions: [], comments: [], cloud: true });
+          const ownerId = (r.owner_id === mine) ? mine : r.owner_id;
+          const base = { id: r.id, owner: ownerId, kind: r.media_type, blob: null, mime: "",
+            url: "", name: "", ts: new Date(r.created_at).getTime(),
+            expiresAt: new Date(r.expires_at).getTime(), viewers: [], reactions: [], comments: [], cloud: true };
+          try {
+            const u = await window.P2PCloud.signedUrl(r.media_path);
+            if (u) { base.url = u;
+              try { const bl = await (await fetch(u)).blob(); base.blob = bl; base.mime = bl.type || ""; } catch (e2) {}
+            }
+          } catch (e1) {}
+          cloudItems.push(base);
         }
       } catch (e) { /* ağ yoksa yerel liste kalır */ }
     }
