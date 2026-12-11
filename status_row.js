@@ -84,15 +84,8 @@
 
     var mine = (data.mine || []).filter(alive);
 
-    var hasMine = mine.length > 0;
-    /* durum yoksa: halka YOK, arti isareti YOK - duz profil resmi */
-    h += '<button class="stc mine' + (hasMine ? ' has' : ' plain') + '" data-own="1" title="' +
-           (hasMine ? 'Durumumu gor' : 'Durumum') + '">' +
-           '<span class="stc-ring">' +
-             (hasMine && G.P2PFeat.ringSVG ? G.P2PFeat.ringSVG(mine.length, 0, 56) : "") +
-             '<span class="stc-av">' + (p.avatar ? '<img src="' + esc(p.avatar) + '" alt="">' : initial(p.nick)) + "</span>" +
-           "</span>" +
-           '<span class="stc-lbl">Durumum</span></button>';
+    /* kendi durumum seritte YOK: kendi durum = profil avatari (halka), ekleme = Durum sekmesi */
+
 
     (data.others || []).forEach(function (o) {
       var viewed = o.ids.filter(function (id) { return !!seen[id]; }).length;
@@ -105,6 +98,7 @@
              '<span class="stc-lbl">' + esc(o.name) + "</span></button>";
     });
 
+    box.style.display = (data.others || []).length ? "" : "none";
     if (box._h === h) return;
     box._h = h;
     box.innerHTML = h;

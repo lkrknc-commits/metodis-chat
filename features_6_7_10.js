@@ -320,10 +320,82 @@
       '<button class="icon-btn" data-x>✕</button></header><div class="sheet-body">' +
       '<button class="btn ghost block" data-a="gallery">🖼 Galeriden seç</button>' +
       '<button class="btn ghost block" data-a="photo">📷 Anlık Fotoğraf Çek</button>' +
-      '<button class="btn ghost block" data-a="video">🎥 Anlık Video Çek</button></div></div>';
+      '<button class="btn ghost block" data-a="video">🎥 Anlık Video Çek</button>' +
+      '<button class="btn ghost block" data-a="text">✏️ Yazı</button></div></div>';
     document.body.appendChild(wrap);
     wrap.querySelector("[data-x]").onclick = () => wrap.remove();
-    wrap.querySelectorAll("[data-a]").forEach(b => b.onclick = () => { wrap.remove(); pickStatusMedia(b.dataset.a === "gallery" ? undefined : b.dataset.a); });
+    wrap.querySelectorAll("[data-a]").forEach(b => b.onclick = () => { wrap.remove(); if (b.dataset.a === "text") return openTextStatus(); pickStatusMedia(b.dataset.a === "gallery" ? undefined : b.dataset.a); });
+  }
+
+  /* ---- yazi durumu: metin -> PNG -> mevcut fotograf yolu ---- */
+  async function saveStatusFile(f) {
+    const mine = ((LS.get("p2p_profile_v2", {}) || {}).id || "");
+    const cur = (await purgeExpired()).filter(x => x.owner === mine);
+    if (10 - cur.length <= 0) return toastMsg("En fazla 10 medya ekleyebilirsiniz", "err");
+    const rec = { id: "st_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7), owner: mine,
+      kind: "image", blob: f, mime: f.type, name: f.name,
+      ts: Date.now(), expiresAt: Date.now() + DAY, viewers: [], reactions: [], comments: [] };
+    await dbPut(rec);
+    if (typeof window.__p2pBroadcastStatus === "function") window.__p2pBroadcastStatus(rec);
+    if (window.P2PCloud && window.P2PCloud.configured()) {
+      window.P2PCloud.uploadStatus({ blob: f, type: "image", durationSec: 0, musicUrl: "", caption: "" })
+        .catch(e => toastMsg("Durum buluta yüklenemedi: " + (e.message || e), "err"));
+    }
+    toastMsg("Durum eklendi", "ok");
+    refreshBadges(); renderStatusTab();
+  }
+  function textToPng(text, bg) {
+    return new Promise(res => {
+      const W = 1080, H = 1920, cv = document.createElement("canvas");
+      cv.width = W; cv.height = H;
+      const g = cv.getContext("2d");
+      g.fillStyle = bg; g.fillRect(0, 0, W, H);
+      let fs = 76, lines = [];
+      const wrapAt = () => {
+        g.font = "600 " + fs + "px sans-serif"; lines = [];
+        String(text).split("\n").forEach(par => {
+          let line = "";
+          par.split(/\s+/).forEach(w => {
+            const t = line ? line + " " + w : w;
+            if (g.measureText(t).width > W - 160 && line) { lines.push(line); line = w; } else line = t;
+          });
+          lines.push(line);
+        });
+      };
+      wrapAt();
+      while (lines.length * fs * 1.25 > H - 300 && fs > 34) { fs -= 6; wrapAt(); }
+      g.fillStyle = "#ffffff"; g.textAlign = "center"; g.textBaseline = "middle";
+      const lh = fs * 1.25, y0 = H / 2 - (lines.length - 1) * lh / 2;
+      lines.forEach((l, i) => g.fillText(l, W / 2, y0 + i * lh));
+      cv.toBlob(b => res(b), "image/png");
+    });
+  }
+  function openTextStatus() {
+    const COLORS = ["#128c7e", "#25d366", "#7c3aed", "#e11d48", "#f59e0b", "#0ea5e9", "#111827"];
+    let bg = COLORS[0];
+    const wrap = document.createElement("div"); wrap.className = "modal";
+    wrap.innerHTML = '<div class="sheet glass narrow"><header class="sheet-head"><h2>Yazı durumu</h2>' +
+      '<button class="icon-btn" data-x>✕</button></header><div class="sheet-body">' +
+      '<div data-prev style="border-radius:14px;min-height:170px;display:flex;align-items:center;justify-content:center;padding:18px;' +
+      'text-align:center;color:#fff;font-size:20px;font-weight:600;word-break:break-word;white-space:pre-wrap;background:' + bg + '">Yazınız</div>' +
+      '<textarea data-t maxlength="250" rows="3" placeholder="Bir şey yazın..." style="width:100%;margin-top:10px;box-sizing:border-box"></textarea>' +
+      '<div style="display:flex;gap:8px;margin:10px 0;flex-wrap:wrap">' +
+      COLORS.map(c => '<button type="button" data-c="' + c + '" style="width:30px;height:30px;border-radius:50%;border:2px solid rgba(255,255,255,.35);background:' + c + '"></button>').join("") +
+      '</div><button class="btn primary block" data-ok>Paylaş</button></div></div>';
+    document.body.appendChild(wrap);
+    const prev = wrap.querySelector("[data-prev]"), ta = wrap.querySelector("[data-t]");
+    ta.oninput = () => { prev.textContent = ta.value || "Yazınız"; };
+    wrap.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { bg = b.dataset.c; prev.style.background = bg; });
+    wrap.querySelector("[data-x]").onclick = () => wrap.remove();
+    wrap.querySelector("[data-ok]").onclick = async () => {
+      const t = (ta.value || "").trim();
+      if (!t) return toastMsg("Lütfen bir yazı girin", "err");
+      const blob = await textToPng(t, bg);
+      if (!blob) return toastMsg("Yazı durumu oluşturulamadı", "err");
+      wrap.remove();
+      await saveStatusFile(new File([blob], "yazi_durumu.png", { type: "image/png" }));
+    };
+    setTimeout(() => { try { ta.focus(); } catch (e) {} }, 50);
   }
   function videoDuration(f) {
     return new Promise(res => {
@@ -768,7 +840,8 @@
   }
   const renderStatusPane = renderStatusTab;
   window.P2PFeat = { renderStatusPane, decorateChatRings, logCall, refreshBadges, showTab, renderStatusTab, renderCallsTab, ringSVG, purgeExpired, dbPut,
-    listMyStatuses, getStatusRec, deleteStatus, mergeInteraction, openStatusInsights, REACTIONS };
+    listMyStatuses, getStatusRec, deleteStatus, mergeInteraction, openStatusInsights, REACTIONS,
+    openStatusViewer, openAddStatusMenu, openTextStatus };
 
   /* ---------- başlatma ---------- */
   function boot() {

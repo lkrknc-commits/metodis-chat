@@ -251,12 +251,108 @@
     } catch (e) { ID.busy = false; }
   }
 
+
+  /* ---------- avatar: yesil halka + tiklayinca kendi durumu / profil resmi ---------- */
+  var AV = { list: [], busy: false };
+  function avMyId() { try { return (JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}).id || ""; } catch (e) { return ""; } }
+  function avAlive(x) {
+    var now = Date.now();
+    if (x.expiresAt && x.expiresAt <= now) return false;
+    var t = x.ts || 0;
+    if (t && now - t > 86400000) return false;
+    return true;
+  }
+  function avCss() {
+    if (document.getElementById("pfAvCss")) return;
+    var s = document.createElement("style"); s.id = "pfAvCss";
+    s.textContent =
+      ".side-head .pfp.pf-has-st{border-color:transparent!important}" +
+      "#pfRing{position:absolute;left:-7px;top:-7px;width:60px;height:60px;pointer-events:none;z-index:1}" +
+      "#pfRing svg{width:60px;height:60px;display:block}" +
+      ".side-head .pfp .pfp-dot{z-index:2}" +
+      ".side-head .me-info{cursor:pointer}" +
+      "#pfPhotoView{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.92);display:flex;flex-direction:column;" +
+      "align-items:center;justify-content:center;gap:14px;padding:20px}" +
+      "#pfPhotoView img{max-width:92vw;max-height:78vh;border-radius:14px;object-fit:contain}" +
+      "#pfPhotoView .pv-ini{width:180px;height:180px;border-radius:50%;background:#2a3b5c;color:#fff;font-size:72px;" +
+      "font-weight:700;display:flex;align-items:center;justify-content:center}" +
+      "#pfPhotoView .pv-name{color:#fff;font-size:17px;font-weight:600}" +
+      "#pfPhotoView .pv-x{position:absolute;top:14px;right:14px;background:rgba(255,255,255,.12);color:#fff;border:0;" +
+      "width:40px;height:40px;border-radius:50%;font-size:18px;cursor:pointer}";
+    document.head.appendChild(s);
+  }
+  function avRing() {
+    var b = document.getElementById("profileBtn"); if (!b) return;
+    var F = G.P2PFeat, n = AV.list.length, r = document.getElementById("pfRing");
+    if (!n || !F || !F.ringSVG) { if (r) r.remove(); b.classList.remove("pf-has-st"); return; }
+    if (!r) { r = document.createElement("span"); r.id = "pfRing"; b.appendChild(r); }
+    if (r.dataset.k !== String(n)) { r.innerHTML = F.ringSVG(n, 0, 60); r.dataset.k = String(n); }
+    b.classList.add("pf-has-st");
+  }
+  function avLoad() {
+    var F = G.P2PFeat;
+    if (!F || typeof F.listMyStatuses !== "function") return Promise.resolve(AV.list);
+    if (AV.busy) return Promise.resolve(AV.list);
+    AV.busy = true;
+    return Promise.resolve().then(function () { return F.listMyStatuses(); }).then(function (arr) {
+      var me = avMyId();
+      AV.list = (arr || []).filter(function (x) { return (!x.owner || x.owner === me) && avAlive(x); })
+        .sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+      avRing();
+      return AV.list;
+    }).catch(function () { return AV.list; }).then(function (l) { AV.busy = false; return l; });
+  }
+  function avPhoto() {
+    var old = document.getElementById("pfPhotoView"); if (old) old.remove();
+    var img = document.getElementById("meAvatar"), src = "";
+    if (img && img.getAttribute("src") && img.naturalWidth !== 0) src = img.getAttribute("src");
+    if (!src) { try { src = (JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}).avatar || ""; } catch (e) {} }
+    var nm = (document.getElementById("meName") || {}).textContent || "";
+    var v = document.createElement("div"); v.id = "pfPhotoView";
+    v.innerHTML = '<button class="pv-x" type="button">✕</button>' +
+      (src ? '<img alt="">' : '<div class="pv-ini"></div>') + '<div class="pv-name"></div>';
+    if (src) v.querySelector("img").src = src;
+    else v.querySelector(".pv-ini").textContent = (nm.trim().charAt(0) || "?").toUpperCase();
+    v.querySelector(".pv-name").textContent = nm.trim();
+    v.onclick = function () { v.remove(); };
+    document.body.appendChild(v);
+  }
+  function avClick() {
+    avLoad().then(function (list) {
+      var F = G.P2PFeat;
+      if (list && list.length && F && typeof F.openStatusViewer === "function") {
+        try { F.openStatusViewer(avMyId(), list.slice()); return; } catch (e) {}
+      }
+      avPhoto();
+    });
+  }
+  function avOpenProfile() {
+    var b = document.getElementById("profileBtn");
+    if (b && typeof b.__pfOrig === "function") { try { b.__pfOrig.call(b); } catch (e) {} }
+  }
+  function avHook() {
+    avCss();
+    var b = document.getElementById("profileBtn");
+    if (b && typeof b.onclick === "function" && !b.onclick.__pf) {
+      b.__pfOrig = b.onclick;
+      var h = function (e) { if (e) { e.preventDefault(); e.stopPropagation(); } avClick(); };
+      h.__pf = 1; b.onclick = h; b.title = "Durumum";
+    }
+    var mi = document.querySelector(".side-head .me-info");
+    if (mi && !mi.__pf) {
+      mi.__pf = 1; mi.title = "Profil & Ayarlar";
+      mi.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); avOpenProfile(); });
+    }
+  }
+  setInterval(function () { try { avHook(); avLoad(); } catch (e) {} }, 5000);
+
   function boot() {
     try { css(); ensureScreen(); addPower(); loadId(); scrollRows(); } catch (e) {}
+    try { avHook(); } catch (e) {}
   }
 
   var tries = 0;
-  function retry() { boot(); if (++tries < 20) setTimeout(retry, 600); }
+  function retry() { boot(); if (tries === 3) { try { avLoad(); } catch (e) {} } if (++tries < 20) setTimeout(retry, 600); }
 
   /* dil secimi yapilirsa bir daha sormayalim */
   document.addEventListener("click", function (e) {
@@ -276,5 +372,5 @@
     });
   } catch (e) {}
 
-  G.ProfilUI = { power: addPower, logout: doLogout, scroll: scrollRows, boot: boot, identity: loadId, side: sideId };
+  G.ProfilUI = { avatar: avClick, photo: avPhoto, openProfile: avOpenProfile, power: addPower, logout: doLogout, scroll: scrollRows, boot: boot, identity: loadId, side: sideId };
 })();
