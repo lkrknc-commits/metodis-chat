@@ -497,6 +497,16 @@
     const close = () => { stopTimer(); if (rafId) cancelAnimationFrame(rafId); if (url) URL.revokeObjectURL(url); ov.remove(); };
     ov.querySelector("[data-x]").onclick = close;
     ov.querySelector("[data-x2]").onclick = close;
+    // süre dolunca izleyici kendiliğinden kapanır
+    var expWatch = setInterval(function () {
+      if (!document.body.contains(ov)) { clearInterval(expWatch); return; }
+      var now = Date.now();
+      var expOf = function (x) { return (x && (x.expiresAt || x.expires_at)) || 0; };
+      for (var k = list.length - 1; k >= 0; k--) if (expOf(list[k]) && expOf(list[k]) <= now) list.splice(k, 1);
+      if (!list.length) { clearInterval(expWatch); close(); toastMsg("Durumun süresi doldu", "ok"); return; }
+      if (i > list.length - 1) i = list.length - 1;
+      if (expOf(list[i]) && expOf(list[i]) <= now) { clearInterval(expWatch); close(); toastMsg("Durumun süresi doldu", "ok"); }
+    }, 1000);
 
     function markViewed(x) {
       if (owner === mine) return;

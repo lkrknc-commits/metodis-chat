@@ -1149,6 +1149,7 @@
       ".scard .scard-dead-ico{font-size:22px;opacity:.75}" +
       ".scard .scard-dead b{display:block;font-size:13px;color:#cfe0f7}" +
       ".scard .scard-dead span{display:block;font-size:11.5px;color:#8b96a8;margin-top:2px}" +
+      ".msg-row.sc-jump .bubble{outline:2px solid #4da3ff;outline-offset:2px;box-shadow:0 0 0 4px rgba(77,163,255,.20);border-radius:14px}" +
       "#scBanner{position:fixed;left:12px;right:12px;top:12px;z-index:9998;display:flex;gap:10px;align-items:center;padding:11px 13px;border-radius:14px;background:#16233a;border:1px solid rgba(120,150,200,.4);box-shadow:0 12px 30px rgba(0,0,0,.5);cursor:pointer}" +
       "#scBanner .scb-ico{font-size:19px}#scBanner .scb-txt{flex:1;min-width:0}" +
       "#scBanner .scb-txt b{display:block;font-size:13px;color:#eaf2ff}" +
@@ -1176,7 +1177,20 @@
     if (sr.text) h += '<div class="scard-cmt">\uD83D\uDCAC ' + esc(sr.text) + '</div>';
     return h + '</div>';
   }
-  function statusReplyBanner(cid, sr) {
+  function jumpToStatusMsg(cid, mid) {
+    try { if (S.activeChat === cid) closeChat(); } catch (e) {}
+    openChat(cid);
+    setTimeout(function () {
+      try {
+        var row = document.querySelector('#messages .msg-row[data-mid="' + mid + '"]');
+        if (!row) return;
+        if (row.scrollIntoView) row.scrollIntoView({ block: "center", behavior: "smooth" });
+        row.classList.add("sc-jump");
+        setTimeout(function () { row.classList.remove("sc-jump"); }, 2800);
+      } catch (e) {}
+    }, 300);
+  }
+  function statusReplyBanner(cid, sr, mid) {
     try {
       scEnsureCSS();
       var old = document.getElementById("scBanner"); if (old) old.remove();
@@ -1184,9 +1198,9 @@
       var el = document.createElement("div"); el.id = "scBanner";
       el.innerHTML = '<div class="scb-ico">\uD83D\uDCAC</div><div class="scb-txt"><b>' + esc(who) + '</b><span>' +
         (sr && sr.emoji ? 'durumunuza tepki verdi ' + esc(sr.emoji) : 'durumunuza yorum yapt\u0131') + '</span></div>';
-      el.onclick = function () { try { el.remove(); openChat(cid); } catch (e) {} };
+      el.onclick = function () { try { el.remove(); jumpToStatusMsg(cid, mid); } catch (e) {} };
       document.body.appendChild(el);
-      setTimeout(function () { var e2 = document.getElementById("scBanner"); if (e2) e2.remove(); }, 9000);
+      setTimeout(function () { var e2 = document.getElementById("scBanner"); if (e2) e2.remove(); }, 12000);
     } catch (e) {}
   }
   function onStatusReply(rid, d) {
@@ -1196,7 +1210,8 @@
       text: d.cap || "", exp: d.exp || 0, path: d.path || "", url: d.url || "" };
     if (!snap.exp) snap.exp = (d.ts || Date.now()) + 86400000;
     const sr = { emoji: d.emoji || "", text: text };
-    pushMsg(cid, { id: uid(), me: false, senderId: rid, type: "status", ts: d.ts || Date.now(), sc: snap, sr: sr });
+    const mrec = { id: uid(), me: false, senderId: rid, type: "status", ts: d.ts || Date.now(), sc: snap, sr: sr };
+    pushMsg(cid, mrec);
     if (snap.path && !snap.url) {
       try {
         if (window.P2PCloud && window.P2PCloud.signedUrl) {
@@ -1206,7 +1221,7 @@
         }
       } catch (e) {}
     }
-    if (S.activeChat !== cid) { SND.msg(P.sounds && P.sounds.msg); statusReplyBanner(cid, sr); }
+    if (S.activeChat !== cid) { SND.msg(P.sounds && P.sounds.msg); statusReplyBanner(cid, sr, mrec.id); }
     renderAll();
   }
   function onRead(rid, d) {
