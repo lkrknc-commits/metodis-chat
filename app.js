@@ -1178,20 +1178,57 @@
     return h + '</div>';
   }
   function jumpToStatusMsg(cid, mid) {
-    if (!cid) return;
-    try { if (S.activeChat === cid) closeChat(); } catch (e) {}
-    openChat(cid);
+    cid = cid ? String(cid).trim() : "";
+    if (!cid) { try { var ib = document.querySelector('[data-tab="inbox"], #tabInbox'); if (ib) ib.click(); } catch (e) {} return; }
+    /* 1) kisi kayitli degilse profilini bul (SADECE isim/fotograf; acmayi engellemez) */
+    if (!contacts[cid]) {
+      try {
+        if (window.P2PCloud && window.P2PCloud.profilesByIds) {
+          var pr = window.P2PCloud.profilesByIds([cid]);
+          if (pr && pr.then) pr.then(function (map) {
+            var p = map && map[cid];
+            if (!p) return;
+            contacts[cid] = { id: cid, nick: p.full_name || p.username || String(cid).slice(0, 8),
+              username: p.username || "", avatar: p.avatar_url || "" };
+            save("p2p_contacts", contacts);
+            try { renderChatList(); } catch (e) {}
+            try { if (S.activeChat === cid) renderChatHead(); } catch (e) {}
+          }).catch(function () {});
+        }
+      } catch (e) {}
+    }
+    /* 2) sohbeti ac — dogrudan dene */
+    var opened = false;
+    try { openChat(cid); opened = (S.activeChat === cid); } catch (e) { opened = false; }
+    /* 2b) yedek: openChat patlarsa gorunumu yine de ac */
+    if (!opened) {
+      try {
+        S.activeChat = cid; S.replyTo = null;
+        var es = $("emptyState"); if (es) es.classList.add("hidden");
+        var cv = $("chatView"); if (cv) cv.classList.remove("hidden");
+        var cp = $("chatPane"); if (cp) cp.classList.add("mobile-open");
+        renderChatHead(); renderMessages(); renderChatList();
+        opened = true;
+      } catch (e) {}
+    }
+    /* 3) kuyrugu bosalt (mesaj yoksa gelsin) */
+    try { if (window.__p2pPullQueue) window.__p2pPullQueue(); } catch (e) {}
+    try { if (window.__p2pPullNotif) window.__p2pPullNotif({ all: true }); } catch (e) {}
+    /* 4) mesaji bul ve vurgula */
     var tries = 0;
     (function look() {
       var row = null;
-      try { row = document.querySelector('#messages .msg-row[data-mid="' + mid + '"]'); } catch (e) {}
+      try { if (mid) row = document.querySelector('#messages .msg-row[data-mid="' + mid + '"]'); } catch (e) {}
+      if (!row) {
+        try { var c0 = document.querySelector("#messages .msg-row .scard"); if (c0 && c0.closest) row = c0.closest(".msg-row"); } catch (e) {}
+      }
       if (row) {
         try { if (row.scrollIntoView) row.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {}
         row.classList.add("sc-jump");
         setTimeout(function () { row.classList.remove("sc-jump"); }, 2800);
         return;
       }
-      if (mid && ++tries < 12) return setTimeout(look, 400);
+      if (++tries < 14) return setTimeout(look, 400);
     })();
   }
   try { window.__p2pOpenChatMsg = function (c, m) { try { jumpToStatusMsg(c, m); } catch (e) {} }; } catch (e) {}
@@ -3159,10 +3196,11 @@
     pull();
     setInterval(pull, 20000);
     /* --- genel bildirim kuyrugu --- */
-    const pullNotif = async () => {
+    const pullNotif = async (opts) => {
+      const allN = !!(opts && opts.all);
       try {
         if (!(window.P2PCloud && window.P2PCloud.pullNotifies)) return;
-        const rows = await window.P2PCloud.pullNotifies(true);
+        const rows = await window.P2PCloud.pullNotifies(!allN);
         if (!rows || !rows.length) return;
         const done = [];
         rows.slice().reverse().forEach(n => {
@@ -3177,7 +3215,7 @@
                     exp: d.exp || 0, path: d.path || "", url: d.url || "" },
               sr: { emoji: d.emoji || "", text: d.text || "" } });
           }
-          if (S.activeChat !== cid) {
+          if (S.activeChat !== cid && !allN) {
             SND.msg(P.sounds && P.sounds.msg);
             statusReplyBanner(cid, { emoji: d.emoji, text: d.text }, mid);
           }
@@ -3191,6 +3229,8 @@
     };
     pullNotif();
     setInterval(pullNotif, 20000);
+    try { window.__p2pPullNotif = pullNotif; } catch (e) {}
+    try { window.__p2pPullQueue = pull; } catch (e) {}
     /* --- varlik (presence): kendim online, arkadaslarin durumunu cek --- */
     const beat = async () => {
       try { if (window.P2PCloud.touchPresence) await window.P2PCloud.touchPresence(); } catch (e) {}

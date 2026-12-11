@@ -13,6 +13,32 @@
   function LN() { var c = C(); return (c && c.Plugins && c.Plugins.LocalNotifications) || null; }
   function isNative() { var c = C(); return !!(c && c.isNativePlatform && c.isNativePlatform()); }
 
+  /* --- bildirime dokunma: uygulama acilirken ANINDA baglanir --- */
+  function erkenDinle() {
+    var c = window.Capacitor || null;
+    var pn = (c && c.Plugins && c.Plugins.PushNotifications) || null;
+    if (!pn || typeof pn.addListener !== "function") return false;
+    if (window.__p2pPushActionBound) return true;
+    window.__p2pPushActionBound = true;
+    try {
+      pn.addListener("pushNotificationActionPerformed", function (ev) {
+        var n = (ev && ev.notification) || ev || {};
+        var d = n.data || {};
+        var cid = d.cid || d.chatId || d.sender_id || d.from || d.actor_id || "";
+        var mid = d.mid || d.client_msg_id || d.clientMsgId || "";
+        var tries = 0;
+        (function git() {
+          try { if (window.__p2pOpenChatMsg && cid) { window.__p2pOpenChatMsg(cid, mid); return; } } catch (e) {}
+          if (++tries < 45) return setTimeout(git, 300);
+          try { var b = document.querySelector('[data-tab="inbox"], #tabInbox'); if (b) b.click(); } catch (e) {}
+        })();
+      });
+    } catch (e) {}
+    return true;
+  }
+  try { erkenDinle(); } catch (e) {}
+  var _edn = 0, _edt = setInterval(function () { if (erkenDinle() || ++_edn > 40) clearInterval(_edt); }, 300);
+
   function native(plugin, method, opts) {
     var c = C();
     if (!c || typeof c.nativePromise !== "function") return Promise.reject(new Error("kopru yok"));
@@ -116,20 +142,7 @@
       var d = (n && n.data) || {};
       yerelBildirim((n && n.title) || "Metodis Chat", (n && n.body) || d.body || "Yeni mesaj");
     });
-    pn.addListener("pushNotificationActionPerformed", function (ev) {
-      var n = (ev && ev.notification) || ev || {};
-      var d = n.data || {};
-      var cid = d.cid || d.chatId || d.sender_id || d.from || d.actor_id || "";
-      var mid = d.mid || d.client_msg_id || d.clientMsgId || "";
-      var tries = 0;
-      (function git() {
-        try {
-          if (window.__p2pOpenChatMsg && cid) { window.__p2pOpenChatMsg(cid, mid); return; }
-        } catch (e) {}
-        if (++tries < 30) return setTimeout(git, 400);
-        try { var b = document.querySelector('[data-tab="inbox"], #tabInbox, .tabbar'); if (b) b.click(); } catch (e) {}
-      })();
-    });
+    erkenDinle();
 
     return kanalOnar()
       .then(function () { return pn.checkPermissions(); })

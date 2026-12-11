@@ -643,7 +643,7 @@
     checkEmail, resendConfirm, getSettings,
     configured, ready, client,
     currentUser, signUp, signIn, signOut, myProfile, sendComplaint, myComplaints,
-    search, matchContacts,
+    search, matchContacts, profilesByIds,
     signInWithOAuth, signInEmailOtp, sendEmailOtp, verifyEmailOtp, telegramVerify, telegramBotName,
     handleRedirect, hasAuthRedirect, cleanAuthUrl, isRecovery,
     resetPassword, updatePassword,
