@@ -826,15 +826,17 @@
     const meProf = LS.get("p2p_profile_v2", {}) || {};
     const meNick = meProf.fullName || meProf.full_name || meProf.nick || meProf.name || (meProf.username ? "@" + meProf.username : "");
     const meAv = meProf.avatar || meProf.avatar_url || "";
-    const payload = { t: isEmoji ? "status-react" : "status-comment", sid: x.id, from: mine, nick: meNick, avatar: meAv,
+    const meUsername = meProf.username || "";
+    const meProfileId = meProf.cloudId || meProf.uid || mine;
+    const payload = { t: isEmoji ? "status-react" : "status-comment", sid: x.id, from: mine, profileId: meProfileId, username: meUsername, nick: meNick, avatar: meAv,
       emoji: isEmoji ? text : "", text: isEmoji ? "" : text, ts: now };
     if (typeof window.__p2pSendTo === "function") window.__p2pSendTo(owner, payload);
     // sohbette durum alıntılı mesaj (karşı taraf da görsün diye aynı paket)
     if (typeof window.__p2pSendTo === "function")
-      window.__p2pSendTo(owner, { t: "status-reply", sid: x.id, text: text, ts: now, nick: meNick, avatar: meAv, emoji: isEmoji ? text : "", kind: x.kind || "image", mime: x.mime || "", cap: x.text || x.caption || "", exp: x.expiresAt || x.expires_at || (now + 86400000), path: x.media_path || x.mediaPath || x.path || "", url: x.url || x.signed || "" });
+      window.__p2pSendTo(owner, { t: "status-reply", sid: x.id, text: text, ts: now, from: mine, profileId: meProfileId, username: meUsername, nick: meNick, avatar: meAv, emoji: isEmoji ? text : "", kind: x.kind || "image", mime: x.mime || "", cap: x.text || x.caption || "", exp: x.expiresAt || x.expires_at || (now + 86400000), path: x.media_path || x.mediaPath || x.path || "", url: x.url || x.signed || "" });
     // çevrimdışı kuyruğu: sohbet mesajı + genel bildirim
     try {
-      var card = { sid: x.id, text: text, ts: now, nick: meNick, avatar: meAv, emoji: isEmoji ? text : "",
+      var card = { sid: x.id, text: text, ts: now, from: mine, profileId: meProfileId, username: meUsername, nick: meNick, avatar: meAv, emoji: isEmoji ? text : "",
         kind: x.kind || "image", mime: x.mime || "", cap: x.text || x.caption || "",
         exp: x.expiresAt || x.expires_at || (now + 86400000),
         path: x.media_path || x.mediaPath || x.path || "", url: x.url || x.signed || "" };

@@ -1324,10 +1324,12 @@
   function onStatusReply(rid, d) {
     const cid = rid;
     try {
-      if (d && (d.nick || d.name || d.avatar)) {
+      if (d && (d.nick || d.name || d.avatar || d.username || d.profileId)) {
         contacts[cid] = contacts[cid] || { id: cid };
         if (d.nick || d.name) contacts[cid].nick = d.nick || d.name;
+        if (d.username) contacts[cid].username = d.username;
         if (d.avatar) contacts[cid].avatar = d.avatar;
+        if (d.profileId) contacts[cid].profileId = d.profileId;
         try { save("p2p_contacts", contacts); } catch (e1) {}
         try { renderChatList(); } catch (e2) {}
         try { if (S.activeChat === cid) renderChatHead(); } catch (e3) {}
