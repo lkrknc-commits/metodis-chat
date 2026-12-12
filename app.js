@@ -1114,8 +1114,13 @@
       const g = groups[cid.slice(2)];
       return g ? { name: g.name, avatar: g.avatar, isGroup: true, members: g.members } : { name: "Grup", isGroup: true, members: [] };
     }
-    const c = contacts[cid] || { id: cid, nick: cid, status: "available" };
-    return { name: c.nick, avatar: c.avatar, isGroup: false, members: [cid], status: c.status, loc: c.loc, slogan: c.slogan };
+    const c = contacts[cid] || { id: cid, status: "available" };
+    var __ad = String(c.nick || "").trim();
+    if (!__ad || __ad === cid || /^[0-9a-f]{8,}$/i.test(__ad.replace(/-/g, "")) || __ad === "Bir kişi") {
+      __ad = "Kişi";
+      try { if (typeof kimlikDoldur === "function") setTimeout(function () { try { kimlikDoldur(cid, {}, c.profileId); } catch (e0) {} }, 0); } catch (e1) {}
+    }
+    return { name: __ad, avatar: c.avatar, isGroup: false, members: [cid], status: c.status, loc: c.loc, slogan: c.slogan };
   }
   function openChat(cid) {
     try { window.__p2pActiveChat = cid; } catch (e) {}
@@ -1202,6 +1207,73 @@
     } catch (e) {}
   }
 
+
+  /* ---- push/kuyruk: eksik profil kimligini ve adini tamamla ----
+     Sohbet anahtari (cid) ile profil UUID'si ayni sey olmak zorunda degil.
+     Bu yardimci: 1) contacts[cid].profileId alanini doldurur,
+     2) ad/fotograf yoksa ya da yerine UUID yaziliyorsa buluttan ceker. */
+  function uuidMu(x){ return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(String(x||"").trim()); }
+  /* profilesByIds: {uuid: profil} haritasi dondurur (cloud.js satir 258).
+     Eski kod dizi saniyordu; bu yuzden ad/avatar hic gelmiyordu. */
+  function profilTek(rows, aranan) {
+    try {
+      if (!rows) return null;
+      var key = String(aranan || "").trim();
+      if (Array.isArray(rows)) {
+        for (var i = 0; i < rows.length; i++) { var q = rows[i]; if (q && (!key || String(q.id) === key)) return q; }
+        return key ? null : (rows[0] || null);
+      }
+      if (rows.data) {
+        var d = rows.data;
+        if (Array.isArray(d)) {
+          for (var j = 0; j < d.length; j++) { var w = d[j]; if (w && (!key || String(w.id) === key)) return w; }
+          return key ? null : (d[0] || null);
+        }
+        if (d && typeof d === "object") return d;
+      }
+      if (typeof rows === "object") {
+        if (key && rows[key]) return rows[key];
+        var ks = Object.keys(rows); if (!ks.length) return null;
+        if (key) return null;
+        for (var m = 0; m < ks.length; m++) { var v = rows[ks[m]]; if (v && typeof v === "object") return v; }
+      }
+    } catch (e) {}
+    return null;
+  }
+  function kimlikDoldur(cid, kaynak, ipucu) {
+    try {
+      if (!cid) return;
+      kaynak = kaynak || {};
+      var c = contacts[cid] || (contacts[cid] = { id: cid });
+      var pid = ipucu || kaynak.sender_id || kaynak.profileId || kaynak.actor_id || kaynak.from || kaynak.uid || c.profileId || "";
+      pid = String(pid || "").trim();
+      /* cid kendisi bir UUID ise ve ayri profil yoksa cid profildir */
+      if (!pid && uuidMu(cid)) pid = cid;
+      if (pid && uuidMu(pid) && c.profileId !== pid) { c.profileId = pid; }
+      var nick = String(c.nick || "").trim();
+      var eksik = !nick || nick === cid || /^[0-9a-f-]{8,}$/i.test(nick) || nick === "Bir kişi" || nick === "Kişi";
+      if (!eksik && c.avatar) return;
+      var CL = window.P2PCloud;
+      if (!CL || typeof CL.profilesByIds !== "function") return;
+      var aranan = [];
+      if (pid) aranan.push(pid);
+      if (uuidMu(kaynak.sender_id) && aranan.indexOf(kaynak.sender_id) < 0) aranan.push(kaynak.sender_id);
+      if (!aranan.length) return;
+      Promise.resolve(CL.profilesByIds(aranan)).then(function (rows) {
+        var r = profilTek(rows, pid) || {};
+        var cc = contacts[cid] || (contacts[cid] = { id: cid });
+        var ad = r.full_name || r.nick || r.username || "";
+        if (ad && (!cc.nick || cc.nick === cid || /^[0-9a-f-]{8,}$/i.test(String(cc.nick)))) cc.nick = ad;
+        if (r.username) cc.username = cc.username || r.username;
+        if (r.avatar_url) cc.avatar = r.avatar_url;
+        if (r.id) cc.profileId = cc.profileId || r.id;
+        contacts[cid] = cc;
+        try { save("p2p_contacts", contacts); } catch (e1) {}
+        try { renderAll(); if (S.activeChat === cid) { renderChatHead && renderChatHead(); renderMessages(); } } catch (e2) {}
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
   /* ---- push/kuyruk: profil UUID'sini sohbet anahtarina cevir ---- */
   function profilAnahtari(raw) {
     var s = String(raw || "").trim();
@@ -1225,7 +1297,7 @@
       var CL = window.P2PCloud;
       if (!CL || typeof CL.profilesByIds !== "function") return;
       Promise.resolve(CL.profilesByIds([pid])).then(function (rows) {
-        var r = (rows && rows[0]) || (rows && rows.data && rows.data[0]) || null;
+        var r = profilTek(rows, pid);
         if (!r) return;
         var cc = contacts[cid] || { id: cid };
         var nick = r.nick || r.full_name || r.username || "";
@@ -1356,13 +1428,28 @@
       try { scMiss(cid); } catch (e) {}
     })();
   }
+  /* Sohbet anahtari secimi: elde birden fazla kimlik varsa, contacts icinde
+     GERCEKTEN var olan anahtari tercih et. Boylece profil UUID'si sohbet
+     anahtari gibi kullanilmaz. */
+  function sohbetAnahtari(q, cid) {
+    try {
+      q = q || {};
+      var cands = [q.chatId, q.cid, q.peer, cid, q.sender_id, q.senderId, q.from, q.actor_id];
+      for (var i = 0; i < cands.length; i++) {
+        var v = String(cands[i] || "").trim(); if (!v) continue;
+        var k = profilAnahtari(v); if (contacts[k]) return k;
+      }
+      for (var j = 0; j < cands.length; j++) { var v2 = String(cands[j] || "").trim(); if (v2) return profilAnahtari(v2); }
+    } catch (e) {}
+    return cid || "";
+  }
   // Resolve the persisted reaction, not a synthetic card made from the push title.
   let statusTapEpoch=0;
   async function resolveStatusTap(cid,ref,title,d,epoch) {
     for(let i=0;!document.getElementById('appScreen')?.classList.contains('active') && i<120;i++){if(epoch!==statusTapEpoch)return;await new Promise(r=>setTimeout(r,250));}
     if(epoch!==statusTapEpoch||!document.getElementById('appScreen')?.classList.contains('active'))return;
     let cl=window.P2PCloud; const uuid=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
-    let q=d.sid ? d : null, sender=q && (q.sender_id||q.chatId||q.from||cid), key=ref, pid=q && q.profileId;
+    let q=d.sid ? d : null, sender=q && sohbetAnahtari(q,cid), key=ref, pid=q && (q.profileId||q.sender_id);
     if(ref && cid && !d._reactionTap && !q){const normal=(msgs[cid]||[]).find(r=>r.type!=='status'&&(r.id===ref||r.cloudId===ref));if(normal){jumpToStatusMsg(cid,normal.id,title);return;}}
     if(ref && (!q || !q.sid)) {
       for(const id of Object.keys(msgs)){const saved=msgs[id].find(x=>!x.me && x.type==='status' && x.sc && (x.id===ref||x.cloudId===ref));
@@ -1386,7 +1473,28 @@
       }
     }
     if(epoch!==statusTapEpoch)return;
+    /* sender profil UUID'si olabilir; sohbet anahtari olarak KULLANILMAZ. */
+    if(sender){ const _sn=profilAnahtari(sender); if(_sn) sender=_sn; }
     if(!sender && cid) sender=profilAnahtari(cid);
+    /* FCM gonderici fonksiyonu repoda yok; data alani bos gelebilir.
+       Bu durumda bildirim metni sunucudaki p2p_notifications satirindan kurtarilir. */
+    if((!q || !q.sid || !sender) && cl && cl.client && cl.currentUser){
+      try{
+        var _cc = cl.client(), _uu = await cl.currentUser();
+        if(_uu){
+          var _nr = await _cc.from('p2p_notifications').select('*').eq('user_id', _uu.id).eq('read', false).order('created_at', {ascending:false}).limit(12);
+          var _ns = (_nr && _nr.data) || [];
+          var _row = null;
+          for(var _i=0;_i<_ns.length;_i++){var _dd=(_ns[_i]&&_ns[_i].data)||{};if(_dd&&_dd.sid&&(_dd.emoji||_dd.text)){_row={row:_ns[_i],dd:_dd};break;}}
+          if(_row){var _p=_row.dd;
+            q={sid:_p.sid,kind:_p.kind||'image',mime:_p.mime||'',cap:_p.cap||'',exp:Number(_p.exp)||0,path:_p.path||'',url:_p.url||'',text:_p.text||'',emoji:_p.emoji||'',ts:Number(_p.ts)||Date.parse(_row.row.created_at)||Date.now(),nick:_p.nick||'',username:_p.username||'',avatar:_p.avatar||'',profileId:_p.profileId||_p.from||_row.row.actor_id};
+            sender=profilAnahtari(_p.from||_row.row.actor_id||cid)||sender;
+            pid=q.profileId; key=_row.row.client_key||key; d._rowId=_row.row.id; d.sid=_p.sid;
+            window.__metodisTapStage='Sunucu bildiriminden kuruldu';
+          }
+        }
+      }catch(_kx){}
+    }
     if(!q && d.sid && sender && (d.emoji||d.text||d._noticeBody)){
       q={sid:d.sid,kind:d.kind||'image',mime:d.mime||'',cap:d.cap||d.caption||'',exp:d.exp||0,path:d.path||'',url:d.url||'',text:d.text||d._noticeBody||'',emoji:d.emoji||'',ts:d.ts||Date.now()};
       window.__metodisTapStage='Kart bildirimden kuruldu';
@@ -1444,8 +1552,8 @@
     d = d && typeof d === "object" ? d : {};
     /* Keep the conversation peer ID distinct from the profile UUID. On push,
        the payload may carry both; profileId is for profile lookup, not chat key. */
-    const cid = profilAnahtari(String(d.chatId || d.cid || d.peer || d.from || d.sender_id || d.senderId || rid || "").trim());
-    if (cid) { try { profilDoldur(cid, d); } catch (e0) {} }
+    const cid = sohbetAnahtari(d, profilAnahtari(String(rid || "").trim()));
+    if (cid) { try { profilDoldur(cid, d); kimlikDoldur(cid, d, d.profileId || d.sender_id || d.from || d.actor_id); } catch (e0) {} }
     if (!cid) return;
     if(suppressed(cid,d.ts,"sc:"+d.sid+":"+d.ts))return;
     const nick = d.nick || d.name || (d.username ? "@" + d.username : "");
@@ -3396,7 +3504,8 @@
                     profileId: q.profileId || "", username: q.username || "", nick: q.nick || "", avatar: q.avatar || "" },
               sr: { emoji: q.emoji || "", text: q.text || "" } };
             list.push(mrec);
-            if (!mine) scContactName(cid, q, null);
+            if (!mine) { scContactName(cid, q, null);
+              try { kimlikDoldur(cid, q, q.sender_id || q.profileId || r.sender_id || q.from); } catch (_k1) {} }
             scSign(cid, mrec);
             added++;
             return;
