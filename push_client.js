@@ -41,11 +41,19 @@
   /* Bildirime dokunma -> sohbet. cid bulunamazsa SESSIZ KALMAZ. */
   function gitSohbet(d, yedekBaslik, olayAdi, n) {
     d = d || {};
-    var paket = torba(d, n);
-    sonKaydet(olayAdi || "?", paket);
-    var cid = cidBul(paket), mid = midBul(paket);
-    var bas = paket.title || paket.notification_title || yedekBaslik || "";
-    if (!cid) {
+    // Android data values can be JSON strings; LocalNotifications uses extra.
+    function obj(x) { if (typeof x === 'string') { try { x=JSON.parse(x); } catch (_) { return {}; } } return x && typeof x==='object' && !Array.isArray(x) ? x : {}; }
+    var outer=torba(d,n), row=obj(outer.record), inner=obj(outer.data);
+    var paket=Object.assign({},outer,row,inner,obj(row.data));
+    var sc=obj(obj(paket.meta).sc || paket.sc);
+    if (sc.sid) Object.assign(paket,sc);
+    var mid=paket.client_msg_id || paket.clientMsgId || paket.client_key || midBul(paket) || paket.notification_id || paket.notificationId || row.id || (/^[a-f0-9-]{36}$/i.test(paket.id||'') ? paket.id : '') || '';
+    var reaction=!!(paket.sid || /^sc:/.test(mid) || /^status[_-](reaction|react|comment|reply)$/.test(paket.kind||paket.type||''));
+    var cid=reaction ? String(paket.from || paket.senderId || paket.sender_id || paket.actor_id || cidBul(paket)) : cidBul(paket);
+    paket._reactionTap=reaction; paket._noticeBody=(n && n.body) || paket.body || '';
+    sonKaydet(olayAdi || '?',paket);
+    var bas = paket.title || paket.notification_title || yedekBaslik || '';
+    if (!cid && !mid) {
       try { var b0 = document.querySelector('[data-tab="inbox"], #tabInbox'); if (b0) b0.click(); } catch (e0) {}
       try { if (typeof window.toastMsg === "function") window.toastMsg("Bildirimde sohbet kimliği yok", "warn"); } catch (e1) {}
       return;
