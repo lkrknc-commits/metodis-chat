@@ -195,6 +195,15 @@
     avatarTemp: null, groupAvatarTemp: null, pendingReq: null, lastAct: Date.now(), pinBuf: ""
   };
   const msg = cid => (msgs[cid] = msgs[cid] || []);
+  // Per-account, device-local replay barrier. Keep only event identifiers and times.
+  function delKey(){return 'metodis_deleted_v1:'+String(P && P.id || '');}
+  function deletion(cid){return load(delKey(),{})[cid] || {};}
+  function forgetEvents(cid,items,all){const book=load(delKey(),{}), e=book[cid]||{ids:{}};
+    if(all)e.before=Date.now(); for(const m of items||[])for(const id of [m.id,m.cloudId])if(id)e.ids['$'+id]=1;
+    book[cid]=e; localStorage.setItem(delKey(),JSON.stringify(book));}
+  function suppressed(cid,ts,...ids){const e=deletion(cid);const t=Number(ts)||Date.parse(ts);return !!((e.before && t && t<=e.before)||ids.some(id=>id&&e.ids&&e.ids['$'+id]));}
+  for(const [cid,list] of Object.entries(msgs))if(Array.isArray(list))msgs[cid]=list.filter(m=>!suppressed(cid,m.ts,m.id,m.cloudId));
+  window.__metodisEraseChat=cid=>{if(!cid)return;removeChat(cid);};
   const saveAll = () => { save("p2p_messages", msgs); save("p2p_contacts", contacts); save("p2p_groups", groups); save("p2p_unread", unread); };
 
   /* ---------------- bildirim ---------------- */
@@ -1193,6 +1202,45 @@
     } catch (e) {}
   }
 
+  /* ---- push/kuyruk: profil UUID'sini sohbet anahtarina cevir ---- */
+  function profilAnahtari(raw) {
+    var s = String(raw || "").trim();
+    if (!s) return "";
+    try { if (contacts[s]) return s; } catch (e) {}
+    try {
+      for (var k in contacts) {
+        var c = contacts[k] || {};
+        if (c.profileId && String(c.profileId) === s) return k;
+      }
+    } catch (e) {}
+    return s;
+  }
+  function profilDoldur(cid, d) {
+    try {
+      d = d || {};
+      var c = contacts[cid];
+      var eksik = !c || !c.nick || c.nick === cid || /^[a-f0-9-]{8,}$/i.test(c.nick);
+      var pid = d.profileId || d.actor_id || d.from || d.sender_id || (c && c.profileId) || "";
+      if (!eksik || !pid) return;
+      var CL = window.P2PCloud;
+      if (!CL || typeof CL.profilesByIds !== "function") return;
+      Promise.resolve(CL.profilesByIds([pid])).then(function (rows) {
+        var r = (rows && rows[0]) || (rows && rows.data && rows.data[0]) || null;
+        if (!r) return;
+        var cc = contacts[cid] || { id: cid };
+        var nick = r.nick || r.full_name || r.username || "";
+        if (nick && (!cc.nick || cc.nick === cid || /^[a-f0-9-]{8,}$/i.test(cc.nick))) cc.nick = nick;
+        if (r.username) cc.username = r.username;
+        if (r.avatar_url && !cc.avatar) cc.avatar = r.avatar_url;
+        cc.profileId = cc.profileId || pid;
+        contacts[cid] = cc;
+        try { save("p2p_contacts", contacts); } catch (e) {}
+        try { renderChatList(); } catch (e) {}
+        try { if (S.activeChat === cid) renderChatHead(); } catch (e) {}
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
   function statusCardHTML(x) {
     scEnsureCSS();
     var sc = x.sc || {}, sr = x.sr || {};
@@ -1272,6 +1320,7 @@
       } catch (e) {}
     }
     /* 2) sohbeti ac — dogrudan dene */
+    document.querySelector('#tabBar [data-tab="chats"]:not(.active)')?.click();
     var opened = false;
     try { openChat(cid); opened = (S.activeChat === cid); } catch (e) { opened = false; }
     /* 2b) yedek: openChat patlarsa gorunumu yine de ac */
@@ -1287,7 +1336,6 @@
     }
     /* 3) kuyrugu bosalt (mesaj yoksa gelsin) */
     try { if (window.__p2pPullQueue) window.__p2pPullQueue(); } catch (e) {}
-    try { if (window.__p2pPullNotif) window.__p2pPullNotif({ all: true }); } catch (e) {}
     /* 4) mesaji bul ve vurgula */
     var tries = 0;
     (function look() {
@@ -1311,8 +1359,11 @@
   // Resolve the persisted reaction, not a synthetic card made from the push title.
   let statusTapEpoch=0;
   async function resolveStatusTap(cid,ref,title,d,epoch) {
+    for(let i=0;!document.getElementById('appScreen')?.classList.contains('active') && i<120;i++){if(epoch!==statusTapEpoch)return;await new Promise(r=>setTimeout(r,250));}
+    if(epoch!==statusTapEpoch||!document.getElementById('appScreen')?.classList.contains('active'))return;
     let cl=window.P2PCloud; const uuid=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
-    let q=d.sid ? d : null, sender=q && (q.from||q.sender_id||cid), key=ref, pid=q && q.profileId;
+    let q=d.sid ? d : null, sender=q && (q.sender_id||q.chatId||q.from||cid), key=ref, pid=q && q.profileId;
+    if(ref && cid && !d._reactionTap && !q){const normal=(msgs[cid]||[]).find(r=>r.type!=='status'&&(r.id===ref||r.cloudId===ref));if(normal){jumpToStatusMsg(cid,normal.id,title);return;}}
     if(ref && (!q || !q.sid)) {
       for(const id of Object.keys(msgs)){const saved=msgs[id].find(x=>!x.me && x.type==='status' && x.sc && (x.id===ref||x.cloudId===ref));
         if(saved && saved.sc.sid && (saved.sr?.emoji||saved.sr?.text) && (saved.sc.url||saved.sc.path||saved.sc.text)) {q=Object.assign({},saved.sc,saved.sr,{cap:saved.sc.text,ts:saved.ts});sender=id;key=saved.id;break;}}
@@ -1325,9 +1376,9 @@
           if(c && u && ref){
             const read=(table,owner,col)=>c.from(table).select('*').eq(owner,u.id).eq(col,ref).limit(1).maybeSingle();
             const tasks=[read('messages','recipient_id','client_msg_id'),read('p2p_notifications','user_id','client_key')];
-            if(uuid.test(ref) || /^\d+$/.test(ref)) tasks.push(read('messages','recipient_id','id'),read('p2p_notifications','user_id','id'));
-            const results=await Promise.all(tasks.map(t=>Promise.resolve(t).catch(()=>({data:null})))); if(results.some(x=>x.data && x.data.recipient_id && !x.data.meta?.sc && (x.data.id===ref || x.data.client_msg_id===ref) && !d._reactionTap)){jumpToStatusMsg(cid,ref,title);return;} const r=results.map(x=>x.data).find(x=>x && ((x.meta&&x.meta.sc&&x.meta.sc.sid)||(x.data&&x.data.sid)));
-            if(r){q=Object.assign({},r.meta?r.meta.sc:r.data);sender=r.sender_id||r.actor_id;pid=sender;d._rowId=r.id;key=r.client_msg_id||r.client_key||key;if(!q.emoji&&!q.text)q.text=r.body||'';break;}
+            if(ref && String(ref).length<160) tasks.push(read('messages','recipient_id','id'),read('p2p_notifications','user_id','id'));
+            const results=await Promise.all(tasks.map(t=>Promise.resolve(t).catch(()=>({data:null})))); if(results.some(x=>x.data && x.data.recipient_id && !x.data.meta?.sc && (x.data.id===ref || x.data.client_msg_id===ref) && !d._reactionTap)){const raw=results.map(x=>x.data).find(x=>x?.recipient_id);if(raw&&!suppressed(raw.sender_id,raw.created_at,raw.id,raw.client_msg_id))jumpToStatusMsg(raw.sender_id,raw.client_msg_id||ref,title);return;} const r=results.map(x=>x.data).find(x=>x && ((x.meta&&x.meta.sc&&x.meta.sc.sid)||(x.data&&x.data.sid)));
+            if(r){q=Object.assign({},r.meta?r.meta.sc:r.data);sender=r.sender_id||r.actor_id;pid=q.profileId||sender;d._rowId=r.id;key=r.client_msg_id||r.client_key||key;if(!q.emoji&&!q.text)q.text=r.body||'';break;}
           }
         } catch (_) {}
         if(attempt===6 || (!d._reactionTap && !d.message_id && !uuid.test(ref)))break;
@@ -1335,13 +1386,20 @@
       }
     }
     if(epoch!==statusTapEpoch)return;
+    if(!sender && cid) sender=profilAnahtari(cid);
+    if(!q && d.sid && sender && (d.emoji||d.text||d._noticeBody)){
+      q={sid:d.sid,kind:d.kind||'image',mime:d.mime||'',cap:d.cap||d.caption||'',exp:d.exp||0,path:d.path||'',url:d.url||'',text:d.text||d._noticeBody||'',emoji:d.emoji||'',ts:d.ts||Date.now()};
+      window.__metodisTapStage='Kart bildirimden kuruldu';
+    }
     if(!q || !sender || !q.sid || !(q.text||q.emoji||d._noticeBody)) {
       if(!d._reactionTap && cid) { jumpToStatusMsg(cid,ref,title);return; }
-      toast('Durum tepkisi bulunamadı; bildirimden yanlış sohbet açılmadı.','warn');return;
+      window.__metodisTapStage='Eşleşen kayıt bulunamadı'; toast('Durum tepkisi bulunamadı; medya ve gönderen bilgisi eksik.','warn');return;
     }
     if(!q.text&&!q.emoji) q.text=d._noticeBody;
+    sender=profilAnahtari(sender);
+    if(sender)try{profilDoldur(sender,d);}catch(_){};
     key=(/^sc:/.test(key||'') && key) || (q.ts && 'sc:'+q.sid+':'+q.ts) || key;
-    if(!key)return;
+    if(!key || suppressed(sender,q.ts,key,ref,d._rowId))return;
     const list=msgs[sender]||(msgs[sender]=[]);let rec=list.find(x=>x.id===key);
     if(!rec){rec={id:key,ts:Number(q.ts)||Date.now(),me:false,senderId:sender};list.push(rec);}
     rec.type='status';rec.sc=Object.assign(rec.sc||{},{sid:q.sid,kind:q.kind||'image',mime:q.mime||'',text:q.cap||'',exp:Number(q.exp)||Date.parse(q.exp)||0,path:q.path||'',url:q.url||''});
@@ -1355,7 +1413,8 @@
       if(p.data){q.nick=p.data.full_name||q.nick||p.data.username;q.username=p.data.username||q.username;q.avatar=p.data.avatar_url||q.avatar;}
       if(s.data){rec.sc.path=s.data.media_path;rec.sc.kind=s.data.media_type||rec.sc.kind;rec.sc.text=s.data.caption||rec.sc.text;rec.sc.exp=Date.parse(s.data.expires_at)||rec.sc.exp;}
     }catch(_){} }
-    if(epoch!==statusTapEpoch)return;
+    if(epoch!==statusTapEpoch || suppressed(sender,q.ts,key,ref,d._rowId))return;
+    window.__metodisTapStage='Kayıt bulundu';
     if(!q.nick && q.username)q.nick='@'+q.username;
     if(q.nick && contacts[sender] && /^(bilinmeyen|unknown|metodis(?: chat)?$)/i.test(contacts[sender].nick||''))contacts[sender].nick=q.nick;
     scContactName(sender,q,null);saveAll();jumpToStatusMsg(sender,key,q.nick||q.username||'');scSign(sender,rec);
@@ -1363,7 +1422,7 @@
     if(rec.sc.path && rec.sc.url && cl && (!rec.sc.exp || rec.sc.exp>Date.now()))try {const signed=await cl.signedUrl(rec.sc.path);if(signed && signed!==rec.sc.url){rec.sc.url=signed;saveAll();if(S.activeChat===sender)renderMessages();}} catch(_){}
   }
   window.__p2pOpenChatMsg=function(c,m,w,d){d=d||{};const epoch=++statusTapEpoch;
-    if(d._reactionTap || d.message_id || d.sid || /^sc:/.test(m||'') || (m && !c) || /^[0-9a-f-]{36}$/i.test(m||'')){
+    if((m && d._noticeBody!==undefined) || d._reactionTap || d.message_id || d.sid || /^sc:/.test(m||'') || (m && !c) || /^[0-9a-f-]{36}$/i.test(m||'')){
       resolveStatusTap(c,m,w,d,epoch).catch(()=>toast('Bildirim alınamadı','warn'));return true;
     }
     jumpToStatusMsg(c,m,w);return true;
@@ -1385,8 +1444,10 @@
     d = d && typeof d === "object" ? d : {};
     /* Keep the conversation peer ID distinct from the profile UUID. On push,
        the payload may carry both; profileId is for profile lookup, not chat key. */
-    const cid = String(d.chatId || d.cid || d.senderId || d.from || rid || "").trim();
+    const cid = profilAnahtari(String(d.chatId || d.cid || d.peer || d.from || d.sender_id || d.senderId || rid || "").trim());
+    if (cid) { try { profilDoldur(cid, d); } catch (e0) {} }
     if (!cid) return;
+    if(suppressed(cid,d.ts,"sc:"+d.sid+":"+d.ts))return;
     const nick = d.nick || d.name || (d.username ? "@" + d.username : "");
     try {
       if (nick || d.avatar || d.username || d.profileId) {
@@ -1458,7 +1519,7 @@
   /* ---------------- mesaj çizimi ---------------- */
   function renderMessages() {
     const cid = S.activeChat, box = $("messages"); if (!cid || !box) return;
-    const list = (msgs[cid] || []).filter(m => !m.expiresAt || m.expiresAt > Date.now());
+    const list = (msgs[cid] || []).filter(m => !m.expiresAt || m.expiresAt > Date.now()).sort((x,y)=>x.ts-y.ts);
     const m = chatMeta(cid);
     box.innerHTML = "";
     list.forEach(x => box.appendChild(bubble(x, m)));
@@ -1573,7 +1634,7 @@
   function deleteMsgLocal(cid, mid) {
     const l = msgs[cid] || [];
     const i = l.findIndex(z => z.id === mid);
-    if (i > -1) l.splice(i, 1);
+    if (i > -1) {forgetEvents(cid,[l[i]],false);l.splice(i, 1);}
     saveAll(); renderMessages();
   }
   function deleteMsgForEveryone(cid, x) {
@@ -1607,6 +1668,7 @@
     return [cid];
   }
   function pushMsg(cid, o) {
+    if(suppressed(cid,o.ts,o.id,o.cloudId))return;
     const list = msg(cid);
     list.push(o);
     if (list.length > 800) list.splice(0, list.length - 800);
@@ -2934,10 +2996,11 @@
     removeChat(cid);                             // sadece sil (tekrar istek atılabilir)
   }
   function removeChat(cid) {
+    forgetEvents(cid,msgs[cid],true);
     if (cid.indexOf("g:") === 0) { delete groups[cid.slice(2)]; }
     else { delete contacts[cid]; if (S.conns[cid]) { try { S.conns[cid].close(); } catch (e) {} delete S.conns[cid]; } }
     delete msgs[cid]; delete unread[cid];
-    saveAll(); closeChat(); renderAll(); toast(T("removed"), "ok");
+    saveAll(); if(S.activeChat===cid)closeChat(); renderAll(); toast(T("removed"), "ok");
   }
 
   /* ---------------- QR tarama ---------------- */
@@ -3320,9 +3383,10 @@
         rows.forEach(r => {
           const mine = r.sender_id === me;
           const cid = mine ? r.recipient_id : r.sender_id;
-          if (!cid) return;
+          if (!cid || suppressed(cid,r.meta?.sc?.ts || r.created_at,r.id,r.client_msg_id)) return;
           const list = msgs[cid] = msgs[cid] || [];
-          if (list.some(x => x.id === r.client_msg_id || x.cloudId === r.id)) return;
+          const existing=list.find(x => x.id === r.client_msg_id || x.cloudId === r.id);
+          if(existing){if(existing.cloudId!==r.id){existing.cloudId=r.id;added++;}return;}
           if (r.meta && r.meta.sc) {
             const q = r.meta.sc;
             const mrec = { id: r.client_msg_id || r.id, cloudId: r.id, me: mine, senderId: mine ? me : cid,
@@ -3367,7 +3431,7 @@
           /* Use the reacting peer/conversation ID from payload when present. actor_id
              can identify the notification principal and is only a last-resort fallback. */
           const cid = String(n.actor_id || d.from || '').trim();
-          if (!cid) { done.push(n.id); return; }
+          if (!cid || suppressed(cid,d.ts||n.created_at,mid,n.id)) { done.push(n.id); return; }
           try { scContactName(cid, d, n); } catch (e) {}
           const list = msgs[cid] = msgs[cid] || [];
           if (!list.some(x => x.id === mid)) {

@@ -32,16 +32,7 @@
     if (!cid) return;
     var ad = (li.querySelector(".ci-name") || li.querySelector(".name") || {}).textContent || "Sohbet";
     if (!confirm("\"" + ad.trim() + "\" sohbeti silinsin mi?\n\nBu cihazdan silinir; karsi taraf etkilenmez.")) return;
-    var contacts = get(K.contacts, {}), msgs = get(K.msgs, {}), unread = get(K.unread, {}), groups = get(K.groups, {});
-    if (cid.indexOf("g:") === 0) delete groups[cid.slice(2)]; else delete contacts[cid];
-    delete msgs[cid]; delete unread[cid];
-    set(K.contacts, contacts); set(K.groups, groups); set(K.msgs, msgs); set(K.unread, unread);
-    li.remove();
-    try { if (window.P2PRefresh) window.P2PRefresh(); } catch (e) {}
-    setTimeout(function () {
-      var hala = document.querySelector('#chatList .chat-item[data-cid="' + cid + '"]');
-      if (hala) location.reload();
-    }, 400);
+    if(typeof window.__metodisEraseChat==='function')window.__metodisEraseChat(cid);
   }
 
   /* ---------- admin satiri ---------- */

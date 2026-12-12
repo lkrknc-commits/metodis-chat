@@ -49,10 +49,12 @@
     if (sc.sid) Object.assign(paket,sc);
     var mid=paket.client_msg_id || paket.clientMsgId || paket.client_key || midBul(paket) || paket.notification_id || paket.notificationId || row.id || (/^[a-f0-9-]{36}$/i.test(paket.id||'') ? paket.id : '') || '';
     var reaction=!!(paket.sid || /^sc:/.test(mid) || /^status[_-](reaction|react|comment|reply)$/.test(paket.kind||paket.type||''));
-    var cid=reaction ? String(paket.from || paket.senderId || paket.sender_id || paket.actor_id || cidBul(paket)) : cidBul(paket);
+    var cid=reaction ? String(paket.sender_id || paket.senderId || paket.chatId || paket.from || paket.actor_id || cidBul(paket)) : cidBul(paket);
     paket._reactionTap=reaction; paket._noticeBody=(n && n.body) || paket.body || '';
+    window.__metodisTapEvent=olayAdi;window.__metodisTapFields=Object.keys(paket).filter(k=>/^(kind|sid|from|sender_id|message_id|chatId|mid|client_msg_id|cid|data|sc)$/.test(k)).join(', ');
     sonKaydet(olayAdi || '?',paket);
     var bas = paket.title || paket.notification_title || yedekBaslik || '';
+    window.__metodisTapStage=mid?'Mesaj anahtarı alındı':'Mesaj anahtarı yok';
     if (!cid && !mid) {
       try { var b0 = document.querySelector('[data-tab="inbox"], #tabInbox'); if (b0) b0.click(); } catch (e0) {}
       try { if (typeof window.toastMsg === "function") window.toastMsg("Bildirimde sohbet kimliği yok", "warn"); } catch (e1) {}
@@ -66,6 +68,11 @@
     })();
   }
 
+  // Minimal opt-in phone diagnostic; never display tokens, URLs, message text or IDs.
+  function tapDiag(){var host=document.getElementById('tabSec')||document.getElementById('tabProfile');if(!host||document.getElementById('metodisDiagBtn'))return;
+    var b=document.createElement('button');b.id='metodisDiagBtn';b.className='btn ghost';b.textContent='Son bildirim kontrolü';host.appendChild(b);
+    b.onclick=function(){alert('Bildirim: '+(window.__metodisTapEvent||'dokunma alınmadı')+'\n'+(window.__metodisTapStage||'')+'\nAlanlar: '+(window.__metodisTapFields||'—'));};}
+  document.addEventListener('DOMContentLoaded',tapDiag);setTimeout(tapDiag,2500);
   function erkenDinle() {
     var c = window.Capacitor || null;
     if (!c) return false;
@@ -90,7 +97,7 @@
           ln.addListener("localNotificationActionPerformed", function (ev) {
             var n = (ev && ev.notification) || {};
             var d=n.extra || n.data || {}; if(typeof d==='string'){try{d=JSON.parse(d)}catch(_){d={}}}
-            if(!midBul(d)&&!cidBul(d)){try{d=Object.assign({},JSON.parse(sessionStorage.getItem('p2p_local_notice_refs')||'{}')[n.id]||{},d)}catch(_){}}
+            if(!midBul(d)){try{d=Object.assign({},JSON.parse(localStorage.getItem('p2p_local_notice_refs')||'{}')[n.id]||{},d)}catch(_){}}
             gitSohbet(d, n.title || "", "local-action", n);
           });
           window.__p2pLocalActionBound = true;
@@ -193,7 +200,7 @@
       if (ok) { n.channelId = CH; n.sound = SES; }
       if (extra && typeof extra === "object") {n.extra = extra;
         // Some Android bridges return only the scheduled integer id on tap.
-        try {const k='p2p_local_notice_refs', map=JSON.parse(sessionStorage.getItem(k)||'{}');map[id]={sender_id:extra.sender_id||'',message_id:extra.message_id||'',kind:extra.kind||'',mid:midBul(extra),cid:cidBul(extra)}; const keys=Object.keys(map); if(keys.length>64)delete map[keys[0]];sessionStorage.setItem(k,JSON.stringify(map));}catch(_){} }
+        try {const k='p2p_local_notice_refs', map=JSON.parse(localStorage.getItem(k)||'{}');map[id]={sender_id:extra.sender_id||'',message_id:extra.message_id||'',kind:extra.kind||'',mid:midBul(extra),cid:cidBul(extra)}; const keys=Object.keys(map); if(keys.length>64)delete map[keys[0]];localStorage.setItem(k,JSON.stringify(map));}catch(_){} }
       var opts = { notifications: [n] };
       var ln = LN();
       return Promise.resolve(ln && ln.schedule ? ln.schedule(opts) : native("LocalNotifications", "schedule", opts))
