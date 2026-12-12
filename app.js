@@ -1305,8 +1305,17 @@
     })();
   }
   try { window.__p2pOpenChatMsg = function (c, m, w, d) {
-    try { if (d && typeof d === "object") { try { onStatusReply(c, d); } catch (e0) {} } } catch (e1) {}
-    try { jumpToStatusMsg(c, m, w); } catch (e) {}
+    try {
+      var data = d && typeof d === "object" ? d : {};
+      var chatId = String(data.chatId || data.cid || data.senderId || data.from || c || "").trim();
+      if (!chatId) return false;
+      /* Normalize reaction payloads from push/local notification wrappers. */
+      if (data.data && typeof data.data === "object") data = Object.assign({}, data.data, data);
+      data.chatId = chatId;
+      if (data.t === "status-reply" || data.sid || data.sc) onStatusReply(chatId, data);
+      jumpToStatusMsg(chatId, m || data.mid || data.client_msg_id || "", w || data.nick || data.name || data.username || "");
+      return true;
+    } catch (e) { return false; }
   }; } catch (e) {}
   function statusReplyBanner(cid, sr, mid) {
     try {
@@ -1322,11 +1331,16 @@
     } catch (e) {}
   }
   function onStatusReply(rid, d) {
-    const cid = rid;
+    d = d && typeof d === "object" ? d : {};
+    /* Keep the conversation peer ID distinct from the profile UUID. On push,
+       the payload may carry both; profileId is for profile lookup, not chat key. */
+    const cid = String(d.chatId || d.cid || d.senderId || d.from || rid || "").trim();
+    if (!cid) return;
+    const nick = d.nick || d.name || (d.username ? "@" + d.username : "");
     try {
-      if (d && (d.nick || d.name || d.avatar || d.username || d.profileId)) {
+      if (nick || d.avatar || d.username || d.profileId) {
         contacts[cid] = contacts[cid] || { id: cid };
-        if (d.nick || d.name) contacts[cid].nick = d.nick || d.name;
+        if (nick && (!contacts[cid].nick || contacts[cid].nick === cid || contacts[cid].nick === "Kişi" || contacts[cid].nick === "Bir kişi")) contacts[cid].nick = nick;
         if (d.username) contacts[cid].username = d.username;
         if (d.avatar) contacts[cid].avatar = d.avatar;
         if (d.profileId) contacts[cid].profileId = d.profileId;
@@ -1341,7 +1355,7 @@
     if (!snap.exp) snap.exp = (d.ts || Date.now()) + 86400000;
     const sr = { emoji: d.emoji || "", text: text };
     const mid = "sc:" + (snap.sid || "") + ":" + (d.ts || Date.now());
-    const mrec = { id: mid, me: false, senderId: rid, type: "status", ts: d.ts || Date.now(), sc: snap, sr: sr };
+    const mrec = { id: mid, me: false, senderId: cid, type: "status", ts: d.ts || Date.now(), sc: snap, sr: sr };
     const _dupe = (msgs[cid] || []).some(function (x) { return x && x.id === mid; });
     if (!_dupe) pushMsg(cid, mrec);
     if (snap.path && !snap.url) {
@@ -3263,7 +3277,8 @@
             const mrec = { id: r.client_msg_id || r.id, cloudId: r.id, me: mine, senderId: mine ? me : cid,
               type: "status", ts: new Date(r.created_at).getTime(), read: !!r.read_at,
               sc: { sid: q.sid || "", kind: q.kind || "image", mime: q.mime || "", text: q.cap || "",
-                    exp: q.exp || 0, path: q.path || "", url: q.url || "" },
+                    exp: q.exp || 0, path: q.path || "", url: q.url || "", from: q.from || "",
+                    profileId: q.profileId || "", username: q.username || "", nick: q.nick || "", avatar: q.avatar || "" },
               sr: { emoji: q.emoji || "", text: q.text || "" } };
             list.push(mrec);
             if (!mine) scContactName(cid, q, null);
@@ -3304,7 +3319,8 @@
           if (!list.some(x => x.id === mid)) {
             const mrec = { id: mid, me: false, senderId: cid, type: "status", ts: d.ts || Date.now(),
               sc: { sid: d.sid, kind: d.kind || "image", mime: d.mime || "", text: d.cap || "",
-                    exp: d.exp || 0, path: d.path || "", url: d.url || "" },
+                    exp: d.exp || 0, path: d.path || "", url: d.url || "", from: d.from || "",
+                    profileId: d.profileId || "", username: d.username || "", nick: d.nick || "", avatar: d.avatar || "" },
               sr: { emoji: d.emoji || "", text: d.text || "" } };
             list.push(mrec);
             scSign(cid, mrec);
