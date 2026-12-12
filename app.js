@@ -3313,7 +3313,10 @@
           const d = n.data || {};
           if (!d.sid || !n.actor_id) { done.push(n.id); return; }
           const mid = n.client_key || ("sc:" + d.sid + ":" + d.ts);
-          const cid = n.actor_id;
+          /* Use the reacting peer/conversation ID from payload when present. actor_id
+             can identify the notification principal and is only a last-resort fallback. */
+          const cid = String(d.chatId || d.cid || d.senderId || d.peer || d.from || n.actor_id || "").trim();
+          if (!cid) { done.push(n.id); return; }
           try { scContactName(cid, d, n); } catch (e) {}
           const list = msgs[cid] = msgs[cid] || [];
           if (!list.some(x => x.id === mid)) {
