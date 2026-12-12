@@ -227,12 +227,40 @@
             media_path: r.media_path || "", caption: r.caption || r.cap || "",
             url: "", name: "", ts: new Date(r.created_at).getTime(),
             expiresAt: new Date(r.expires_at).getTime(), viewers: [], reactions: [], comments: [], cloud: true };
+          // Retain diagnostics on the in-memory item; do not persist signed URLs or credentials.
+          base.mediaLoad = { stage: "start", pathPresent: !!base.media_path, urlReceived: false, httpStatus: 0, error: "" };
           try {
-            const u = await window.P2PCloud.signedUrl(r.media_path);
-            if (u) { base.url = u;
-              try { const bl = await (await fetch(u)).blob(); base.blob = bl; base.mime = bl.type || ""; } catch (e2) {}
+            if (!base.media_path) {
+              base.mediaLoad.stage = "missing-path";
+              base.mediaLoad.error = "Status record has no media_path";
+            } else if (!window.P2PCloud || typeof window.P2PCloud.signedUrl !== "function") {
+              base.mediaLoad.stage = "signer-unavailable";
+              base.mediaLoad.error = "P2PCloud.signedUrl unavailable";
+            } else {
+              const u = await window.P2PCloud.signedUrl(base.media_path);
+              if (!u) {
+                base.mediaLoad.stage = "signing-failed";
+                base.mediaLoad.error = "signedUrl returned no URL";
+              } else {
+                base.url = u;
+                base.mediaLoad.urlReceived = true;
+                base.mediaLoad.stage = "downloading";
+                const response = await fetch(u);
+                base.mediaLoad.httpStatus = response.status || 0;
+                if (!response.ok) throw new Error("Media fetch HTTP " + response.status);
+                const bl = await response.blob();
+                if (!bl || !bl.size) throw new Error("Media response was empty");
+                base.blob = bl;
+                base.mime = bl.type || "";
+                base.mediaLoad.stage = "loaded";
+                base.mediaLoad.error = "";
+              }
             }
-          } catch (e1) {}
+          } catch (mediaErr) {
+            base.mediaLoad.stage = base.mediaLoad.urlReceived ? "download-failed" : (base.mediaLoad.stage === "start" ? "signing-failed" : base.mediaLoad.stage);
+            base.mediaLoad.error = String(mediaErr && mediaErr.message || mediaErr || "Unknown media load error").slice(0, 240);
+            try { console.warn("[status-media] load failed", { id: base.id, pathPresent: !!base.media_path, stage: base.mediaLoad.stage, httpStatus: base.mediaLoad.httpStatus, error: base.mediaLoad.error }); } catch (eLog) {}
+          }
           cloudItems.push(base);
         }
       } catch (e) { /* ağ yoksa yerel liste kalır */ }
