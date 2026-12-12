@@ -842,7 +842,7 @@
         path: x.media_path || x.mediaPath || x.path || "", url: x.url || x.signed || "" };
       var ckey = "sc:" + x.id + ":" + now;
       if (window.P2PCloud && window.P2PCloud.pushMessage)
-        window.P2PCloud.pushMessage({ recipientId: owner, kind: "text", body: text,
+        window.P2PCloud.pushMessage({ recipientId: owner, kind: "status-reply", body: text,
           meta: { sc: card }, clientMsgId: ckey }).catch(function () {});
       var meP = LS.get("p2p_profile_v2", {}) || {};
       if (window.P2PCloud && window.P2PCloud.pushNotify)

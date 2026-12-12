@@ -1311,7 +1311,7 @@
   // Resolve the persisted reaction, not a synthetic card made from the push title.
   let statusTapEpoch=0;
   async function resolveStatusTap(cid,ref,title,d,epoch) {
-    const cl=window.P2PCloud, uuid=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+    let cl=window.P2PCloud; const uuid=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
     let q=d.sid ? d : null, sender=q && (q.from||q.sender_id||cid), key=ref, pid=q && q.profileId;
     if(ref && (!q || !q.sid)) {
       for(const id of Object.keys(msgs)){const saved=msgs[id].find(x=>!x.me && x.type==='status' && x.sc && (x.id===ref||x.cloudId===ref));
@@ -1319,18 +1319,18 @@
     }
     if (!q || !(q.url||q.path||q.cap) || !(q.text||q.emoji)) {
       // Prefer an exact persisted message / notification id. Never select a person's latest status.
-      for(let attempt=0;attempt<4 && epoch===statusTapEpoch;attempt++) {
+      for(let attempt=0;attempt<7 && epoch===statusTapEpoch;attempt++) {
         try {
-          let c=cl && cl.client(), u=c && await cl.currentUser();
+          cl=window.P2PCloud; let c=cl && cl.client(), u=c && await cl.currentUser();
           if(c && u && ref){
             const read=(table,owner,col)=>c.from(table).select('*').eq(owner,u.id).eq(col,ref).limit(1).maybeSingle();
             const tasks=[read('messages','recipient_id','client_msg_id'),read('p2p_notifications','user_id','client_key')];
-            if(uuid.test(ref)) tasks.push(read('messages','recipient_id','id'),read('p2p_notifications','user_id','id'));
-            const results=await Promise.all(tasks);const r=results.map(x=>x.data).find(x=>x && ((x.meta&&x.meta.sc&&x.meta.sc.sid)||(x.data&&x.data.sid)));
-            if(r){q=Object.assign({},r.meta?r.meta.sc:r.data);sender=r.sender_id||r.actor_id;pid=sender;key=r.client_msg_id||r.client_key||key;if(!q.emoji&&!q.text)q.text=r.body||'';break;}
+            if(uuid.test(ref) || /^\d+$/.test(ref)) tasks.push(read('messages','recipient_id','id'),read('p2p_notifications','user_id','id'));
+            const results=await Promise.all(tasks.map(t=>Promise.resolve(t).catch(()=>({data:null})))); if(results.some(x=>x.data && x.data.recipient_id && !x.data.meta?.sc && (x.data.id===ref || x.data.client_msg_id===ref) && !d._reactionTap)){jumpToStatusMsg(cid,ref,title);return;} const r=results.map(x=>x.data).find(x=>x && ((x.meta&&x.meta.sc&&x.meta.sc.sid)||(x.data&&x.data.sid)));
+            if(r){q=Object.assign({},r.meta?r.meta.sc:r.data);sender=r.sender_id||r.actor_id;pid=sender;d._rowId=r.id;key=r.client_msg_id||r.client_key||key;if(!q.emoji&&!q.text)q.text=r.body||'';break;}
           }
         } catch (_) {}
-        if(!d._reactionTap || attempt===3)break;
+        if(attempt===6 || (!d._reactionTap && !d.message_id && !uuid.test(ref)))break;
         await new Promise(ok=>setTimeout(ok,450*(attempt+1)));
       }
     }
@@ -1346,12 +1346,24 @@
     if(!rec){rec={id:key,ts:Number(q.ts)||Date.now(),me:false,senderId:sender};list.push(rec);}
     rec.type='status';rec.sc=Object.assign(rec.sc||{},{sid:q.sid,kind:q.kind||'image',mime:q.mime||'',text:q.cap||'',exp:Number(q.exp)||Date.parse(q.exp)||0,path:q.path||'',url:q.url||''});
     rec.sr={text:q.text===q.emoji?'':(q.text||''),emoji:q.emoji||''};
+    if(d._rowId)rec.cloudId=d._rowId;
+    if((!q.nick || !q.avatar || !rec.sc.path && !rec.sc.url) && cl && cl.client){try {
+      const db=cl.client(), profile=pid||sender;
+      const [p,s]=await Promise.all([
+        db.from('profiles').select('id,full_name,username,avatar_url').eq('id',profile).maybeSingle(),
+        (!rec.sc.path && !rec.sc.url && uuid.test(q.sid)) ? db.from('statuses').select('id,media_type,media_path,caption,expires_at').eq('id',q.sid).maybeSingle():Promise.resolve({data:null})]);
+      if(p.data){q.nick=p.data.full_name||q.nick||p.data.username;q.username=p.data.username||q.username;q.avatar=p.data.avatar_url||q.avatar;}
+      if(s.data){rec.sc.path=s.data.media_path;rec.sc.kind=s.data.media_type||rec.sc.kind;rec.sc.text=s.data.caption||rec.sc.text;rec.sc.exp=Date.parse(s.data.expires_at)||rec.sc.exp;}
+    }catch(_){} }
+    if(epoch!==statusTapEpoch)return;
+    if(!q.nick && q.username)q.nick='@'+q.username;
+    if(q.nick && contacts[sender] && /^(bilinmeyen|unknown|metodis(?: chat)?$)/i.test(contacts[sender].nick||''))contacts[sender].nick=q.nick;
     scContactName(sender,q,null);saveAll();jumpToStatusMsg(sender,key,q.nick||q.username||'');scSign(sender,rec);
     // Re-sign expiring storage links without discarding a working URL on failure.
     if(rec.sc.path && rec.sc.url && cl && (!rec.sc.exp || rec.sc.exp>Date.now()))try {const signed=await cl.signedUrl(rec.sc.path);if(signed && signed!==rec.sc.url){rec.sc.url=signed;saveAll();if(S.activeChat===sender)renderMessages();}} catch(_){}
   }
   window.__p2pOpenChatMsg=function(c,m,w,d){d=d||{};const epoch=++statusTapEpoch;
-    if(d._reactionTap || d.sid || /^sc:/.test(m||'') || (m && !c) || /^[0-9a-f-]{36}$/i.test(m||'')){
+    if(d._reactionTap || d.message_id || d.sid || /^sc:/.test(m||'') || (m && !c) || /^[0-9a-f-]{36}$/i.test(m||'')){
       resolveStatusTap(c,m,w,d,epoch).catch(()=>toast('Bildirim alınamadı','warn'));return true;
     }
     jumpToStatusMsg(c,m,w);return true;
@@ -3354,7 +3366,7 @@
           const mid = n.client_key || ("sc:" + d.sid + ":" + d.ts);
           /* Use the reacting peer/conversation ID from payload when present. actor_id
              can identify the notification principal and is only a last-resort fallback. */
-          const cid = String(d.chatId || d.cid || d.senderId || d.peer || d.from || n.actor_id || "").trim();
+          const cid = String(n.actor_id || d.from || '').trim();
           if (!cid) { done.push(n.id); return; }
           try { scContactName(cid, d, n); } catch (e) {}
           const list = msgs[cid] = msgs[cid] || [];

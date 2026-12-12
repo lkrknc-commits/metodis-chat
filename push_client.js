@@ -43,7 +43,7 @@
     d = d || {};
     // Android data values can be JSON strings; LocalNotifications uses extra.
     function obj(x) { if (typeof x === 'string') { try { x=JSON.parse(x); } catch (_) { return {}; } } return x && typeof x==='object' && !Array.isArray(x) ? x : {}; }
-    var outer=torba(d,n), row=obj(outer.record), inner=obj(outer.data);
+    var outer=torba(obj(d),n), row=obj(outer.record), inner=obj(outer.data);
     var paket=Object.assign({},outer,row,inner,obj(row.data));
     var sc=obj(obj(paket.meta).sc || paket.sc);
     if (sc.sid) Object.assign(paket,sc);
@@ -89,7 +89,9 @@
         try {
           ln.addListener("localNotificationActionPerformed", function (ev) {
             var n = (ev && ev.notification) || {};
-            gitSohbet(n.extra || n.data || {}, n.title || "", "local-action", n);
+            var d=n.extra || n.data || {}; if(typeof d==='string'){try{d=JSON.parse(d)}catch(_){d={}}}
+            if(!midBul(d)&&!cidBul(d)){try{d=Object.assign({},JSON.parse(sessionStorage.getItem('p2p_local_notice_refs')||'{}')[n.id]||{},d)}catch(_){}}
+            gitSohbet(d, n.title || "", "local-action", n);
           });
           window.__p2pLocalActionBound = true;
         } catch (e) {}
@@ -186,10 +188,12 @@
 
   function yerelBildirim(title, body, extra) {
     return kanalOnar().then(function (ok) {
-      var id = (Math.floor(Date.now() / 1000) % 80000) + 2000;
+      var id = crypto.getRandomValues(new Uint32Array(1))[0] % 2147483646 + 1;
       var n = { id: id, title: title || "Metodis Chat", body: body || "", autoCancel: true };
       if (ok) { n.channelId = CH; n.sound = SES; }
-      if (extra && typeof extra === "object") n.extra = extra;
+      if (extra && typeof extra === "object") {n.extra = extra;
+        // Some Android bridges return only the scheduled integer id on tap.
+        try {const k='p2p_local_notice_refs', map=JSON.parse(sessionStorage.getItem(k)||'{}');map[id]={sender_id:extra.sender_id||'',message_id:extra.message_id||'',kind:extra.kind||'',mid:midBul(extra),cid:cidBul(extra)}; const keys=Object.keys(map); if(keys.length>64)delete map[keys[0]];sessionStorage.setItem(k,JSON.stringify(map));}catch(_){} }
       var opts = { notifications: [n] };
       var ln = LN();
       return Promise.resolve(ln && ln.schedule ? ln.schedule(opts) : native("LocalNotifications", "schedule", opts))
