@@ -255,9 +255,24 @@
 
   /* ---------------- arkadaşlık ---------------- */
   async function profilesByIds(ids) {
-    const c = client(); if (!c || !ids.length) return {};
-    const { data } = await c.from("profiles").select("id,username,full_name,avatar_url,presence,last_seen").in("id", ids);
-    const map = {}; (data || []).forEach(p => map[p.id] = p); return map;
+    const c = client(); if (!c || !ids || !ids.length) return {};
+    const map = {};
+    try {
+      const r0 = await c.from("profiles").select("id,username,full_name,avatar_url,presence,last_seen").in("id", ids);
+      if (r0.error) console.warn("profilesByIds:tablo", r0.error.message, r0.error.code);
+      (r0.data || []).forEach(p => { map[p.id] = p; });
+    } catch (e) { console.warn("profilesByIds:tablo", e && e.message); }
+    const eksik = ids.filter(function (x) { return x && !map[x]; });
+    if (eksik.length) {
+      try {
+        const r1 = await c.rpc("p2p_profiles_basic", { p_users: eksik });
+        if (r1.error) console.warn("profilesByIds:rpc", r1.error.message, r1.error.code);
+        (r1.data || []).forEach(function (p) {
+          map[p.id] = { id: p.id, username: p.username, full_name: p.full_name, avatar_url: p.avatar_url };
+        });
+      } catch (e) { console.warn("profilesByIds:rpc", e && e.message); }
+    }
+    return map;
   }
   async function listFriendships() {
     const c = client(); if (!c) return { incoming: [], outgoing: [], friends: [] };
