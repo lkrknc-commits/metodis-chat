@@ -1352,6 +1352,14 @@
         setTimeout(function () { try { if (window.__p2pPullNotif) window.__p2pPullNotif({ all: true }); } catch (e) {} }, 800);
       };
       box.appendChild(w); box.scrollTop = box.scrollHeight;
+      // Otomatik kurtarma: kuyruk/bildirim senkronu gecikmisse beklemeden cek.
+      setTimeout(function () {
+        try { if (window.__p2pPullQueue) window.__p2pPullQueue(); } catch (e) {}
+        try { if (window.__p2pPullNotif) window.__p2pPullNotif({ all: true }); } catch (e) {}
+      }, 350);
+      setTimeout(function () {
+        try { if (window.__p2pPullNotif) window.__p2pPullNotif({ all: true }); } catch (e) {}
+      }, 1600);
     } catch (e) {}
   }
   function jumpToStatusMsg(cid, mid, who) {
