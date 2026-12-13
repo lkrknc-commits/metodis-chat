@@ -1453,11 +1453,37 @@
   }
   // Resolve the persisted reaction, not a synthetic card made from the push title.
   let statusTapEpoch=0;
+  /* tepki kaydinin FIILEN bulundugu sohbeti bulur; bildirimdeki kimlige guvenmez */
+  function tepkiSohbeti(q) {
+    try {
+      q = q || {};
+      var sid = String(q.sid || "").trim();
+      var emo = String(q.emoji || q.text || "").trim();
+      var best = null;
+      var ks = Object.keys(msgs || {});
+      for (var i = 0; i < ks.length; i++) {
+        var k = ks[i], arr = msgs[k] || [];
+        for (var j = 0; j < arr.length; j++) {
+          var m = arr[j];
+          if (!m || m.type !== "status" || !m.sc) continue;
+          if (sid && String(m.sc.sid || "").trim() === sid) return { key: k, msg: m };
+          if (!best && emo) {
+            var sr = m.sr || {};
+            var e2 = String(sr.emoji || sr.text || "").trim();
+            if (e2 && e2 === emo && (m.ts || 0) > Date.now() - 30 * 60 * 1000) best = { key: k, msg: m };
+          }
+        }
+      }
+      return best;
+    } catch (e) { return null; }
+  }
   async function resolveStatusTap(cid,ref,title,d,epoch) {
     for(let i=0;!document.getElementById('appScreen')?.classList.contains('active') && i<120;i++){if(epoch!==statusTapEpoch)return;await new Promise(r=>setTimeout(r,250));}
     if(epoch!==statusTapEpoch||!document.getElementById('appScreen')?.classList.contains('active'))return;
     let cl=window.P2PCloud; const uuid=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
     let q=d.sid ? d : null, sender=q && sohbetAnahtari(q,cid), key=ref, pid=q && (q.profileId||q.sender_id);
+    if (q && q.sid) { try { const _tf = tepkiSohbeti(q); if (_tf) { sender = _tf.key; key = _tf.msg.id; if (!q.path && !q.url && _tf.msg.sc) q = Object.assign({}, _tf.msg.sc, q); } } catch (e) {} }
+    if ((!q || !q.sid) && (d.emoji || d.text)) { try { const _tf2 = tepkiSohbeti({ emoji: d.emoji || d.text }); if (_tf2) { q = Object.assign({}, (_tf2.msg.sc || {}), (_tf2.msg.sr || {}), { cap: (_tf2.msg.sc || {}).text }); sender = _tf2.key; key = _tf2.msg.id; } } catch (e) {} }
     if(ref && cid && !d._reactionTap && !q){const normal=(msgs[cid]||[]).find(r=>r.type!=='status'&&(r.id===ref||r.cloudId===ref));if(normal){jumpToStatusMsg(cid,normal.id,title);return;}}
     if(ref && (!q || !q.sid)) {
       for(const id of Object.keys(msgs)){const saved=msgs[id].find(x=>!x.me && x.type==='status' && x.sc && (x.id===ref||x.cloudId===ref));
