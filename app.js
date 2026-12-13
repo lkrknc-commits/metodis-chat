@@ -1476,6 +1476,24 @@
     /* sender profil UUID'si olabilir; sohbet anahtari olarak KULLANILMAZ. */
     if(sender){ const _sn=profilAnahtari(sender); if(_sn) sender=_sn; }
     if(!sender && cid) sender=profilAnahtari(cid);
+    /* UUID -> peer: profil UUID'si sohbet anahtari DEGILDIR. contacts'ta eslesme
+       yoksa cihaz kaydindan gercek peer kimligi alinir; sahte sohbet acilmaz. */
+    try{
+      var _uuidRe=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+      if(sender && !contacts[sender] && _uuidRe.test(String(sender)) && cl && typeof cl.devicePeers==='function'){
+        var _peers=await cl.devicePeers(String(sender)); var _sel='';
+        for(var _pi=0;_pi<(_peers||[]).length;_pi++){ if(contacts[_peers[_pi]]){_sel=_peers[_pi];break;} }
+        if(!_sel && _peers && _peers.length) _sel=_peers[0];
+        if(_sel){
+          sender=_sel;
+          contacts[_sel]=contacts[_sel]||{id:_sel};
+          contacts[_sel].profileId=String(pid||'')||String(contacts[_sel].profileId||'');
+          try{save("p2p_contacts",contacts);}catch(_e1){}
+          try{renderChatList();}catch(_e2){}
+          window.__metodisTapStage='Peer kimligi eslendi';
+        }
+      }
+    }catch(_e0){}
     /* FCM gonderici fonksiyonu repoda yok; data alani bos gelebilir.
        Bu durumda bildirim metni sunucudaki p2p_notifications satirindan kurtarilir. */
     if((!q || !q.sid || !sender) && cl && cl.client && cl.currentUser){

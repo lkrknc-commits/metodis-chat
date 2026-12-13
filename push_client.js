@@ -97,7 +97,7 @@
           ln.addListener("localNotificationActionPerformed", function (ev) {
             var n = (ev && ev.notification) || {};
             var d=n.extra || n.data || {}; if(typeof d==='string'){try{d=JSON.parse(d)}catch(_){d={}}}
-            if(!midBul(d)){try{d=Object.assign({},JSON.parse(localStorage.getItem('p2p_local_notice_refs')||'{}')[n.id]||{},d)}catch(_){}}
+            try{const _r=(JSON.parse(localStorage.getItem('p2p_local_notice_refs')||'{}')[n.id])||{};const _m=Object.assign({},_r,d);for(const _k in _r){if(_m[_k]===undefined||_m[_k]===''||_m[_k]===null)_m[_k]=_r[_k];}d=_m;}catch(_){}
             gitSohbet(d, n.title || "", "local-action", n);
           });
           window.__p2pLocalActionBound = true;
@@ -200,7 +200,7 @@
       if (ok) { n.channelId = CH; n.sound = SES; }
       if (extra && typeof extra === "object") {n.extra = extra;
         // Some Android bridges return only the scheduled integer id on tap.
-        try {const k='p2p_local_notice_refs', map=JSON.parse(localStorage.getItem(k)||'{}');map[id]={sender_id:extra.sender_id||'',message_id:extra.message_id||'',kind:extra.kind||'',mid:midBul(extra),cid:cidBul(extra)}; const keys=Object.keys(map); if(keys.length>64)delete map[keys[0]];localStorage.setItem(k,JSON.stringify(map));}catch(_){} }
+        try {const k='p2p_local_notice_refs', map=JSON.parse(localStorage.getItem(k)||'{}');map[id]=Object.assign({},extra,{sender_id:extra.sender_id||'',message_id:extra.message_id||'',kind:extra.kind||'',mid:midBul(extra),cid:cidBul(extra)}); const keys=Object.keys(map); if(keys.length>64)delete map[keys[0]];localStorage.setItem(k,JSON.stringify(map));}catch(_){} }
       var opts = { notifications: [n] };
       var ln = LN();
       return Promise.resolve(ln && ln.schedule ? ln.schedule(opts) : native("LocalNotifications", "schedule", opts))
