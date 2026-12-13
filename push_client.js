@@ -56,6 +56,9 @@
     var bas = paket.title || paket.notification_title || yedekBaslik || '';
     window.__metodisTapStage=mid?'Mesaj anahtarı alındı':'Mesaj anahtarı yok';
     if (!cid && !mid) {
+      /* Payload bos olabilir (FCM gonderici repoda yok). Sessiz kalmak yerine
+         tepkinin bulundugu sohbeti ac. */
+      if (typeof window.__p2pSonTepkiAc === "function") { try { if (window.__p2pSonTepkiAc()) return; } catch (e2) {} }
       try { var b0 = document.querySelector('[data-tab="inbox"], #tabInbox'); if (b0) b0.click(); } catch (e0) {}
       try { if (typeof window.toastMsg === "function") window.toastMsg("Bildirimde sohbet kimliği yok", "warn"); } catch (e1) {}
       return;

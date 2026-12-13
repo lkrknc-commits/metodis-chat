@@ -1445,6 +1445,38 @@
   }
   // Resolve the persisted reaction, not a synthetic card made from the push title.
   let statusTapEpoch=0;
+
+  /* Tepki kaydi ZATEN dogru sohbette duruyor. Bildirim kimligi bir sohbet
+     anahtari degildir; bu yuzden anahtar tahmin edilmez, kaydin bulundugu
+     sohbet secilir: once durum kimligi, sonra emoji/yorum + zaman. */
+  function tepkiSohbeti(q){
+    try{
+      q=q||{}; var keys=Object.keys(msgs||{}), i, j, list, x;
+      if(q.sid){ for(i=0;i<keys.length;i++){ list=msgs[keys[i]]||[]; for(j=0;j<list.length;j++){ x=list[j]; if(x && x.type==='status' && x.sc && String(x.sc.sid)===String(q.sid)) return keys[i]; } } }
+      var emo=String(q.emoji||'').trim(), txt=String(q.text||'').trim(), t0=Number(q.ts)||0;
+      if(emo||txt){ for(i=0;i<keys.length;i++){ list=msgs[keys[i]]||[]; for(j=0;j<list.length;j++){ x=list[j]; if(!x||x.type!=='status'||!x.sr)continue;
+        var e2=String(x.sr.emoji||'').trim(), t2=String(x.sr.text||'').trim();
+        if((emo&&e2===emo)||(txt&&t2===txt)){ if(!t0||!x.ts||Math.abs(Number(x.ts)-t0)<900000) return keys[i]; } } } }
+    }catch(e){}
+    return '';
+  }
+  /* Payload bos gelse de calisan yerel yol: en yeni durum tepkisinin bulundugu
+     sohbet acilir. Sunucuya ihtiyac duymaz. */
+  window.__p2pSonTepkiAc = function(){
+    try{
+      var best='', bt=-1, k, i, list, x;
+      for(k in (msgs||{})){ list=msgs[k]||[]; for(i=0;i<list.length;i++){ x=list[i];
+        if(!x||x.type!=='status'||!x.sr||!(x.sr.emoji||x.sr.text))continue;
+        var t=Number(x.ts)||0; if(t>=bt){ bt=t; best=k; } } }
+      if(!best) return false;
+      window.__metodisTapStage='Yerel tepki sohbeti acildi';
+      openChat(best);
+      var son=null, l2=msgs[best]||[];
+      for(i=0;i<l2.length;i++){ x=l2[i]; if(x&&x.type==='status'&&x.sr&&(x.sr.emoji||x.sr.text)) son=x; }
+      if(son) jumpToStatusMsg(best, son.id, (contacts[best]&&contacts[best].nick)||'');
+      return true;
+    }catch(e){ return false; }
+  };
   async function resolveStatusTap(cid,ref,title,d,epoch) {
     for(let i=0;!document.getElementById('appScreen')?.classList.contains('active') && i<120;i++){if(epoch!==statusTapEpoch)return;await new Promise(r=>setTimeout(r,250));}
     if(epoch!==statusTapEpoch||!document.getElementById('appScreen')?.classList.contains('active'))return;
@@ -1513,6 +1545,8 @@
         }
       }catch(_kx){}
     }
+    /* Bulunan tepki kaydinin gercek sohbetini kullan; UUID'yi anahtar yapma. */
+    if(q && (!sender || !contacts[sender])){ var _tk=tepkiSohbeti(q); if(_tk){ sender=_tk; window.__metodisTapStage='Tepki sohbeti bulundu'; } }
     if(!q && d.sid && sender && (d.emoji||d.text||d._noticeBody)){
       q={sid:d.sid,kind:d.kind||'image',mime:d.mime||'',cap:d.cap||d.caption||'',exp:d.exp||0,path:d.path||'',url:d.url||'',text:d.text||d._noticeBody||'',emoji:d.emoji||'',ts:d.ts||Date.now()};
       window.__metodisTapStage='Kart bildirimden kuruldu';
