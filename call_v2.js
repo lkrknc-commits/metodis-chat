@@ -87,6 +87,10 @@
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       var ctx = new AC(), dur = true;
+      try { if (ctx.state === "suspended") ctx.resume(); } catch (e) {}
+      try { var _uz = function () { try { if (ctx.state === "suspended") ctx.resume(); } catch (e) {} };
+        document.addEventListener("pointerdown", _uz, true); document.addEventListener("touchstart", _uz, true); document.addEventListener("keydown", _uz, true);
+        setTimeout(function () { document.removeEventListener("pointerdown", _uz, true); document.removeEventListener("touchstart", _uz, true); document.removeEventListener("keydown", _uz, true); }, 60000); } catch (e) {}
       function beep(f, t, d) {
         var o = ctx.createOscillator(), g = ctx.createGain();
         o.type = "sine"; o.frequency.value = f;

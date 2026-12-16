@@ -234,6 +234,7 @@
         try {
           if (window.P2PCallV2 && window.P2PCallV2.davetKaydet) {
             window.P2PCallV2.davetKaydet(d.sender_id || d.call_from || "", d.call_room || d.room || "", d.call_kind || d.video === "true" ? "video" : (d.call_kind || "audio"));
+            setTimeout(function () { try { if (window.P2PCallV2.bekleyeniAc) window.P2PCallV2.bekleyeniAc(); } catch (e) {} }, 300);
           }
         } catch (e) {}
         yerelBildirim((n && n.title) || "Gelen arama", (n && n.body) || d.body || "Sizi ariyor", d);

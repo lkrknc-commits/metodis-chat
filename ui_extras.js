@@ -93,10 +93,10 @@
     if (box) {
       Array.prototype.slice.call(box.querySelectorAll("button")).forEach(function (b) {
         var id = b.id || "";
-        if (id === "newGroupBtn" || id === "addContactBtn") { b.remove(); return; }
+        if (id === "newGroupBtn" || id === "addContactBtn") { b.style.display = "none"; b.setAttribute("aria-hidden", "true"); b.tabIndex = -1; return; }
         q.appendChild(b);
       });
-      if (!box.querySelector("button")) box.remove();
+      if (!Array.prototype.some.call(box.querySelectorAll("button"), function (x) { return x.style.display !== "none"; })) box.style.display = "none";
     }
     /* davet dugmeleri profil ust barina tasinmaz, kaldirilir */
     var side0 = document.querySelector(".sidebar");
