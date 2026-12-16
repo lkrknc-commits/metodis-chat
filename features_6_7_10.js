@@ -1034,33 +1034,7 @@
       if (document.getElementById("waCallsCss")) return;
       var st = document.createElement("style");
       st.id = "waCallsCss";
-      st.textContent = ".wa-ca-row{display:flex;gap:4px;justify-content:space-between;padding:4px 2px 10px;overflow-x:auto;scrollbar-width:none}" +
-        ".wa-ca-row::-webkit-scrollbar{display:none}" +
-        ".wa-ca{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:4px;background:none;border:0;color:inherit;font:600 10.5px system-ui,sans-serif;cursor:pointer;min-width:58px;padding:0}" +
-        ".wa-ca-ico{width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:19px;background:rgba(37,211,102,.16);border:1px solid rgba(37,211,102,.35)}" +
-        ".wa-favs{display:flex;gap:10px;overflow-x:auto;padding:2px 4px 10px;scrollbar-width:none}" +
-        ".wa-favs::-webkit-scrollbar{display:none}" +
-        ".wa-fav{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:3px;background:none;border:0;color:inherit;font:600 11px system-ui,sans-serif;cursor:pointer;width:62px;padding:0}" +
-        ".wa-fav-av{width:46px;height:46px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#2a3b52;font-weight:700}" +
-        ".wa-fav-av img{width:100%;height:100%;object-fit:cover}" +
-        ".wa-fav-nm{max-width:60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
-        ".wa-pick-row{display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid rgba(255,255,255,.07)}" +
-        ".wa-pick-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13.5px}" +
-        ".wa-pick-btn{width:36px;height:36px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;font-size:16px;cursor:pointer;flex:0 0 auto}" +
-        ".wa-pick-btn.aud{background:rgba(37,211,102,.2)}" +
-        ".wa-pick-btn.vid{background:rgba(59,130,246,.2)}" +
-        ".wa-pick-btn.msg{background:rgba(148,163,184,.25)}" +
-        ".wa-pick-chk{width:20px;height:20px;accent-color:#25d366;flex:0 0 auto}" +
-        ".wa-pick-bottom{display:flex;gap:8px;align-items:center;padding:10px 4px 2px;flex-wrap:wrap}" +
-        ".wa-modal-list{max-height:50vh;overflow-y:auto}" +
-        ".wa-plan{display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid rgba(255,255,255,.07);font-size:12.5px}" +
-        ".wa-plan .wa-plan-info{flex:1;min-width:0}" +
-        ".wa-field{display:block;margin:8px 0}" +
-        ".wa-field span{display:block;font-size:11px;opacity:.75;margin-bottom:4px}" +
-        ".wa-field input,.wa-field select{width:100%;box-sizing:border-box;padding:9px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:inherit;font-size:14px}" +
-        ".wa-fav-act{display:flex;gap:10px;justify-content:center;padding:6px 0 2px}" +
-        ".wa-fav-act button{display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:none;color:inherit;font:600 11.5px system-ui,sans-serif;cursor:pointer}" +
-        ".wa-fav-act i{width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:24px;background:rgba(37,211,102,.18);border:1px solid rgba(37,211,102,.4)}";
+      st.textContent = ".wa-ca-row{display:flex;gap:10px;justify-content:flex-start;padding:4px 2px 12px;overflow-x:auto;scrollbar-width:none}.wa-ca-row::-webkit-scrollbar{display:none}.wa-ca{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:5px;background:none;border:0;color:inherit;font:600 10.5px system-ui,sans-serif;cursor:pointer;min-width:58px;padding:0}.wa-ca-ico{width:46px;height:46px;min-width:46px;max-width:46px;flex:0 0 46px;aspect-ratio:1/1;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;padding:0;margin:0;line-height:1;font-size:19px;box-sizing:border-box;overflow:hidden;background:rgba(37,211,102,.16);border:1px solid rgba(37,211,102,.35)}.wa-favs{display:flex;gap:8px;overflow-x:auto;padding:2px 4px 10px;scrollbar-width:none}.wa-favs::-webkit-scrollbar{display:none}.wa-fav{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;background:rgba(37,211,102,.14);border:1px solid rgba(37,211,102,.4);color:inherit;font:600 12px system-ui,sans-serif;cursor:pointer;padding:8px 14px;border-radius:999px;white-space:nowrap;max-width:150px;overflow:hidden;text-overflow:ellipsis}.wa-pick-row{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid rgba(255,255,255,.07);cursor:pointer}.wa-pick-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13.5px}.wa-pick-btn{width:38px;height:38px;min-width:38px;max-width:38px;flex:0 0 38px;aspect-ratio:1/1;border-radius:50%;border:0;padding:0;margin:0;line-height:1;display:inline-flex;align-items:center;justify-content:center;font-size:16px;cursor:pointer;box-sizing:border-box;overflow:hidden}.wa-pick-btn.aud{background:rgba(37,211,102,.2)}.wa-pick-btn.vid{background:rgba(59,130,246,.2)}.wa-pick-btn.msg{background:rgba(148,163,184,.25)}.wa-pick-chk{width:22px;height:22px;min-width:22px;flex:0 0 22px;margin:0;accent-color:#25d366}.wa-pick-bottom{display:flex;gap:8px;align-items:center;padding:10px 4px 2px;flex-wrap:wrap}.wa-modal-list{max-height:50vh;overflow-y:auto}.wa-plan{display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid rgba(255,255,255,.07);font-size:12.5px}.wa-plan .wa-plan-info{flex:1;min-width:0}.wa-field{display:block;margin:8px 0}.wa-field span{display:block;font-size:11px;opacity:.75;margin-bottom:4px}.wa-field input,.wa-field select{width:100%;box-sizing:border-box;padding:10px 11px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:inherit;font-size:14px;min-height:42px}.wa-fav-act{display:flex;gap:10px;justify-content:center;padding:6px 0 2px}.wa-fav-act button{display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:none;color:inherit;font:600 11.5px system-ui,sans-serif;cursor:pointer}.wa-fav-act i{width:56px;height:56px;min-width:56px;max-width:56px;flex:0 0 56px;aspect-ratio:1/1;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;padding:0;margin:0;line-height:1;font-style:normal;font-size:24px;box-sizing:border-box;overflow:hidden;background:rgba(37,211,102,.18);border:1px solid rgba(37,211,102,.4)}.call-row .call-back{width:42px;height:42px;min-width:42px;max-width:42px;flex:0 0 42px;aspect-ratio:1/1;border-radius:50%;padding:0;margin:0;line-height:1;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;overflow:hidden}";;
       document.head.appendChild(st);
     } catch (e) {}
   }
@@ -1134,8 +1108,7 @@
     favs.forEach(function (k) {
       var c = cm[k] || { nick: k, avatar: "" };
       h += '<button class="wa-fav" data-fav="' + esc(k) + '" title="' + esc(c.nick || k) + '">' +
-        '<span class="wa-fav-av">' + (c.avatar ? '<img src="' + esc(c.avatar) + '" alt="">' : esc(String(c.nick || "?").slice(0, 1).toUpperCase())) + "</span>" +
-        '<span class="wa-fav-nm">' + esc(c.nick || k) + "</span></button>";
+        esc(c.nick || k) + "</button>";
     });
     return h + "</div>";
   }
@@ -1211,14 +1184,21 @@
     $("clNew").onclick = function () { waClose("callLinkModal"); openCallLinkModal(); };
     m.classList.remove("hidden");
   }
+  function planDefaultVal() {
+    var d = new Date(Date.now() + 60 * 60 * 1000);
+    d.setSeconds(0, 0);
+    var p = function (n) { return String(n).padStart(2, "0"); };
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
   function openPlanModal() {
     var m = waModal("planCallModal");
     var cs = contactArr();
+    if (!cs.length) { toastMsg("Önce kişi ekleyin", "err"); return; }
     var opts = cs.map(function (c) { return '<option value="' + esc(c.key) + '">' + esc(c.nick) + "</option>"; }).join("");
     m.innerHTML = '<div class="sheet glass narrow"><header class="sheet-head"><h2>Planlı arama</h2>' +
       '<button class="icon-btn" id="plClose">✕</button></header><div class="sheet-body">' +
-      '<label class="wa-field"><span>Kişi</span><select id="plPeer">' + (opts || '<option value="">Kişi yok</option>') + "</select></label>" +
-      '<label class="wa-field"><span>Tarih ve saat</span><input id="plAt" type="datetime-local"></label>' +
+      '<label class="wa-field"><span>Kişi</span><select id="plPeer">' + opts + "</select></label>" +
+      '<label class="wa-field"><span>Tarih ve saat</span><input id="plAt" type="datetime-local" value="' + planDefaultVal() + '"></label>' +
       '<label class="wa-field"><span>Not (isteğe bağlı)</span><input id="plTitle" maxlength="40" placeholder="Ör. Proje görüşmesi"></label>' +
       '<div class="wa-pick-bottom"><button class="btn primary" id="plSave">📅 Planla</button>' +
       '<button class="btn ghost" id="plCancel">Vazgeç</button></div></div></div>';
@@ -1226,7 +1206,8 @@
     $("plCancel").onclick = function () { waClose("planCallModal"); };
     $("plSave").onclick = function () {
       var peer = $("plPeer") ? $("plPeer").value : "";
-      var at = $("plAt") && $("plAt").value ? new Date($("plAt").value).getTime() : 0;
+      var raw = $("plAt") && $("plAt").value ? String($("plAt").value) : "";
+      var at = raw ? new Date(raw.replace(" ", "T")).getTime() : 0;
       if (!peer) { toastMsg("Kişi seçin", "err"); return; }
       if (!at || isNaN(at)) { toastMsg("Tarih ve saat seçin", "err"); return; }
       var arr = LS.get(CALLS_PLAN_KEY, []); if (!Array.isArray(arr)) arr = [];
@@ -1261,9 +1242,8 @@
           var hh = "";
           arr.forEach(function (c) {
             var chk = __cpSel[c.key] ? " checked" : "";
-            hh += '<div class="wa-pick-row">' +
+            hh += '<div class="wa-pick-row" data-row="' + esc(c.key) + '">' +
               '<input type="checkbox" class="wa-pick-chk" data-chk="' + esc(c.key) + '"' + chk + ">" +
-              '<div class="avatar">' + avatarInner(c) + "</div>" +
               '<div class="wa-pick-name">' + esc(c.nick) + "</div>" +
               (favMode ? "" :
                 '<button class="wa-pick-btn aud" data-call="' + esc(c.key) + '" data-kind="audio" title="Sesli ara">📞</button>' +
@@ -1294,10 +1274,16 @@
     m.onclick = function (e) {
       var t = e.target; if (!t || !t.closest) return;
       if (t.closest("#cpClose")) { waClose("callsPickModal"); return; }
-      var chk = t.closest("[data-chk]");
-      if (chk) { var k = chk.dataset.chk; if (chk.checked) __cpSel[k] = true; else delete __cpSel[k]; draw(); return; }
       var cb = t.closest("[data-call]");
       if (cb) { waClose("callsPickModal"); callNow(cb.dataset.call, cb.dataset.kind); return; }
+      var row = t.closest("[data-row]");
+      if (row) {
+        var k = row.dataset.row;
+        if (__cpSel[k]) delete __cpSel[k]; else __cpSel[k] = true;
+        if (t.closest("[data-chk]")) { try { e.preventDefault(); } catch (x) {} }
+        draw();
+        return;
+      }
     };
     try { $("cpSearch").oninput = draw; } catch (e) {}
     draw();
@@ -1335,7 +1321,6 @@
       const btnColor = okBtn ? "#25d366" : "#ef4444";
       const ids = g.items.map(x => x.id).join(",");
       h += '<div class="call-row' + (grpMissed ? " missed" : "") + '">' +
-        '<div class="avatar">' + (k.avatar ? '<img src="' + esc(k.avatar) + '" alt="">' : '<div class="avatar-fallback">' + esc((k.nick || "?").slice(0, 1).toUpperCase()) + "</div>") + "</div>" +
         '<div class="call-info"><div class="call-name">' + nameTxt + "</div>" +
         '<div class="call-meta">' + callIcon(c) + "<span>" + dirTxt + " · " + timeStr(c.ts) + "</span></div>" +
         '<div class="call-status">' + esc(statusTxt) + "</div></div>" +
