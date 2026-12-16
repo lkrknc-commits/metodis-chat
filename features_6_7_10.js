@@ -161,6 +161,8 @@
     if (sideHead) { if (isCalls) sideHead.style.setProperty("display", "none", "important"); else sideHead.style.removeProperty("display"); }
     if (statusRow) { if (isCalls) statusRow.style.setProperty("display", "none", "important"); else statusRow.style.removeProperty("display"); }
     { const strip = $("stStrip"); if (strip) strip.classList.toggle("hidden", t === "status" || isCalls); }
+    /* Topluluklar sekmesinde profil avatari + isim + durum seridi gizli (yalniz Sohbetler/Durum'da gorunur) */
+    { const _sb = document.querySelector(".sidebar"); if (_sb) _sb.classList.toggle("tab-communities", t === "communities"); }
     if (t === "status") renderStatusTab();
     if (t === "calls") renderCallsTab();
     if (t === "communities") { renderCommunitiesTab(); try { gvSync(true); } catch (e) {} }

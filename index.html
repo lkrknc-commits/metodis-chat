@@ -22,6 +22,10 @@
 .chat-tools #audioCallBtn:hover{background:rgba(34,197,94,.26);color:#4ade80;border-color:rgba(34,197,94,.6)}
 .chat-tools #videoCallBtn:hover{background:rgba(59,130,246,.26);color:#60a5fa;border-color:rgba(59,130,246,.6)}
 .chat-tools #audioCallBtn:active,.chat-tools #videoCallBtn:active{transform:scale(.92)}
+/* Topluluklar sekmesi: profil avatarı, isim/slogan, durum satırı ve durum şeridi gizli */
+.sidebar.tab-communities .side-head,
+.sidebar.tab-communities .status-row,
+.sidebar.tab-communities #stStrip{display:none!important}
 .sidebar .side-actions #newGroupBtn{display:none!important}
 </style>
 </head>
@@ -596,7 +600,7 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
   <script src="admin_chat.js"></script>
 <script src="install_icons.js"></script>
   <script src="app.js?v=grp-6"></script>
-<script src="features_6_7_10.js?v=grp-9"></script>
+<script src="features_6_7_10.js?v=grp-10"></script>
 <script src="invite.js"></script>
 <script src="auth_pair.js?v=2"></script>
 <script src="discover.js"></script>
