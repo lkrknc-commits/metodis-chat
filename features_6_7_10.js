@@ -127,7 +127,8 @@
     bar.innerHTML =
       '<button class="tb-item active" data-tab="chats"><span class="tb-ico">💬</span><span class="tb-lbl">Sohbetler</span><span class="tb-badge hidden" id="tbChatsBadge">0</span></button>' +
       '<button class="tb-item" data-tab="status"><span class="tb-ico">⭕</span><span class="tb-lbl">Durum</span><i class="tb-dot hidden" id="tbStatusDot"></i></button>' +
-      '<button class="tb-item" data-tab="calls"><span class="tb-ico">📞</span><span class="tb-lbl">Aramalar</span><span class="tb-badge red hidden" id="tbMissedBadge">0</span></button>';
+      '<button class="tb-item" data-tab="calls"><span class="tb-ico">📞</span><span class="tb-lbl">Aramalar</span><span class="tb-badge red hidden" id="tbMissedBadge">0</span></button>' +
+      '<button class="tb-item" data-tab="communities"><span class="tb-ico">👥</span><span class="tb-lbl">Topluluklar</span></button>';
     side.appendChild(bar);
     bar.querySelectorAll(".tb-item").forEach(b => b.addEventListener("click", e => {
       if (b.dataset.tab === "calls" && e.target.id === "tbMissedBadge") {}
@@ -150,13 +151,19 @@
     document.querySelectorAll(".tb-item").forEach(b => b.classList.toggle("active", b.dataset.tab === t));
     const chatList = $("chatList"), search = document.querySelector(".search-wrap"), panel = $("tabPanel");
     const isChats = t === "chats";
+    const isCalls = t === "calls";
     if (chatList) chatList.classList.toggle("hidden", !isChats);
     if (search) search.classList.toggle("hidden", !isChats);
     panel.classList.toggle("hidden", isChats);
-    /* durum seridi: YALNIZ Durum sekmesinde gizle; diger sekmelerde kalsin */
-    { const strip = $("stStrip"); if (strip) strip.classList.toggle("hidden", t === "status"); }
+    /* ARAMALAR sekmesinde kendi profil avatarı + durum alanı + diğer kullanıcı durumları GİZLİ */
+    const sideHead = document.querySelector(".sidebar .side-head");
+    const statusRow = document.querySelector(".sidebar .status-row");
+    if (sideHead) { if (isCalls) sideHead.style.setProperty("display", "none", "important"); else sideHead.style.removeProperty("display"); }
+    if (statusRow) { if (isCalls) statusRow.style.setProperty("display", "none", "important"); else statusRow.style.removeProperty("display"); }
+    { const strip = $("stStrip"); if (strip) strip.classList.toggle("hidden", t === "status" || isCalls); }
     if (t === "status") renderStatusTab();
     if (t === "calls") renderCallsTab();
+    if (t === "communities") renderCommunitiesTab();
   }
 
   /* ---------- rozetler ---------- */
@@ -1034,7 +1041,7 @@
       if (document.getElementById("waCallsCss")) return;
       var st = document.createElement("style");
       st.id = "waCallsCss";
-      st.textContent = ".wa-ca-row{display:flex;gap:10px;justify-content:flex-start;padding:4px 2px 12px;overflow-x:auto;scrollbar-width:none}.wa-ca-row::-webkit-scrollbar{display:none}.wa-ca{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:5px;background:none;border:0;color:inherit;font:600 10.5px system-ui,sans-serif;cursor:pointer;min-width:58px;padding:0}.wa-ca-ico{width:46px;height:46px;min-width:46px;max-width:46px;flex:0 0 46px;aspect-ratio:1/1;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;padding:0;margin:0;line-height:1;font-size:19px;box-sizing:border-box;overflow:hidden;background:rgba(37,211,102,.16);border:1px solid rgba(37,211,102,.35)}.wa-favs{display:flex;gap:8px;overflow-x:auto;padding:2px 4px 10px;scrollbar-width:none}.wa-favs::-webkit-scrollbar{display:none}.wa-fav{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;background:rgba(37,211,102,.14);border:1px solid rgba(37,211,102,.4);color:inherit;font:600 12px system-ui,sans-serif;cursor:pointer;padding:8px 14px;border-radius:999px;white-space:nowrap;max-width:150px;overflow:hidden;text-overflow:ellipsis}.wa-pick-row{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid rgba(255,255,255,.07);cursor:pointer}.wa-pick-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13.5px}.wa-pick-btn{width:38px;height:38px;min-width:38px;max-width:38px;flex:0 0 38px;aspect-ratio:1/1;border-radius:50%;border:0;padding:0;margin:0;line-height:1;display:inline-flex;align-items:center;justify-content:center;font-size:16px;cursor:pointer;box-sizing:border-box;overflow:hidden}.wa-pick-btn.aud{background:rgba(37,211,102,.2)}.wa-pick-btn.vid{background:rgba(59,130,246,.2)}.wa-pick-btn.msg{background:rgba(148,163,184,.25)}.wa-pick-chk{width:22px;height:22px;min-width:22px;flex:0 0 22px;margin:0;accent-color:#25d366}.wa-pick-bottom{display:flex;gap:8px;align-items:center;padding:10px 4px 2px;flex-wrap:wrap}.wa-modal-list{max-height:50vh;overflow-y:auto}.wa-plan{display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid rgba(255,255,255,.07);font-size:12.5px}.wa-plan .wa-plan-info{flex:1;min-width:0}.wa-field{display:block;margin:8px 0}.wa-field span{display:block;font-size:11px;opacity:.75;margin-bottom:4px}.wa-field input,.wa-field select{width:100%;box-sizing:border-box;padding:10px 11px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:inherit;font-size:14px;min-height:42px}.wa-fav-act{display:flex;gap:10px;justify-content:center;padding:6px 0 2px}.wa-fav-act button{display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:none;color:inherit;font:600 11.5px system-ui,sans-serif;cursor:pointer}.wa-fav-act i{width:56px;height:56px;min-width:56px;max-width:56px;flex:0 0 56px;aspect-ratio:1/1;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;padding:0;margin:0;line-height:1;font-style:normal;font-size:24px;box-sizing:border-box;overflow:hidden;background:rgba(37,211,102,.18);border:1px solid rgba(37,211,102,.4)}.call-row .call-back{width:42px;height:42px;min-width:42px;max-width:42px;flex:0 0 42px;aspect-ratio:1/1;border-radius:50%;padding:0;margin:0;line-height:1;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;overflow:hidden}";;
+      st.textContent = ".wa-ca-row{display:flex;gap:10px;justify-content:flex-start;padding:4px 2px 12px;overflow-x:auto;scrollbar-width:none}.wa-ca-row::-webkit-scrollbar{display:none}.wa-ca{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:5px;background:none;border:0;color:inherit;font:600 10.5px system-ui,sans-serif;cursor:pointer;min-width:58px;padding:0}.wa-ca-ico{width:46px;height:46px;min-width:46px;max-width:46px;flex:0 0 46px;aspect-ratio:1/1;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;padding:0;margin:0;line-height:1;font-size:19px;box-sizing:border-box;overflow:hidden;background:rgba(37,211,102,.16);border:1px solid rgba(37,211,102,.35)}.wa-favs{display:flex;gap:10px;overflow-x:auto;padding:2px 4px 10px;scrollbar-width:none}.wa-favs::-webkit-scrollbar{display:none}.wa-fav{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:3px;background:none;border:0;color:inherit;font:600 11px system-ui,sans-serif;cursor:pointer;width:64px;padding:0}.wa-fav-av{width:46px;height:46px;min-width:46px;max-width:46px;flex:0 0 46px;aspect-ratio:1/1;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:#2a3b52;font-weight:700;box-sizing:border-box}.wa-fav-av img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}.wa-fav-nm{max-width:62px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wa-pick-row{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid rgba(255,255,255,.07);cursor:pointer}.wa-pick-row .avatar{width:40px;height:40px;min-width:40px;max-width:40px;flex:0 0 40px;aspect-ratio:1/1;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:#2a3b52;box-sizing:border-box}.wa-pick-row .avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}.wa-pick-row .avatar .avatar-fallback{width:100%;height:100%;display:flex;align-items:center;justify-content:center;border-radius:50%;background:#2a3b52;font-weight:700;font-size:14px}.wa-pick-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13.5px}.wa-pick-btn{width:38px;height:38px;min-width:38px;max-width:38px;flex:0 0 38px;aspect-ratio:1/1;border-radius:50%;border:0;padding:0;margin:0;line-height:1;display:inline-flex;align-items:center;justify-content:center;font-size:16px;cursor:pointer;box-sizing:border-box;overflow:hidden}.wa-pick-btn.aud{background:rgba(37,211,102,.2)}.wa-pick-btn.vid{background:rgba(59,130,246,.2)}.wa-pick-btn.msg{background:rgba(148,163,184,.25)}.wa-pick-chk{width:22px;height:22px;min-width:22px;flex:0 0 22px;margin:0;accent-color:#25d366}.wa-pick-bottom{display:flex;gap:8px;align-items:center;padding:10px 4px 2px;flex-wrap:wrap}.wa-modal-list{max-height:50vh;overflow-y:auto}.wa-plan{display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid rgba(255,255,255,.07);font-size:12.5px}.wa-plan .wa-plan-info{flex:1;min-width:0}.wa-field{display:block;margin:8px 0}.wa-field span{display:block;font-size:11px;opacity:.75;margin-bottom:4px}.wa-field input,.wa-field select{width:100%;box-sizing:border-box;padding:10px 11px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:inherit;font-size:14px;min-height:42px}.wa-fav-act{display:flex;gap:10px;justify-content:center;padding:6px 0 2px}.wa-fav-act button{display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:none;color:inherit;font:600 11.5px system-ui,sans-serif;cursor:pointer}.wa-fav-act i{width:56px;height:56px;min-width:56px;max-width:56px;flex:0 0 56px;aspect-ratio:1/1;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;padding:0;margin:0;line-height:1;font-style:normal;font-size:24px;box-sizing:border-box;overflow:hidden;background:rgba(37,211,102,.18);border:1px solid rgba(37,211,102,.4)}.call-row .call-back{width:42px;height:42px;min-width:42px;max-width:42px;flex:0 0 42px;aspect-ratio:1/1;border-radius:50%;padding:0;margin:0;line-height:1;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;overflow:hidden}.call-row .avatar{width:42px;height:42px;min-width:42px;max-width:42px;flex:0 0 42px;aspect-ratio:1/1;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:#2a3b52;box-sizing:border-box}.call-row .avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}.call-row .avatar .avatar-fallback{width:100%;height:100%;display:flex;align-items:center;justify-content:center;border-radius:50%;background:#2a3b52;font-weight:700;font-size:15px}";
       document.head.appendChild(st);
     } catch (e) {}
   }
@@ -1108,9 +1115,14 @@
     favs.forEach(function (k) {
       var c = cm[k] || { nick: k, avatar: "" };
       h += '<button class="wa-fav" data-fav="' + esc(k) + '" title="' + esc(c.nick || k) + '">' +
-        esc(c.nick || k) + "</button>";
+        '<span class="wa-fav-av">' + (c.avatar ? '<img src="' + esc(c.avatar) + '" alt="">' : esc(String(c.nick || "?").slice(0, 1).toUpperCase())) + "</span>" +
+        '<span class="wa-fav-nm">' + esc(c.nick || k) + "</span></button>";
     });
     return h + "</div>";
+  }
+  function planPeers(p) {
+    if (p && Array.isArray(p.peers) && p.peers.length) return p.peers.filter(Boolean);
+    return (p && p.peer) ? [p.peer] : [];
   }
   function plansHTML() {
     var arr = LS.get(CALLS_PLAN_KEY, []);
@@ -1118,12 +1130,13 @@
     var cm = contactMap(), pad = function (n) { return String(n).padStart(2, "0"); };
     var h = '<div class="st-section-title" style="padding:4px 4px 2px">Planlanmış aramalar</div>';
     arr.slice().sort(function (a, b) { return (a.at || 0) - (b.at || 0); }).forEach(function (p) {
-      var c = cm[p.peer] || { nick: p.peer || "?" };
+      var peers = planPeers(p);
+      var adlar = peers.map(function (k) { return (cm[k] && cm[k].nick) || k; }).join(", ");
       var d = new Date(p.at || 0);
       var when = pad(d.getDate()) + "." + pad(d.getMonth() + 1) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
-      h += '<div class="wa-plan"><div class="wa-plan-info"><b>' + esc(c.nick || p.peer) + "</b> · " + esc(when) +
+      h += '<div class="wa-plan"><div class="wa-plan-info"><b>' + esc(adlar || "?") + "</b> · " + esc(when) +
         (p.title ? " · " + esc(p.title) : "") + "</div>" +
-        '<button class="wa-pick-btn aud" data-plancall="' + esc(p.peer) + '" title="Şimdi ara">📞</button>' +
+        '<button class="wa-pick-btn aud" data-plancall="' + esc(peers.join(",")) + '" title="Şimdi ara">📞</button>' +
         '<button class="wa-pick-btn msg" data-plandel="' + esc(p.id) + '" title="Planı sil">🗑️</button></div>';
     });
     return h;
@@ -1194,24 +1207,41 @@
     var m = waModal("planCallModal");
     var cs = contactArr();
     if (!cs.length) { toastMsg("Önce kişi ekleyin", "err"); return; }
-    var opts = cs.map(function (c) { return '<option value="' + esc(c.key) + '">' + esc(c.nick) + "</option>"; }).join("");
+    var plSel = {};
+    var rows = cs.map(function (c) {
+      return '<div class="wa-pick-row" data-plpeer="' + esc(c.key) + '">' +
+        '<input type="checkbox" class="wa-pick-chk" data-plchk="' + esc(c.key) + '">' +
+        '<div class="avatar">' + avatarInner(c) + "</div>" +
+        '<div class="wa-pick-name">' + esc(c.nick) + "</div></div>";
+    }).join("");
     m.innerHTML = '<div class="sheet glass narrow"><header class="sheet-head"><h2>Planlı arama</h2>' +
       '<button class="icon-btn" id="plClose">✕</button></header><div class="sheet-body">' +
-      '<label class="wa-field"><span>Kişi</span><select id="plPeer">' + opts + "</select></label>" +
+      '<div class="wa-field"><span>Kişiler (çoklu seçim)</span><div class="wa-modal-list" id="plList">' + rows + "</div></div>" +
+      '<div id="plCount" style="font-size:12.5px;opacity:.85;padding:2px 4px 6px">Seçilen: <b>0</b></div>' +
       '<label class="wa-field"><span>Tarih ve saat</span><input id="plAt" type="datetime-local" value="' + planDefaultVal() + '"></label>' +
       '<label class="wa-field"><span>Not (isteğe bağlı)</span><input id="plTitle" maxlength="40" placeholder="Ör. Proje görüşmesi"></label>' +
       '<div class="wa-pick-bottom"><button class="btn primary" id="plSave">📅 Planla</button>' +
       '<button class="btn ghost" id="plCancel">Vazgeç</button></div></div></div>';
-    $("plClose").onclick = function () { waClose("planCallModal"); };
-    $("plCancel").onclick = function () { waClose("planCallModal"); };
+    function selPeers() { return Object.keys(plSel).filter(function (k) { return plSel[k]; }); }
+    m.onclick = function (e) {
+      var t = e.target; if (!t || !t.closest) return;
+      if (t.closest("#plClose") || t.closest("#plCancel")) { waClose("planCallModal"); return; }
+      var row = t.closest("[data-plpeer]");
+      if (!row) return;
+      var k = row.dataset.plpeer;
+      if (plSel[k]) delete plSel[k]; else plSel[k] = true;
+      var cb = row.querySelector(".wa-pick-chk"); if (cb) cb.checked = !!plSel[k];
+      row.classList.toggle("on", !!plSel[k]);
+      var cnt = $("plCount"); if (cnt) cnt.innerHTML = "Seçilen: <b>" + selPeers().length + "</b>";
+    };
     $("plSave").onclick = function () {
-      var peer = $("plPeer") ? $("plPeer").value : "";
+      var peers = selPeers();
       var raw = $("plAt") && $("plAt").value ? String($("plAt").value) : "";
       var at = raw ? new Date(raw.replace(" ", "T")).getTime() : 0;
-      if (!peer) { toastMsg("Kişi seçin", "err"); return; }
+      if (!peers.length) { toastMsg("Kişi seçin", "err"); return; }
       if (!at || isNaN(at)) { toastMsg("Tarih ve saat seçin", "err"); return; }
       var arr = LS.get(CALLS_PLAN_KEY, []); if (!Array.isArray(arr)) arr = [];
-      arr.push({ id: "p_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6), peer: peer, at: at, title: String(($("plTitle") && $("plTitle").value) || "").trim() });
+      arr.push({ id: "p_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6), peer: peers[0], peers: peers, at: at, title: String(($("plTitle") && $("plTitle").value) || "").trim() });
       LS.set(CALLS_PLAN_KEY, arr);
       waClose("planCallModal"); toastMsg("Arama planlandı", "ok"); renderCallsTab();
     };
@@ -1244,6 +1274,7 @@
             var chk = __cpSel[c.key] ? " checked" : "";
             hh += '<div class="wa-pick-row" data-row="' + esc(c.key) + '">' +
               '<input type="checkbox" class="wa-pick-chk" data-chk="' + esc(c.key) + '"' + chk + ">" +
+              '<div class="avatar">' + avatarInner(c) + "</div>" +
               '<div class="wa-pick-name">' + esc(c.nick) + "</div>" +
               (favMode ? "" :
                 '<button class="wa-pick-btn aud" data-call="' + esc(c.key) + '" data-kind="audio" title="Sesli ara">📞</button>' +
@@ -1321,6 +1352,7 @@
       const btnColor = okBtn ? "#25d366" : "#ef4444";
       const ids = g.items.map(x => x.id).join(",");
       h += '<div class="call-row' + (grpMissed ? " missed" : "") + '">' +
+        '<div class="avatar">' + (k.avatar ? '<img src="' + esc(k.avatar) + '" alt="">' : '<div class="avatar-fallback">' + esc((k.nick || "?").slice(0, 1).toUpperCase()) + "</div>") + "</div>" +
         '<div class="call-info"><div class="call-name">' + nameTxt + "</div>" +
         '<div class="call-meta">' + callIcon(c) + "<span>" + dirTxt + " · " + timeStr(c.ts) + "</span></div>" +
         '<div class="call-status">' + esc(statusTxt) + "</div></div>" +
@@ -1348,10 +1380,62 @@
     const cPlan = $("caPlan"); if (cPlan) cPlan.onclick = () => openPlanModal();
     const cFav = $("caFav"); if (cFav) cFav.onclick = () => openCallsPicker("fav");
     panel.querySelectorAll(".wa-fav").forEach(b => b.onclick = () => openFavActionModal(b.dataset.fav));
-    panel.querySelectorAll("[data-plancall]").forEach(b => b.onclick = () => callNow(b.dataset.plancall, "audio"));
+    panel.querySelectorAll("[data-plancall]").forEach(b => b.onclick = () => {
+      var ks = String(b.dataset.plancall || "").split(",").filter(Boolean);
+      if (!ks.length) return;
+      if (ks.length === 1) callNow(ks[0], "audio"); else startQueue(ks, "audio");
+    });
     panel.querySelectorAll("[data-plandel]").forEach(b => b.onclick = () => {
       LS.set(CALLS_PLAN_KEY, LS.get(CALLS_PLAN_KEY, []).filter(x => x.id !== b.dataset.plandel));
       renderCallsTab();
+    });
+  }
+  function renderCommunitiesTab() {
+    const panel = $("tabPanel"); if (!panel) return;
+    callsCSS();
+    const groups = LS.get("p2p_groups", {});
+    const arr = [];
+    if (groups && typeof groups === "object") {
+      Object.keys(groups).forEach(function (k) {
+        const g = groups[k]; if (!g) return;
+        arr.push({ id: g.id || k, name: String(g.name || "Grup"), avatar: g.avatar || "", members: Array.isArray(g.members) ? g.members : [] });
+      });
+    }
+    arr.sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
+    let h = '<div class="calls-head"><div class="st-section-title">Topluluklar</div>' +
+      '<button class="btn ghost xs" id="commNewGroup">＋ Yeni Grup Kur</button></div>';
+    if (!arr.length) h += '<div class="empty-list">Henüz topluluk yok. “＋ Yeni Grup Kur” ile oluşturun.</div>';
+    arr.forEach(function (g) {
+      const av = g.avatar
+        ? '<img src="' + esc(g.avatar) + '" alt="">'
+        : '<div class="avatar-fallback">' + esc(String(g.name || "?").slice(0, 1).toUpperCase()) + "</div>";
+      h += '<div class="call-row comm-row" data-gid="' + esc(g.id) + '">' +
+        '<div class="avatar">' + av + "</div>" +
+        '<div class="call-info"><div class="call-name">' + esc(g.name) + "</div>" +
+        '<div class="call-status">' + g.members.length + " üye</div></div>" +
+        '<button class="call-back" data-open="g:' + esc(g.id) + '" title="Sohbeti aç" style="color:#fff;background:#2563eb;border-color:#2563eb">💬</button></div>';
+    });
+    panel.innerHTML = h;
+    const ng = $("commNewGroup");
+    if (ng) ng.onclick = function () {
+      const b = $("newGroupBtn");
+      if (b) { b.click(); } else { toastMsg("Grup ekranı bulunamadı", "err"); return; }
+      const started = Date.now();
+      const t = setInterval(function () {
+        const mm = $("newGroupModal");
+        if ((mm && mm.classList.contains("hidden")) || Date.now() - started > 120000) {
+          clearInterval(t); try { renderCommunitiesTab(); } catch (e) {}
+        }
+      }, 600);
+    };
+    panel.querySelectorAll(".comm-row").forEach(function (r) {
+      r.onclick = function (e) {
+        if (e.target && e.target.closest && e.target.closest("[data-open]")) return;
+        openChatWith("g:" + r.dataset.gid);
+      };
+    });
+    panel.querySelectorAll("[data-open]").forEach(function (b) {
+      b.onclick = function (e) { e.stopPropagation(); openChatWith(b.dataset.open); };
     });
   }
   /* ===== WA-CALLS-END ===== */
@@ -1447,7 +1531,7 @@
     await dbPut(rec);
   }
   const renderStatusPane = renderStatusTab;
-  window.P2PFeat = { renderStatusPane, decorateChatRings, logCall, refreshBadges, showTab, renderStatusTab, renderCallsTab, ringSVG, purgeExpired, dbPut,
+  window.P2PFeat = { renderStatusPane, decorateChatRings, logCall, refreshBadges, showTab, renderStatusTab, renderCallsTab, renderCommunitiesTab, ringSVG, purgeExpired, dbPut,
     listMyStatuses, getStatusRec, deleteStatus, mergeInteraction, openStatusInsights, REACTIONS,
     openStatusViewer, openAddStatusMenu, openTextStatus };
 
