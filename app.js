@@ -198,10 +198,21 @@
   // Per-account, device-local replay barrier. Keep only event identifiers and times.
   function delKey(){return 'metodis_deleted_v1:'+String(P && P.id || '');}
   function deletion(cid){return load(delKey(),{})[cid] || {};}
+  function sohbetKeyBul(uid){try{if(!uid)return uid;if(contacts[uid])return uid;for(const k in contacts){if(contacts[k]&&String(contacts[k].profileId||'')===String(uid))return k;}}catch(e){}return uid;}
+  function delAlias(cid){try{const c=contacts[cid]||{};if(c.profileId)return String(c.profileId);}catch(e){}
+    try{const l=msgs[cid]||[];for(const m of l){for(const v of [m.senderId,m.profileId,m.from]){if(v&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v)))return String(v);}}}catch(e){}
+    return null;}
   function forgetEvents(cid,items,all){const book=load(delKey(),{}), e=book[cid]||{ids:{}};
     if(all)e.before=Date.now(); for(const m of items||[])for(const id of [m.id,m.cloudId])if(id)e.ids['$'+id]=1;
-    book[cid]=e; localStorage.setItem(delKey(),JSON.stringify(book));}
-  function suppressed(cid,ts,...ids){const e=deletion(cid);const t=Number(ts)||Date.parse(ts);return !!((e.before && t && t<=e.before)||ids.some(id=>id&&e.ids&&e.ids['$'+id]));}
+    book[cid]=e;
+    const al=delAlias(cid); if(al&&al!==cid){const e2=book[al]||{ids:{}}; if(all&&e.before&&(!e2.before||e.before>e2.before))e2.before=e.before; for(const k in e.ids)e2.ids[k]=e.ids[k]; book[al]=e2;}
+    localStorage.setItem(delKey(),JSON.stringify(book));}
+  function silenced(e,t,ids){if(!e)return false;return !!((e.before && t && t<=e.before)||ids.some(id=>id&&e.ids&&e.ids['$'+id]));}
+  function suppressed(cid,ts,...ids){const t=Number(ts)||Date.parse(ts);const book=load(delKey(),{});
+    if(silenced(book[cid],t,ids))return true;
+    try{const c=contacts[cid];if(c&&c.profileId&&silenced(book[String(c.profileId)],t,ids))return true;}catch(e){}
+    for(const id of ids){if(!id)continue;const tag='$'+id;for(const k in book){const e=book[k];if(e&&e.ids&&e.ids[tag])return true;}}
+    return false;}
   for(const [cid,list] of Object.entries(msgs))if(Array.isArray(list))msgs[cid]=list.filter(m=>!suppressed(cid,m.ts,m.id,m.cloudId));
   window.__metodisEraseChat=cid=>{if(!cid)return;removeChat(cid);};
   const saveAll = () => { save("p2p_messages", msgs); save("p2p_contacts", contacts); save("p2p_groups", groups); save("p2p_unread", unread); };
@@ -3131,6 +3142,7 @@
   /* ---------------- engelle / sil ---------------- */
   function blockChat(cid) {
     if (cid.indexOf("g:") === 0) return leaveGroup(cid);
+    forgetEvents(cid,msgs[cid],true);
     blocked[cid] = { id: cid, nick: (contacts[cid] || {}).nick || cid };
     save("p2p_blocked", blocked);
     delete contacts[cid]; save("p2p_contacts", contacts);
@@ -3321,7 +3333,7 @@
       e.stopPropagation();
       openMenu($("chatMenuBtn"), [
         { label: "ℹ️ Kişi / Grup Bilgisi", fn: () => openInfo(S.activeChat) },
-        { label: "🧹 Sohbeti temizle", fn: () => { const c = S.activeChat; if (c) { msgs[c] = []; saveAll(); renderMessages(); toast(T("cleared"), "ok"); } } },
+        { label: "🧹 Sohbeti temizle", fn: () => { const c = S.activeChat; if (c) { forgetEvents(c, msgs[c], true); msgs[c] = []; saveAll(); renderMessages(); renderChatList(); toast(T("cleared"), "ok"); } } },
         { label: "🔒 Ekranı kilitle", fn: lockScreen },
         { label: "🗑 Kişiyi listeden sil", cls: "danger", fn: () => openDeleteContact(S.activeChat) },
         { label: "🚫 Engelle", cls: "danger", fn: () => blockChat(S.activeChat) }
@@ -3542,8 +3554,12 @@
         let added = 0;
         rows.forEach(r => {
           const mine = r.sender_id === me;
-          const cid = mine ? r.recipient_id : r.sender_id;
-          if (!cid || suppressed(cid,r.meta?.sc?.ts || r.created_at,r.id,r.client_msg_id)) return;
+          let cid = mine ? r.recipient_id : r.sender_id;
+          if (!cid) return;
+          cid = sohbetKeyBul(cid);
+          if (suppressed(cid,r.meta?.sc?.ts || r.created_at,r.id,r.client_msg_id) ||
+              suppressed(r.sender_id,r.meta?.sc?.ts || r.created_at,r.id,r.client_msg_id) ||
+              suppressed(r.recipient_id,r.meta?.sc?.ts || r.created_at,r.id,r.client_msg_id)) return;
           const list = msgs[cid] = msgs[cid] || [];
           const existing=list.find(x => x.id === r.client_msg_id || x.cloudId === r.id);
           if(existing){if(existing.cloudId!==r.id){existing.cloudId=r.id;added++;}return;}
@@ -3591,7 +3607,8 @@
           const mid = n.client_key || ("sc:" + d.sid + ":" + d.ts);
           /* Use the reacting peer/conversation ID from payload when present. actor_id
              can identify the notification principal and is only a last-resort fallback. */
-          const cid = String(n.actor_id || d.from || '').trim();
+          let cid = String(n.actor_id || d.from || '').trim();
+          cid = cid ? sohbetKeyBul(cid) : cid;
           if (!cid || suppressed(cid,d.ts||n.created_at,mid,n.id)) { done.push(n.id); return; }
           try { scContactName(cid, d, n); } catch (e) {}
           const list = msgs[cid] = msgs[cid] || [];
