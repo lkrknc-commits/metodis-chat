@@ -175,7 +175,9 @@
   function refreshBadges() {
     // Sohbet okunmamış sayacı: ana uygulamanın unread objesi (localStorage "p2p_unread")
     const unread = LS.get("p2p_unread", {});
-    const total = Object.values(unread).reduce((a, b) => a + (+b || 0), 0);
+    /* GRUPLAR sohbetler rozetine yazilmaz: yalniz kisi sohbetleri (g: ile baslamayanlar) */
+    let total = 0;
+    Object.keys(unread || {}).forEach(function (k) { if (String(k).indexOf("g:") !== 0) total += (+unread[k] || 0); });
     setBadge("tbChatsBadge", total);
     setBadge("tbMissedBadge", LS.get("p2p_missed_unread", 0));
     try {
@@ -193,6 +195,8 @@
     const dot = $("tbStatusDot"); if (dot) dot.classList.toggle("hidden", !unseen);
   }
   function clearMissed() { LS.set("p2p_missed_unread", 0); setBadge("tbMissedBadge", 0); }
+  /* ana uygulama her mesaj yaziminda burayi cagirir: rozetler + acik Topluluklar listesi tazelenir */
+  try { window.P2PRefreshBadge = function () { try { refreshBadges(); if (gvCommOpen()) renderCommunitiesTab(); } catch (e) {} }; } catch (e) {}
 
   /* =====================================================
      7) Durum sekmesi: "Durumum" + "Son Güncellemeler"
@@ -1629,8 +1633,11 @@
       return;
     }
     if (k === "group_msg") {
-      try { toastMsg((d.gname || "Grup") + " · " + (d.fromNick || "") + ": " + String(d.text || "").slice(0, 60), "ok"); } catch (e) {}
+      var _gmOpen = String(window.__p2pActiveChat || "") === ("g:" + d.gid);
+      /* Grup sohbeti ekranda ACIKSA: bildirim/toast/ses YOK */
+      if (!_gmOpen) { try { toastMsg((d.gname || "Grup") + " · " + (d.fromNick || "") + ": " + String(d.text || "").slice(0, 60), "ok"); } catch (e) {} }
       try { if (window.__p2pGroupPushMsg) window.__p2pGroupPushMsg({ gid: d.gid, mid: d.mid || "", text: d.text || "", fromNick: d.fromNick || "", ts: d.ts || Date.now() }); } catch (e) {}
+      try { if (!_gmOpen) { refreshBadges(); if (gvCommOpen()) renderCommunitiesTab(); } } catch (e) {}
       return;
     }
   }
@@ -1649,12 +1656,13 @@
     const me = gvMe();
     const invs = LS.get("p2p_group_invites", []) || [];
     const reqs = LS.get("p2p_group_reqs", {}) || {};
+    const unreads = LS.get("p2p_unread", {}) || {};
     const arr = [];
     Object.keys(groups).forEach(function (k) {
       const g = groups[k]; if (!g) return;
       const mem = Array.isArray(g.members) ? g.members : [];
       if (me && mem.indexOf(me) < 0) return; // üye değilse gösterme
-      arr.push({ id: g.id || k, name: String(g.name || "Grup"), avatar: g.avatar || "", members: mem, creator: g.creator || "" });
+      arr.push({ id: g.id || k, name: String(g.name || "Grup"), avatar: g.avatar || "", members: mem, creator: g.creator || "", unread: (+((unreads["g:" + (g.id || k)]) || 0)) });
     });
     arr.sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
     let h = '<div class="calls-head"><div class="st-section-title">Topluluklar</div>' +
@@ -1686,7 +1694,8 @@
       const av = g.avatar ? '<img src="' + esc(g.avatar) + '" alt="">' : '<div class="avatar-fallback">' + esc(String(g.name || "?").slice(0, 1).toUpperCase()) + "</div>";
       h += '<div class="call-row comm-row" data-gid="' + esc(g.id) + '">' +
         '<div class="avatar">' + av + "</div>" +
-        '<div class="call-info"><div class="call-name">' + esc(g.name) + "</div>" +
+        '<div class="call-info"><div class="call-name">' + esc(g.name) +
+        (g.unread ? ' <span class="comm-unread" style="display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;margin-left:6px;border-radius:10px;background:#22c55e;color:#0b1220;font-size:12px;font-weight:800;vertical-align:middle">' + (g.unread > 99 ? "99+" : g.unread) + "</span>" : "") + "</div>" +
         '<div class="call-status">' + g.members.length + " üye</div></div>" +
         (g.creator === me ? '<button class="call-back" data-code="' + esc(g.id) + '" title="Davet kodu" style="color:#fff;background:#7c3aed;border-color:#7c3aed">🔑</button> ' : '') +
         (g.creator === me ? '<button class="call-back" data-gdel="' + esc(g.id) + '" title="Grubu sil" style="color:#fff;background:#b91c1c;border-color:#b91c1c">🗑️</button> ' : '') +

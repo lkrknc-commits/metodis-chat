@@ -1869,6 +1869,7 @@
     if (S.activeChat === cid) { renderMessages(); ensureVisible(); }
     else { unread[cid] = (unread[cid] || 0) + 1; save("p2p_unread", unread); }
     renderChatList();
+    try { if (window.P2PRefreshBadge) window.P2PRefreshBadge(); } catch (e) {}
     // --- bulut kuyruğu: alıcı çevrimdışıysa Supabase'e yaz ---
     try {
       const _cm = o || {};

@@ -96,6 +96,30 @@
       var gk = String((gdd && (gdd.kind || gdd.type)) || "");
       if (/^group_/.test(gk)) {
         try { grpPushAlgila(d); } catch (e) {}
+        /* GRUP MESAJI bildirimi: ilgili grup sohbetini ac */
+        try {
+          var gkBase = gk.indexOf("|") > 0 ? gk.slice(0, gk.indexOf("|")) : gk;
+          if (gkBase === "group_msg") {
+            var gidMsg = "";
+            try {
+              var dd0 = (gdd && gdd.data) || {};
+              if (typeof dd0 === "string") { try { dd0 = JSON.parse(dd0); } catch (e) { dd0 = {}; } }
+              gidMsg = String((dd0 && dd0.gid) || gdd.gid || d.gid || d.group_id || "");
+              if (!gidMsg && d.data && typeof d.data === "object" && d.data.gid) gidMsg = String(d.data.gid);
+              if (!gidMsg && gk.indexOf("|") > 0) { var embM = JSON.parse(decodeURIComponent(gk.slice(gk.indexOf("|") + 1))); gidMsg = String((embM && embM.gid) || ""); }
+            } catch (e) {}
+            if (window.__p2pPullNotif) setTimeout(function () { try { window.__p2pPullNotif({ all: true }); } catch (e) {} }, 400);
+            if (gidMsg) {
+              var triesG = 0;
+              (function acG() {
+                try { if (window.__p2pOpenChat && window.__p2pOpenChat("g:" + gidMsg)) { try { if (window.P2PRefreshBadge) window.P2PRefreshBadge(); } catch (e) {} return; } } catch (e) {}
+                if (++triesG < 30) return setTimeout(acG, 300);
+                try { var tbG = document.querySelector('[data-tab="communities"]'); if (tbG) tbG.click(); } catch (e) {}
+              })();
+              return;
+            }
+          }
+        } catch (e) {}
         try { if (window.P2PGroupV2 && window.P2PGroupV2.sync) window.P2PGroupV2.sync(true); } catch (e) {}
         if (window.__p2pPullNotif) setTimeout(function () { try { window.__p2pPullNotif({ all: true }); } catch (e) {} }, 400);
         setTimeout(function () {
@@ -286,6 +310,21 @@
     pn.addListener("pushNotificationReceived", function (n) {
       var d = (n && n.data) || {};
       try { grpPushAlgila(d); } catch (e) {}
+
+      /* Grup sohbeti ekranda ACIKSA: push bildirimi/ses GOSTERILMEZ */
+      try {
+        var _kd = String(d.kind || d.group_kind || d.type || "");
+        var _kb = _kd.indexOf("|") > 0 ? _kd.slice(0, _kd.indexOf("|")) : _kd;
+        if (_kb === "group_msg") {
+          var _gid = String(d.gid || d.group_id || "");
+          if (!_gid && _kd.indexOf("|") > 0) { try { var _e = JSON.parse(decodeURIComponent(_kd.slice(_kd.indexOf("|") + 1))); _gid = String((_e && _e.gid) || ""); } catch (e) {} }
+          try { var _dd = d.data; if (typeof _dd === "string") { try { _dd = JSON.parse(_dd); } catch (e) { _dd = null; } } if (!_gid && _dd && _dd.gid) _gid = String(_dd.gid); } catch (e) {}
+          if (_gid && window.__p2pActiveChat && String(window.__p2pActiveChat) === ("g:" + _gid)) {
+            try { if (window.P2PRefreshBadge) window.P2PRefreshBadge(); } catch (e) {}
+            return;
+          }
+        }
+      } catch (e) {}
       /* gelen arama: uygulama acikken dogrudan arama ekranini ac */
       if (String(d.kind || d.type || "") === "call" || d.call_room) {
         try {
