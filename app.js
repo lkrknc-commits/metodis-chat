@@ -770,6 +770,19 @@
     const g = groups[cid.slice(2)]; return !!(g && isGroupCreator(g, P.id));
   };
   window.__p2pBroadcast = function (obj) { try { broadcast(obj); return true; } catch (e) { return false; } };
+  try { window.__p2pMsgs = msgs; } catch (e) {}
+  window.__p2pEnsureConnForGroup = function (arr) { try { ensureConnForGroup(arr); return true; } catch (e) { return false; } };
+  window.__p2pPlayMsgSound = function () { try { SND.msg(P.sounds && P.sounds.msg); return true; } catch (e) { return false; } };
+  window.__p2pGroupPushMsg = function (o) {
+    try {
+      o = o || {}; if (!o.gid || !o.text) return false;
+      var cid = "g:" + o.gid, arr = (window.__p2pMsgs ? window.__p2pMsgs[cid] : null) || [];
+      if (o.mid) { for (var i = 0; i < arr.length; i++) if (String(arr[i] && arr[i].id) === String(o.mid)) return false; }
+      pushMsg(cid, { id: o.mid || uid(), me: false, senderId: o.fromPeer || "", senderName: o.fromNick || "", type: "text", text: o.text, ts: o.ts || Date.now() });
+      try { if (S.activeChat !== cid) SND.msg(P.sounds && P.sounds.msg); } catch (e) {}
+      return true;
+    } catch (e) { return false; }
+  };
   window.__p2pCallPeers = function () { return Object.keys(CALL.calls || {}); };
   function sendTo(id, obj) {
     try { if (arguments[1] && arguments[1].t === "gmsg" && window.P2PGroupV2 && P2PGroupV2.notifyGroupMsg) P2PGroupV2.notifyGroupMsg(arguments[0], arguments[1]); } catch (e) {}
@@ -1133,6 +1146,7 @@
     return { name: __ad, avatar: c.avatar, isGroup: false, members: [cid], status: c.status, loc: c.loc, slogan: c.slogan };
   }
   function openChat(cid) {
+    try { if (String(cid||'').indexOf('g:')===0) ensureConnForGroup((groups[String(cid).slice(2)]||{}).members||[]); } catch (e) {}
     try { window.__p2pActiveChat = cid; } catch (e) {}
     S.activeChat = cid; S.replyTo = null; hideReply();
     unread[cid] = 0; save("p2p_unread", unread);
@@ -1882,8 +1896,9 @@
     };
     const recips = chatRecipients(cid);
     let any = false;
+    if (gm) { try { ensureConnForGroup(recips); } catch (e) {} }
     recips.forEach(r => {
-      if (!online(r)) return;
+      if (!online(r) && !gm) return;
       any = true;
       if (gm) {
         const g = groups[cid.slice(2)];
@@ -2016,8 +2031,9 @@
       const gm = cid.indexOf("g:") === 0;
       const recips = chatRecipients(cid);
       let any = false;
+      if (gm) { try { ensureConnForGroup(recips); } catch (e) {} }
       recips.forEach(r => {
-        if (!online(r)) return; any = true;
+        if (!online(r) && !gm) return; any = true;
         if (gm) { const g = groups[cid.slice(2)]; sendTo(r, { t: "gmsg", gid: g.id, gname: g.name, gavatar: g.avatar, members: g.members, from: P.id, fromNick: P.nick, mid: s.id, text: s.text, ts: Date.now() }); }
         else sendTo(r, { t: "text", mid: s.id, text: s.text, ts: Date.now() });
       });

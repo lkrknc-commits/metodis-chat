@@ -1499,6 +1499,7 @@
     var mem = (inv.members || []).slice(); if (me && mem.indexOf(me) < 0) mem.push(me);
     groups[inv.gid] = { id: inv.gid, name: inv.name, avatar: inv.avatar || "", members: mem, invites: [], created: inv.ts || Date.now(), creator: inv.creator || "", admins: [] };
     LS.set("p2p_groups", groups); gvReloadGroups();
+    try { if (window.__p2pEnsureConnForGroup) window.__p2pEnsureConnForGroup(mem); } catch (e) {}
     LS.set("p2p_group_invites", invs.filter(function (x) { return String(x.gid) !== String(gid); }));
     gvNotify(inv.creatorUid || "", "group_accept", "Grup daveti kabul edildi", gvNick() + " davetinizi kabul etti: " + inv.name, { gid: inv.gid, name: inv.name, peer: me, ts: Date.now() }, "gacc:" + inv.gid + ":" + me);
     toastMsg("Gruba katıldınız: " + inv.name, "ok");
@@ -1577,6 +1578,7 @@
       LS.set("p2p_groups", groups); gvReloadGroups();
       try { toastMsg("Davet kabul edildi: " + g.name, "ok"); } catch (e) {}
       try { if (gvCommOpen()) renderCommunitiesTab(); } catch (e) {}
+      try { if (window.__p2pEnsureConnForGroup) window.__p2pEnsureConnForGroup(g.members); } catch (e) {}
       gvBroadcast(g);
       return;
     }
@@ -1594,6 +1596,7 @@
       var gs = LS.get("p2p_groups", {}) || {};
       gs[d.gid] = { id: d.gid, name: d.name || "Grup", avatar: d.avatar || "", members: d.members || [], created: d.ts || Date.now(), creator: d.creator || "", admins: d.admins || [] };
       LS.set("p2p_groups", gs); gvReloadGroups();
+      try { if (window.__p2pEnsureConnForGroup) window.__p2pEnsureConnForGroup(d.members || []); } catch (e) {}
       try { toastMsg("Gruba katıldınız: " + (d.name || ""), "ok"); } catch (e) {}
       try { renderCommunitiesTab(); refreshBadges(); } catch (e) {}
       return;
@@ -1604,7 +1607,7 @@
     }
     if (k === "group_sync") {
       if (d.group && d.group.id) {
-        var g3 = LS.get("p2p_groups", {}) || {}; g3[d.group.id] = d.group; LS.set("p2p_groups", g3); gvReloadGroups();
+        var g3 = LS.get("p2p_groups", {}) || {}; g3[d.group.id] = d.group; LS.set("p2p_groups", g3); gvReloadGroups(); try { if (window.__p2pEnsureConnForGroup) window.__p2pEnsureConnForGroup(d.group.members || []); } catch (e) {}
         try { if (gvCommOpen()) renderCommunitiesTab(); } catch (e) {}
       }
       return;
@@ -1627,6 +1630,7 @@
     }
     if (k === "group_msg") {
       try { toastMsg((d.gname || "Grup") + " · " + (d.fromNick || "") + ": " + String(d.text || "").slice(0, 60), "ok"); } catch (e) {}
+      try { if (window.__p2pGroupPushMsg) window.__p2pGroupPushMsg({ gid: d.gid, mid: d.mid || "", text: d.text || "", fromNick: d.fromNick || "", ts: d.ts || Date.now() }); } catch (e) {}
       return;
     }
   }
