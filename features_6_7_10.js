@@ -603,6 +603,30 @@
     function startTimer(ms) { stopTimer(); remain = ms; startedAt = Date.now(); timer = setTimeout(() => next(), ms); }
     function pauseTimer() { if (timer) { clearTimeout(timer); timer = null; remain = Math.max(0, remain - (Date.now() - startedAt)); } }
     function resumeTimer() { if (!timer && remain > 0) { startedAt = Date.now(); timer = setTimeout(() => next(), remain); } }
+    /* yorum yazarken gorsel ilerleme cubugu da dursun */
+    function curBar() {
+      const g = bars.querySelectorAll(".sv-group");
+      return g[i] ? g[i].querySelector("i") : null;
+    }
+    function barPause() {
+      const cur = curBar(); if (!cur) return;
+      const gw = cur.parentElement ? cur.parentElement.getBoundingClientRect().width : 0;
+      const w = cur.getBoundingClientRect().width;
+      const pct = gw > 0 ? Math.min(100, Math.max(0, (w / gw) * 100)) : 0;
+      cur.style.transition = "none";
+      cur.style.width = pct + "%";
+    }
+    function barResume(ms) {
+      const cur = curBar(); if (!cur) return;
+      const pct = parseFloat(cur.style.width) || 0;
+      if (pct >= 99.5) return;
+      cur.style.transition = "none";
+      cur.style.width = pct + "%";
+      void cur.offsetWidth;
+      const left = Math.max(0, ms || 0) * (1 - pct / 100);
+      cur.style.transition = "width " + left + "ms linear";
+      cur.style.width = "100%";
+    }
 
     const close = () => { stopTimer(); if (rafId) cancelAnimationFrame(rafId); if (url) URL.revokeObjectURL(url); ov.remove(); };
     ov.querySelector("[data-x]").onclick = close;
@@ -660,7 +684,10 @@
       const vid = stage.querySelector("video");
       if (vid) { on ? vid.pause() : vid.play().catch(() => {}); }
       if (music) { on ? music.pause() : music.play().catch(() => {}); }
-      if (!vid) { on ? pauseTimer() : resumeTimer(); }
+      if (!vid) {
+        if (on) { pauseTimer(); try { barPause(); } catch (e) {} }
+        else { resumeTimer(); try { barResume(remain); } catch (e) {} }
+      }
     }
     function restartCurrent() {
       const vid = stage.querySelector("video");
@@ -784,6 +811,20 @@
       const t = ov.querySelector(".sv-cmt").value.trim(); if (!t) return;
       sendReaction(owner, list[i], t); ov.querySelector(".sv-cmt").value = "";
     };
+
+    /* yorum yazarken zaman akisi dursun; Enter / gonder sonrasi devam etsin */
+    const cmt = ov.querySelector(".sv-cmt");
+    if (cmt) {
+      cmt.addEventListener("focus", () => { setPaused(true); });
+      cmt.addEventListener("blur", () => { if (document.body.contains(ov)) setPaused(false); });
+      cmt.addEventListener("keydown", e => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        const t = cmt.value.trim();
+        if (t) { sendReaction(owner, list[i], t); cmt.value = ""; }
+        cmt.blur();
+      });
+    }
     window.P2PStatusViewer = openStatusViewer;
     show(0);
   }
