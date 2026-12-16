@@ -1022,14 +1022,299 @@
       "<span>" + callKindIco(c.kind) + "</span>" +
       '<b class="call-arrow" style="position:static;color:' + color + '">' + arrow + "</b></span>";
   }
+/* ===== WA-CALLS-BEGIN ===== */
+  var CALLS_FAV_KEY = "p2p_call_favs";
+  var CALLS_PLAN_KEY = "p2p_call_plans";
+  var CALLS_LINK_KEY = "p2p_call_links";
+  var __callQueue = null;
+  var __cpSel = {};
+
+  function callsCSS() {
+    try {
+      if (document.getElementById("waCallsCss")) return;
+      var st = document.createElement("style");
+      st.id = "waCallsCss";
+      st.textContent = ".wa-ca-row{display:flex;gap:4px;justify-content:space-between;padding:4px 2px 10px;overflow-x:auto;scrollbar-width:none}" +
+        ".wa-ca-row::-webkit-scrollbar{display:none}" +
+        ".wa-ca{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:4px;background:none;border:0;color:inherit;font:600 10.5px system-ui,sans-serif;cursor:pointer;min-width:58px;padding:0}" +
+        ".wa-ca-ico{width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:19px;background:rgba(37,211,102,.16);border:1px solid rgba(37,211,102,.35)}" +
+        ".wa-favs{display:flex;gap:10px;overflow-x:auto;padding:2px 4px 10px;scrollbar-width:none}" +
+        ".wa-favs::-webkit-scrollbar{display:none}" +
+        ".wa-fav{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:3px;background:none;border:0;color:inherit;font:600 11px system-ui,sans-serif;cursor:pointer;width:62px;padding:0}" +
+        ".wa-fav-av{width:46px;height:46px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#2a3b52;font-weight:700}" +
+        ".wa-fav-av img{width:100%;height:100%;object-fit:cover}" +
+        ".wa-fav-nm{max-width:60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+        ".wa-pick-row{display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid rgba(255,255,255,.07)}" +
+        ".wa-pick-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13.5px}" +
+        ".wa-pick-btn{width:36px;height:36px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;font-size:16px;cursor:pointer;flex:0 0 auto}" +
+        ".wa-pick-btn.aud{background:rgba(37,211,102,.2)}" +
+        ".wa-pick-btn.vid{background:rgba(59,130,246,.2)}" +
+        ".wa-pick-btn.msg{background:rgba(148,163,184,.25)}" +
+        ".wa-pick-chk{width:20px;height:20px;accent-color:#25d366;flex:0 0 auto}" +
+        ".wa-pick-bottom{display:flex;gap:8px;align-items:center;padding:10px 4px 2px;flex-wrap:wrap}" +
+        ".wa-modal-list{max-height:50vh;overflow-y:auto}" +
+        ".wa-plan{display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid rgba(255,255,255,.07);font-size:12.5px}" +
+        ".wa-plan .wa-plan-info{flex:1;min-width:0}" +
+        ".wa-field{display:block;margin:8px 0}" +
+        ".wa-field span{display:block;font-size:11px;opacity:.75;margin-bottom:4px}" +
+        ".wa-field input,.wa-field select{width:100%;box-sizing:border-box;padding:9px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:inherit;font-size:14px}" +
+        ".wa-fav-act{display:flex;gap:10px;justify-content:center;padding:6px 0 2px}" +
+        ".wa-fav-act button{display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:none;color:inherit;font:600 11.5px system-ui,sans-serif;cursor:pointer}" +
+        ".wa-fav-act i{width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:24px;background:rgba(37,211,102,.18);border:1px solid rgba(37,211,102,.4)}";
+      document.head.appendChild(st);
+    } catch (e) {}
+  }
+
+  function favArr() { var a = LS.get(CALLS_FAV_KEY, []); return Array.isArray(a) ? a : []; }
+  function contactMap() { var c = LS.get("p2p_contacts", {}); return (c && typeof c === "object") ? c : {}; }
+  function contactArr() {
+    var c = contactMap(), out = [];
+    Object.keys(c).forEach(function (k) { if (k && c[k]) out.push({ key: k, nick: String(c[k].nick || k), avatar: c[k].avatar || "" }); });
+    return out;
+  }
+  function avatarInner(c) {
+    return c && c.avatar
+      ? '<img src="' + esc(c.avatar) + '" alt="">'
+      : '<div class="avatar-fallback">' + esc(String((c && c.nick) || "?").slice(0, 1).toUpperCase()) + "</div>";
+  }
+  function callNow(peer, kind) {
+    if (!peer) return false;
+    var k = kind === "video" ? "video" : "audio";
+    var cm = contactMap(), ad = (cm[peer] && cm[peer].nick) || "";
+    try {
+      if (window.P2PCallV2 && typeof window.P2PCallV2.ara === "function") { window.P2PCallV2.ara(k, peer, ad); return true; }
+      if (typeof window.P2PCallBack === "function") { window.P2PCallBack(peer, k); return true; }
+    } catch (e) {}
+    toastMsg("Arama başlatılamadı", "err");
+    return false;
+  }
+  function startQueue(keys, kind) {
+    var list = (keys || []).filter(Boolean);
+    if (!list.length) { toastMsg("Kimse seçilmedi", "err"); return; }
+    if (list.length === 1) { callNow(list[0], kind); return; }
+    __callQueue = { keys: list.slice(), kind: kind === "video" ? "video" : "audio", i: 0 };
+    toastMsg("Toplu arama: " + list.length + " kişi sırayla aranacak", "ok");
+    stepQueue();
+  }
+  function stepQueue() {
+    var q = __callQueue; if (!q) return;
+    if (q.i >= q.keys.length) { __callQueue = null; return; }
+    var peer = q.keys[q.i++];
+    callNow(peer, q.kind);
+    var t = setInterval(function () {
+      var stt = (window.P2PCallV2 && typeof window.P2PCallV2.durum === "function") ? window.P2PCallV2.durum().state : "idle";
+      if (stt === "idle") { clearInterval(t); if (__callQueue) stepQueue(); }
+    }, 2500);
+  }
+  function openChatWith(peer) {
+    try {
+      showTab("chats");
+      if (typeof window.P2PRefresh === "function") { try { window.P2PRefresh(); } catch (e) {} }
+      var all = document.querySelectorAll("#chatList li[data-cid]");
+      for (var i = 0; i < all.length; i++) {
+        if (all[i].dataset && all[i].dataset.cid === peer) { all[i].click(); return true; }
+      }
+    } catch (e) {}
+    toastMsg("Sohbet bulunamadı", "err");
+    return false;
+  }
+  function callsActionsHTML() {
+    return '<div class="wa-ca-row">' +
+      '<button class="wa-ca" id="caSearch"><span class="wa-ca-ico">🔍</span><span>Ara</span></button>' +
+      '<button class="wa-ca" id="caLink"><span class="wa-ca-ico">🔗</span><span>Bağlantı</span></button>' +
+      '<button class="wa-ca" id="caAdd"><span class="wa-ca-ico">👤＋</span><span>Kişi ekle</span></button>' +
+      '<button class="wa-ca" id="caPlan"><span class="wa-ca-ico">📅</span><span>Planla</span></button>' +
+      '<button class="wa-ca" id="caFav"><span class="wa-ca-ico">⭐</span><span>Favoriler</span></button>' +
+      "</div>";
+  }
+  function favStripHTML() {
+    var favs = favArr(), cm = contactMap();
+    if (!favs.length) return "";
+    var h = '<div class="wa-favs" id="waFavStrip">';
+    favs.forEach(function (k) {
+      var c = cm[k] || { nick: k, avatar: "" };
+      h += '<button class="wa-fav" data-fav="' + esc(k) + '" title="' + esc(c.nick || k) + '">' +
+        '<span class="wa-fav-av">' + (c.avatar ? '<img src="' + esc(c.avatar) + '" alt="">' : esc(String(c.nick || "?").slice(0, 1).toUpperCase())) + "</span>" +
+        '<span class="wa-fav-nm">' + esc(c.nick || k) + "</span></button>";
+    });
+    return h + "</div>";
+  }
+  function plansHTML() {
+    var arr = LS.get(CALLS_PLAN_KEY, []);
+    if (!Array.isArray(arr) || !arr.length) return "";
+    var cm = contactMap(), pad = function (n) { return String(n).padStart(2, "0"); };
+    var h = '<div class="st-section-title" style="padding:4px 4px 2px">Planlanmış aramalar</div>';
+    arr.slice().sort(function (a, b) { return (a.at || 0) - (b.at || 0); }).forEach(function (p) {
+      var c = cm[p.peer] || { nick: p.peer || "?" };
+      var d = new Date(p.at || 0);
+      var when = pad(d.getDate()) + "." + pad(d.getMonth() + 1) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+      h += '<div class="wa-plan"><div class="wa-plan-info"><b>' + esc(c.nick || p.peer) + "</b> · " + esc(when) +
+        (p.title ? " · " + esc(p.title) : "") + "</div>" +
+        '<button class="wa-pick-btn aud" data-plancall="' + esc(p.peer) + '" title="Şimdi ara">📞</button>' +
+        '<button class="wa-pick-btn msg" data-plandel="' + esc(p.id) + '" title="Planı sil">🗑️</button></div>';
+    });
+    return h;
+  }
+  function waModal(id) {
+    var m = $(id);
+    if (!m) { m = document.createElement("div"); m.id = id; m.className = "modal hidden"; document.body.appendChild(m); }
+    return m;
+  }
+  function waClose(id) { var m = $(id); if (m) m.classList.add("hidden"); }
+  function openFavActionModal(key) {
+    var cm = contactMap(), c = cm[key] || { nick: key };
+    var m = waModal("favActModal");
+    m.innerHTML = '<div class="sheet glass narrow"><header class="sheet-head"><h2>' + esc(c.nick || key) + "</h2>" +
+      '<button class="icon-btn" id="faClose">✕</button></header><div class="sheet-body">' +
+      '<div class="wa-fav-act">' +
+      '<button id="faAudio"><i>📞</i><span>Sesli ara</span></button>' +
+      '<button id="faVideo"><i>📹</i><span>Görüntülü</span></button>' +
+      '<button id="faMsg"><i>💬</i><span>Mesaj</span></button>' +
+      "</div></div></div>";
+    $("faClose").onclick = function () { waClose("favActModal"); };
+    $("faAudio").onclick = function () { waClose("favActModal"); callNow(key, "audio"); };
+    $("faVideo").onclick = function () { waClose("favActModal"); callNow(key, "video"); };
+    $("faMsg").onclick = function () { waClose("favActModal"); openChatWith(key); };
+    m.classList.remove("hidden");
+  }
+  function makeCallLink() {
+    var code = "", abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    for (var i = 0; i < 10; i++) code += abc[Math.floor(Math.random() * abc.length)];
+    var base = String(location.href).split("?")[0].split("#")[0];
+    return base + "?call=" + code;
+  }
+  function openCallLinkModal() {
+    var m = waModal("callLinkModal");
+    var link = makeCallLink();
+    var links = LS.get(CALLS_LINK_KEY, []); if (!Array.isArray(links)) links = [];
+    links.unshift({ link: link, ts: Date.now() }); LS.set(CALLS_LINK_KEY, links.slice(0, 30));
+    m.innerHTML = '<div class="sheet glass narrow"><header class="sheet-head"><h2>Arama bağlantısı</h2>' +
+      '<button class="icon-btn" id="clClose">✕</button></header><div class="sheet-body">' +
+      '<p class="hint">Bu bağlantıyı paylaştığınız kişi sizi arayabilir.</p>' +
+      '<label class="wa-field"><span>Bağlantınız</span><input id="clInput" readonly value="' + esc(link) + '"></label>' +
+      '<div class="wa-pick-bottom"><button class="btn primary" id="clCopy">📋 Kopyala</button>' +
+      '<button class="btn ghost" id="clShare">📤 Paylaş</button>' +
+      '<button class="btn ghost" id="clNew">🔄 Yeni</button></div></div></div>';
+    $("clClose").onclick = function () { waClose("callLinkModal"); };
+    $("clCopy").onclick = function () {
+      var inp = $("clInput");
+      try { inp.select(); document.execCommand("copy"); } catch (e) {}
+      try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(inp.value); } catch (e) {}
+      toastMsg("Bağlantı kopyalandı", "ok");
+    };
+    $("clShare").onclick = function () {
+      try {
+        if (navigator.share) navigator.share({ title: "Arama bağlantısı", text: link });
+        else { try { document.execCommand("copy"); } catch (e) {} toastMsg("Bağlantı kopyalandı", "ok"); }
+      } catch (e) {}
+    };
+    $("clNew").onclick = function () { waClose("callLinkModal"); openCallLinkModal(); };
+    m.classList.remove("hidden");
+  }
+  function openPlanModal() {
+    var m = waModal("planCallModal");
+    var cs = contactArr();
+    var opts = cs.map(function (c) { return '<option value="' + esc(c.key) + '">' + esc(c.nick) + "</option>"; }).join("");
+    m.innerHTML = '<div class="sheet glass narrow"><header class="sheet-head"><h2>Planlı arama</h2>' +
+      '<button class="icon-btn" id="plClose">✕</button></header><div class="sheet-body">' +
+      '<label class="wa-field"><span>Kişi</span><select id="plPeer">' + (opts || '<option value="">Kişi yok</option>') + "</select></label>" +
+      '<label class="wa-field"><span>Tarih ve saat</span><input id="plAt" type="datetime-local"></label>' +
+      '<label class="wa-field"><span>Not (isteğe bağlı)</span><input id="plTitle" maxlength="40" placeholder="Ör. Proje görüşmesi"></label>' +
+      '<div class="wa-pick-bottom"><button class="btn primary" id="plSave">📅 Planla</button>' +
+      '<button class="btn ghost" id="plCancel">Vazgeç</button></div></div></div>';
+    $("plClose").onclick = function () { waClose("planCallModal"); };
+    $("plCancel").onclick = function () { waClose("planCallModal"); };
+    $("plSave").onclick = function () {
+      var peer = $("plPeer") ? $("plPeer").value : "";
+      var at = $("plAt") && $("plAt").value ? new Date($("plAt").value).getTime() : 0;
+      if (!peer) { toastMsg("Kişi seçin", "err"); return; }
+      if (!at || isNaN(at)) { toastMsg("Tarih ve saat seçin", "err"); return; }
+      var arr = LS.get(CALLS_PLAN_KEY, []); if (!Array.isArray(arr)) arr = [];
+      arr.push({ id: "p_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6), peer: peer, at: at, title: String(($("plTitle") && $("plTitle").value) || "").trim() });
+      LS.set(CALLS_PLAN_KEY, arr);
+      waClose("planCallModal"); toastMsg("Arama planlandı", "ok"); renderCallsTab();
+    };
+    m.classList.remove("hidden");
+  }
+  function openAddContactFromCalls() {
+    try { var m = $("addContactModal"); if (m) { m.classList.remove("hidden"); return; } } catch (e) {}
+    toastMsg("Kişi ekleme ekranı bulunamadı", "err");
+  }
+  function openCallsPicker(mode) {
+    var favMode = mode === "fav";
+    var m = waModal("callsPickModal");
+    __cpSel = {};
+    if (favMode) favArr().forEach(function (k) { __cpSel[k] = true; });
+    m.innerHTML = '<div class="sheet glass wide"><header class="sheet-head"><h2>' + (favMode ? "Favoriler" : "Ara") + "</h2>" +
+      '<button class="icon-btn" id="cpClose">✕</button></header><div class="sheet-body">' +
+      '<label class="wa-field"><span>Kişi ara</span><input id="cpSearch" placeholder="Ad ara…"></label>' +
+      '<div class="wa-modal-list" id="cpList"></div>' +
+      '<div class="wa-pick-bottom" id="cpBottom"></div></div></div>';
+    function selKeys() { return Object.keys(__cpSel).filter(function (k) { return __cpSel[k]; }); }
+    function draw() {
+      var q = String(($("cpSearch") && $("cpSearch").value) || "").toLowerCase();
+      var arr = contactArr().filter(function (c) { return !q || c.nick.toLowerCase().indexOf(q) >= 0; });
+      var list = $("cpList");
+      if (list) {
+        if (!arr.length) list.innerHTML = '<div class="empty-list">Kişi yok</div>';
+        else {
+          var hh = "";
+          arr.forEach(function (c) {
+            var chk = __cpSel[c.key] ? " checked" : "";
+            hh += '<div class="wa-pick-row">' +
+              '<input type="checkbox" class="wa-pick-chk" data-chk="' + esc(c.key) + '"' + chk + ">" +
+              '<div class="avatar">' + avatarInner(c) + "</div>" +
+              '<div class="wa-pick-name">' + esc(c.nick) + "</div>" +
+              (favMode ? "" :
+                '<button class="wa-pick-btn aud" data-call="' + esc(c.key) + '" data-kind="audio" title="Sesli ara">📞</button>' +
+                '<button class="wa-pick-btn vid" data-call="' + esc(c.key) + '" data-kind="video" title="Görüntülü ara">📹</button>') +
+              "</div>";
+          });
+          list.innerHTML = hh;
+        }
+      }
+      var bottom = $("cpBottom");
+      if (!bottom) return;
+      if (favMode) {
+        bottom.innerHTML = '<button class="btn primary" id="cpSaveFav">Kaydet (' + selKeys().length + ")</button>" +
+          '<button class="btn ghost" id="cpCancelFav">Vazgeç</button>';
+        $("cpSaveFav").onclick = function () {
+          LS.set(CALLS_FAV_KEY, selKeys());
+          waClose("callsPickModal"); toastMsg("Favoriler kaydedildi", "ok"); renderCallsTab();
+        };
+        $("cpCancelFav").onclick = function () { waClose("callsPickModal"); };
+      } else {
+        bottom.innerHTML = '<div style="flex:1;min-width:100px;font-size:12.5px;opacity:.85">Seçilen: <b>' + selKeys().length + "</b></div>" +
+          '<button class="btn primary" id="cpCallSel">📞 Ara</button>' +
+          '<button class="btn ghost" id="cpVideoSel">📹 Görüntülü</button>';
+        $("cpCallSel").onclick = function () { var ks = selKeys(); if (!ks.length) { toastMsg("Kimse seçilmedi", "err"); return; } waClose("callsPickModal"); startQueue(ks, "audio"); };
+        $("cpVideoSel").onclick = function () { var ks = selKeys(); if (!ks.length) { toastMsg("Kimse seçilmedi", "err"); return; } waClose("callsPickModal"); startQueue(ks, "video"); };
+      }
+    }
+    m.onclick = function (e) {
+      var t = e.target; if (!t || !t.closest) return;
+      if (t.closest("#cpClose")) { waClose("callsPickModal"); return; }
+      var chk = t.closest("[data-chk]");
+      if (chk) { var k = chk.dataset.chk; if (chk.checked) __cpSel[k] = true; else delete __cpSel[k]; draw(); return; }
+      var cb = t.closest("[data-call]");
+      if (cb) { waClose("callsPickModal"); callNow(cb.dataset.call, cb.dataset.kind); return; }
+    };
+    try { $("cpSearch").oninput = draw; } catch (e) {}
+    draw();
+    m.classList.remove("hidden");
+  }
   function renderCallsTab() {
     const panel = $("tabPanel"); if (!panel) return;
+    callsCSS();
     setBadge("tbMissedBadge", LS.get("p2p_missed_unread", 0));
     const all = LS.get(CALLS_KEY, []);
-    const contacts = LS.get("p2p_contacts", {});
+    const contacts = contactMap();
     const missedCount = all.filter(isMissedCall).length;
     let h = '<div class="calls-head"><div class="st-section-title">Aramalar</div>' +
       (all.length ? '<button class="btn ghost xs" id="callsClearAll">🗑️ Tümünü Temizle</button>' : "") + "</div>";
+    h += callsActionsHTML();
+    h += favStripHTML();
+    h += plansHTML();
     h += '<div class="calls-filter" style="display:flex;gap:8px;padding:0 4px 8px">' +
       '<button class="btn xs call-filter-btn' + (callsFilter === "all" ? " primary" : " ghost") + '" data-cf="all">Tümü</button>' +
       '<button class="btn xs call-filter-btn' + (callsFilter === "missed" ? " primary" : " ghost") + '" data-cf="missed">Cevapsız' + (missedCount ? " (" + missedCount + ")" : "") + "</button>" +
@@ -1058,9 +1343,7 @@
         '<button class="call-back" data-peer="' + esc(c.peer) + '" data-kind="' + esc(c.kind || "audio") + '" title="' + (c.kind === "video" ? "Görüntülü ara" : "Sesli ara") + '" style="color:#fff;background:' + btnColor + ';border-color:' + btnColor + '">' + callKindIco(c.kind) + "</button></div>";
     });
     panel.innerHTML = h;
-    panel.querySelectorAll(".call-back").forEach(b => b.onclick = () => {
-      if (window.P2PCallBack) window.P2PCallBack(b.dataset.peer, b.dataset.kind);
-    });
+    panel.querySelectorAll(".call-back").forEach(b => b.onclick = () => { callNow(b.dataset.peer, b.dataset.kind); });
     panel.querySelectorAll(".call-filter-btn").forEach(b => b.onclick = () => {
       callsFilter = b.dataset.cf === "missed" ? "missed" : "all";
       renderCallsTab();
@@ -1074,7 +1357,19 @@
     });
     const clr = $("callsClearAll");
     if (clr) clr.onclick = () => askClearCalls(LS.get(CALLS_KEY, []).length);
+    const cSearch = $("caSearch"); if (cSearch) cSearch.onclick = () => openCallsPicker("call");
+    const cLink = $("caLink"); if (cLink) cLink.onclick = () => openCallLinkModal();
+    const cAdd = $("caAdd"); if (cAdd) cAdd.onclick = () => openAddContactFromCalls();
+    const cPlan = $("caPlan"); if (cPlan) cPlan.onclick = () => openPlanModal();
+    const cFav = $("caFav"); if (cFav) cFav.onclick = () => openCallsPicker("fav");
+    panel.querySelectorAll(".wa-fav").forEach(b => b.onclick = () => openFavActionModal(b.dataset.fav));
+    panel.querySelectorAll("[data-plancall]").forEach(b => b.onclick = () => callNow(b.dataset.plancall, "audio"));
+    panel.querySelectorAll("[data-plandel]").forEach(b => b.onclick = () => {
+      LS.set(CALLS_PLAN_KEY, LS.get(CALLS_PLAN_KEY, []).filter(x => x.id !== b.dataset.plandel));
+      renderCallsTab();
+    });
   }
+  /* ===== WA-CALLS-END ===== */
   function deleteCall(id) {
     const list = LS.get(CALLS_KEY, []).filter(c => c.id !== id);
     LS.set(CALLS_KEY, list);
