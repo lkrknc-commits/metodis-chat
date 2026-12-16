@@ -1145,6 +1145,15 @@
     if (!m.isGroup && !online(cid)) connectTo(cid);
     setTimeout(() => $("msgInput").focus(), 80);
   }
+  /* grup/sohbet doğrudan açma köprüsü (features openChatWith kullanır) */
+  try {
+    window.__p2pOpenChat = function (cid) {
+      cid = String(cid || "");
+      if (!cid) return false;
+      try { var _cb = document.querySelector('#tabBar [data-tab="chats"]'); if (_cb && !_cb.classList.contains("active")) _cb.click(); } catch (e) {}
+      try { openChat(cid); return S.activeChat === cid; } catch (e) { return false; }
+    };
+  } catch (e) {}
   // Okundu: sohbet açıkken karşı tarafın mesajlarını okundu işaretle, gönderene bildir
   function markRead(cid) {
     if (!P || P.presence === "invisible") return;   // görünmez modda okundu bilgisi gönderilmez

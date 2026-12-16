@@ -1093,8 +1093,14 @@
     }, 2500);
   }
   function openChatWith(peer) {
-    try { var _c0 = String(peer); if (_c0.indexOf("g:") === 0) { var _g0 = (LS.get("p2p_groups", {}) || {})[_c0.slice(2)]; var _me0 = gvMe(); if (!_g0 || (_me0 && (_g0.members || []).indexOf(_me0) < 0)) { toastMsg("Grup üyesi değilsiniz", "err"); return; } } } catch (e) {}
-
+    try { var _c0 = String(peer); if (_c0.indexOf("g:") === 0) { var _g0 = (LS.get("p2p_groups", {}) || {})[_c0.slice(2)]; var _me0 = gvMe(); if (!_g0 || (_me0 && (_g0.members || []).indexOf(_me0) < 0)) { toastMsg("Grup üyesi değilsiniz", "err"); return false; } } } catch (e) {}
+    /* Gruplar Sohbetler listesinde satır olarak yok; grup sohbetini doğrudan aç */
+    try {
+      var _gch = String(peer);
+      if (_gch.indexOf("g:") === 0 && typeof window.__p2pOpenChat === "function") {
+        if (window.__p2pOpenChat(_gch)) return true;
+      }
+    } catch (e) {}
     try {
       showTab("chats");
       if (typeof window.P2PRefresh === "function") { try { window.P2PRefresh(); } catch (e) {} }
