@@ -1400,10 +1400,23 @@
   function gvMe() { try { var p = LS.get("p2p_profile_v2", {}) || {}; if (p.id) return p.id; } catch (e) {} return ""; }
   function gvNick() { try { var p = LS.get("p2p_profile_v2", {}) || {}; return p.nick || "Bir kullanıcı"; } catch (e) { return "Bir kullanıcı"; } }
   function gvContacts() { return LS.get("p2p_contacts", {}) || {}; }
+  function gvUuid(x) { return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(x || "")); }
   function gvUidOf(peer) {
+    var me = gvMe();
     try { if (window.P2PCallV2 && window.P2PCallV2.uidBul) { var u = window.P2PCallV2.uidBul(peer); if (u) return u; } } catch (e) {}
-    var c = gvContacts()[peer] || {}; if (c.profileId) return String(c.profileId);
-    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(peer)) ? String(peer) : null;
+    var c = gvContacts()[peer] || {};
+    var f = ["profileId", "uid", "userId", "user_id", "cloudId", "owner"];
+    for (var i = 0; i < f.length; i++) { if (c[f[i]] && gvUuid(c[f[i]])) return String(c[f[i]]); }
+    for (var k in c) { if (typeof c[k] === "string" && gvUuid(c[k]) && c[k] !== me) return c[k]; }
+    if (gvUuid(peer)) return String(peer);
+    try {
+      var msgs = LS.get("p2p_messages", {}) || {}, arr = msgs[peer] || [];
+      for (var j = arr.length - 1; j >= 0 && j >= arr.length - 40; j--) {
+        var x = arr[j] || {}, cand = [x.senderId, x.profileId, x.from, x.sender_id, x.uid, x.peerUid];
+        for (var q = 0; q < cand.length; q++) { if (gvUuid(cand[q]) && String(cand[q]) !== me) return String(cand[q]); }
+      }
+    } catch (e) {}
+    return null;
   }
   function gvPeerOf(uid) {
     var cs = gvContacts(); if (cs[uid]) return uid;
@@ -1423,14 +1436,27 @@
     } catch (e) {}
     return "";
   }
+  function gvPush(toUid, kind, title, body, data) {
+    try {
+      var cl = (window.P2PCloud && typeof window.P2PCloud.client === "function") ? window.P2PCloud.client() : null;
+      if (!cl || !cl.functions) return;
+      var me = gvMyUid() || "";
+      cl.functions.invoke("send-push", { body: { table: "calls", record: {
+        recipient_id: toUid, sender_id: me, title: title || "", body: body || "",
+        kind: kind, data: data || {}, group_kind: kind, gid: (data && (data.gid || data.id)) || ""
+      } } }).catch(function () {});
+    } catch (e) {}
+  }
   function gvNotify(toUid, kind, title, body, data, clientKey) {
     if (!toUid || !window.P2PCloud || !window.P2PCloud.pushNotify) return Promise.resolve(null);
+    try { if (/^group_(invite|join|accept|joined|msg|leave|dissolved|kick)$/.test(String(kind || ""))) gvPush(toUid, kind, title, body, data); } catch (e) {}
     return Promise.resolve(window.P2PCloud.pushNotify({ toId: toUid, kind: kind, title: title || "", body: body || "", data: data || {}, clientKey: clientKey || null })).catch(function () { return null; });
   }
   function gvReloadGroups() { try { if (window.__p2pReloadGroups) window.__p2pReloadGroups(); } catch (e) {} }
   function gvInvite(g, peer, P) {
     var inv = { gid: g.id, name: g.name, avatar: g.avatar || "", creator: (g.creator || (P && P.id) || ""), creatorNick: (P && P.nick) || "", members: (g.members || []).slice(), ts: Date.now(), creatorUid: gvMyUid() };
     var uid = gvUidOf(peer);
+    try { if (window.__p2pSendTo) window.__p2pSendTo(peer, { t: "ginv", gid: g.id, name: g.name, avatar: g.avatar || "", members: inv.members, ts: inv.ts, creator: inv.creator, creatorUid: inv.creatorUid, creatorNick: inv.creatorNick }); } catch (e) {}
     return gvNotify(uid, "group_invite", "Grup daveti", (inv.creatorNick || "Bir kullanıcı") + ' sizi "' + g.name + '" grubuna davet etti', inv, "ginv:" + g.id + ":" + (uid || peer));
   }
   function gvOnInvite(d, rid) { try { gvOnNotify({ kind: "group_invite", actor_id: "", data: Object.assign({}, d, { gid: d.gid || d.id, creator: d.creator || rid }) }); } catch (e) {} }

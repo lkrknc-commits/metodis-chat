@@ -53,6 +53,21 @@
         }
       }
     } catch (e) {}
+    /* grup daveti / grup bildirimi -> Topluluklar sekmesi */
+    try {
+      var gdd = (d && d.data && typeof d.data === 'object') ? d.data : d;
+      var gk = String((gdd && (gdd.kind || gdd.type)) || "");
+      if (/^group_/.test(gk)) {
+        if (window.__p2pPullNotif) setTimeout(function () { try { window.__p2pPullNotif({ all: true }); } catch (e) {} }, 400);
+        setTimeout(function () {
+          try {
+            var tb = document.querySelector('[data-tab="communities"]');
+            if (tb) tb.click();
+          } catch (e) {}
+        }, 700);
+        return;
+      }
+    } catch (e) {}
     // Android data values can be JSON strings; LocalNotifications uses extra.
     function obj(x) { if (typeof x === 'string') { try { x=JSON.parse(x); } catch (_) { return {}; } } return x && typeof x==='object' && !Array.isArray(x) ? x : {}; }
     var outer=torba(obj(d),n), row=obj(outer.record), inner=obj(outer.data);
