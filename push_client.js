@@ -39,6 +39,26 @@
   window.P2PPushSon = function () { return SON; };
 
   /* Bildirime dokunma -> sohbet. cid bulunamazsa SESSIZ KALMAZ. */
+  function grpPushAlgila(d) {
+    try {
+      if (!d) return;
+      var data = d.data;
+      if (typeof data === "string") { try { data = JSON.parse(data); } catch (e) { data = null; } }
+      var base = (data && typeof data === "object") ? data : {};
+      var kind = String(d.group_kind || base.kind || d.kind || "");
+      if (!/^group_/.test(kind)) return;
+      var merged = {}; for (var k in base) merged[k] = base[k];
+      merged.gid = merged.gid || merged.id || d.gid || d.group_id || "";
+      if (!merged.gid) return;
+      if (kind === "group_invite") {
+        merged.name = merged.name || d.group_name || d.gname || "";
+        merged.creatorNick = merged.creatorNick || d.creator_nick || d.sender_name || "";
+        merged.creatorUid = merged.creatorUid || d.sender_id || "";
+      }
+      if (window.P2PGroupV2 && typeof window.P2PGroupV2.onNotify === "function")
+        window.P2PGroupV2.onNotify({ kind: kind, data: merged, actor_id: String(d.sender_id || merged.creatorUid || "") });
+    } catch (e) {}
+  }
   function gitSohbet(d, yedekBaslik, olayAdi, n) {
     d = d || {};
     /* gelen arama bildirimine dokunuldu -> arama ekranini ac */
@@ -244,6 +264,7 @@
     pn.addListener("registrationError", function (e) { durum.kayit = "kayit hatasi: " + JSON.stringify(e); });
     pn.addListener("pushNotificationReceived", function (n) {
       var d = (n && n.data) || {};
+      try { grpPushAlgila(d); } catch (e) {}
       /* gelen arama: uygulama acikken dogrudan arama ekranini ac */
       if (String(d.kind || d.type || "") === "call" || d.call_room) {
         try {
