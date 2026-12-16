@@ -128,7 +128,7 @@
       '<button class="tb-item active" data-tab="chats"><span class="tb-ico">💬</span><span class="tb-lbl">Sohbetler</span><span class="tb-badge hidden" id="tbChatsBadge">0</span></button>' +
       '<button class="tb-item" data-tab="status"><span class="tb-ico">⭕</span><span class="tb-lbl">Durum</span><i class="tb-dot hidden" id="tbStatusDot"></i></button>' +
       '<button class="tb-item" data-tab="calls"><span class="tb-ico">📞</span><span class="tb-lbl">Aramalar</span><span class="tb-badge red hidden" id="tbMissedBadge">0</span></button>' +
-      '<button class="tb-item" data-tab="communities"><span class="tb-ico">👥</span><span class="tb-lbl">Topluluklar</span></button>';
+      '<button class="tb-item" data-tab="communities"><span class="tb-ico">👥</span><span class="tb-lbl">Topluluklar</span><span class="tb-badge red hidden" id="tbCommBadge">0</span></button>';
     side.appendChild(bar);
     bar.querySelectorAll(".tb-item").forEach(b => b.addEventListener("click", e => {
       if (b.dataset.tab === "calls" && e.target.id === "tbMissedBadge") {}
@@ -178,6 +178,11 @@
     const total = Object.values(unread).reduce((a, b) => a + (+b || 0), 0);
     setBadge("tbChatsBadge", total);
     setBadge("tbMissedBadge", LS.get("p2p_missed_unread", 0));
+    try {
+      var _iv = LS.get("p2p_group_invites", []) || [], _rq = LS.get("p2p_group_reqs", {}) || {}, _gs = LS.get("p2p_groups", {}) || {}, _me = gvMe(), _nr = 0;
+      for (var _k in _rq) { var _gg = _gs[_k]; if (_gg && _gg.creator === _me) _nr += (_rq[_k] || []).length; }
+      setBadge("tbCommBadge", (_iv.length || 0) + _nr);
+    } catch (e) {}
     refreshStatusDot();
   }
   async function refreshStatusDot() {
@@ -1088,6 +1093,8 @@
     }, 2500);
   }
   function openChatWith(peer) {
+    try { var _c0 = String(peer); if (_c0.indexOf("g:") === 0) { var _g0 = (LS.get("p2p_groups", {}) || {})[_c0.slice(2)]; var _me0 = gvMe(); if (!_g0 || (_me0 && (_g0.members || []).indexOf(_me0) < 0)) { toastMsg("Grup üyesi değilsiniz", "err"); return; } } } catch (e) {}
+
     try {
       showTab("chats");
       if (typeof window.P2PRefresh === "function") { try { window.P2PRefresh(); } catch (e) {} }
@@ -1390,30 +1397,233 @@
       renderCallsTab();
     });
   }
+  function gvMe() { try { var p = LS.get("p2p_profile_v2", {}) || {}; if (p.id) return p.id; } catch (e) {} return ""; }
+  function gvNick() { try { var p = LS.get("p2p_profile_v2", {}) || {}; return p.nick || "Bir kullanıcı"; } catch (e) { return "Bir kullanıcı"; } }
+  function gvContacts() { return LS.get("p2p_contacts", {}) || {}; }
+  function gvUidOf(peer) {
+    try { if (window.P2PCallV2 && window.P2PCallV2.uidBul) { var u = window.P2PCallV2.uidBul(peer); if (u) return u; } } catch (e) {}
+    var c = gvContacts()[peer] || {}; if (c.profileId) return String(c.profileId);
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(peer)) ? String(peer) : null;
+  }
+  function gvPeerOf(uid) {
+    var cs = gvContacts(); if (cs[uid]) return uid;
+    for (var k in cs) { if (cs[k] && String(cs[k].profileId || "") === String(uid)) return k; }
+    return uid;
+  }
+  function gvMyUid() {
+    try {
+      if (window.__gvMyUid) return window.__gvMyUid;
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (/^sb-.*-auth-token$/.test(k)) {
+          var v = JSON.parse(localStorage.getItem(k) || "{}");
+          if (v && v.user && v.user.id) { window.__gvMyUid = v.user.id; return v.user.id; }
+        }
+      }
+    } catch (e) {}
+    return "";
+  }
+  function gvNotify(toUid, kind, title, body, data, clientKey) {
+    if (!toUid || !window.P2PCloud || !window.P2PCloud.pushNotify) return Promise.resolve(null);
+    return Promise.resolve(window.P2PCloud.pushNotify({ toId: toUid, kind: kind, title: title || "", body: body || "", data: data || {}, clientKey: clientKey || null })).catch(function () { return null; });
+  }
+  function gvReloadGroups() { try { if (window.__p2pReloadGroups) window.__p2pReloadGroups(); } catch (e) {} }
+  function gvInvite(g, peer, P) {
+    var inv = { gid: g.id, name: g.name, avatar: g.avatar || "", creator: (g.creator || (P && P.id) || ""), creatorNick: (P && P.nick) || "", members: (g.members || []).slice(), ts: Date.now(), creatorUid: gvMyUid() };
+    var uid = gvUidOf(peer);
+    return gvNotify(uid, "group_invite", "Grup daveti", (inv.creatorNick || "Bir kullanıcı") + ' sizi "' + g.name + '" grubuna davet etti', inv, "ginv:" + g.id + ":" + (uid || peer));
+  }
+  function gvOnInvite(d, rid) { try { gvOnNotify({ kind: "group_invite", actor_id: "", data: Object.assign({}, d, { gid: d.gid || d.id, creator: d.creator || rid }) }); } catch (e) {} }
+  function gvAccept(gid) {
+    var invs = LS.get("p2p_group_invites", []) || [], inv = null;
+    for (var i = 0; i < invs.length; i++) if (String(invs[i].gid) === String(gid)) inv = invs[i];
+    if (!inv) return;
+    var groups = LS.get("p2p_groups", {}) || {}, me = gvMe();
+    var mem = (inv.members || []).slice(); if (me && mem.indexOf(me) < 0) mem.push(me);
+    groups[inv.gid] = { id: inv.gid, name: inv.name, avatar: inv.avatar || "", members: mem, invites: [], created: inv.ts || Date.now(), creator: inv.creator || "", admins: [] };
+    LS.set("p2p_groups", groups); gvReloadGroups();
+    LS.set("p2p_group_invites", invs.filter(function (x) { return String(x.gid) !== String(gid); }));
+    gvNotify(inv.creatorUid || "", "group_accept", "Grup daveti kabul edildi", gvNick() + " davetinizi kabul etti: " + inv.name, { gid: inv.gid, name: inv.name, peer: me, ts: Date.now() }, "gacc:" + inv.gid + ":" + me);
+    toastMsg("Gruba katıldınız: " + inv.name, "ok");
+    try { renderCommunitiesTab(); refreshBadges(); } catch (e) {}
+  }
+  function gvReject(gid) {
+    var invs = LS.get("p2p_group_invites", []) || [], inv = null;
+    for (var i = 0; i < invs.length; i++) if (String(invs[i].gid) === String(gid)) inv = invs[i];
+    LS.set("p2p_group_invites", invs.filter(function (x) { return String(x.gid) !== String(gid); }));
+    if (inv) gvNotify(inv.creatorUid || "", "group_reject", "Grup daveti reddedildi", gvNick() + " daveti reddetti: " + inv.name, { gid: inv.gid, name: inv.name }, "grej:" + inv.gid + ":" + gvMe());
+    toastMsg("Davet reddedildi", "err");
+    try { renderCommunitiesTab(); refreshBadges(); } catch (e) {}
+  }
+  function gvBroadcast(g) {
+    (g.members || []).forEach(function (m) {
+      if (m === gvMe()) return;
+      var uid = gvUidOf(m); if (!uid) return;
+      gvNotify(uid, "group_sync", "", "", { group: g }, "gsync:" + g.id + ":" + Date.now() + ":" + uid);
+    });
+  }
+  function gvApproveReq(gid, uid) {
+    var groups = LS.get("p2p_groups", {}) || {}, g = groups[gid]; if (!g) return;
+    if (g.creator !== gvMe()) return;
+    var peer = gvPeerOf(uid);
+    if (peer && g.members.indexOf(peer) < 0) g.members.push(peer);
+    LS.set("p2p_groups", groups); gvReloadGroups();
+    var rq = LS.get("p2p_group_reqs", {}) || {}; rq[gid] = (rq[gid] || []).filter(function (x) { return String(x.uid) !== String(uid); }); LS.set("p2p_group_reqs", rq);
+    gvNotify(uid, "group_joined", "Gruba katıldınız", '"' + g.name + '" grubuna kabul edildiniz', { gid: g.id, name: g.name, avatar: g.avatar || "", members: g.members, ts: g.created || Date.now(), creator: g.creator, admins: g.admins || [] }, "gjoin:" + g.id + ":" + uid);
+    gvBroadcast(g);
+    toastMsg("Katılım onaylandı", "ok");
+    try { renderCommunitiesTab(); refreshBadges(); } catch (e) {}
+  }
+  function gvRejectReq(gid, uid) {
+    var rq = LS.get("p2p_group_reqs", {}) || {}; rq[gid] = (rq[gid] || []).filter(function (x) { return String(x.uid) !== String(uid); }); LS.set("p2p_group_reqs", rq);
+    var groups = LS.get("p2p_groups", {}) || {}, g = groups[gid];
+    gvNotify(uid, "group_reject", "Katılım isteği reddedildi", (g ? g.name : ""), { gid: gid, name: g ? g.name : "" }, "gjn:" + gid + ":" + uid);
+    toastMsg("İstek reddedildi", "err");
+    try { renderCommunitiesTab(); refreshBadges(); } catch (e) {}
+  }
+  function gvJoinByCode() {
+    var code = (window.prompt("Grup davet kodu (kurucudan alın):") || "").trim();
+    if (!code) return;
+    var p = code.split(":"); if (p.length < 2 || !p[0] || !p[1]) return toastMsg("Geçersiz davet kodu", "err");
+    var gid = p[0], uid = p[1];
+    var out = LS.get("p2p_group_reqs_out", {}) || {}; out[gid] = { uid: uid, ts: Date.now() }; LS.set("p2p_group_reqs_out", out);
+    var groups = LS.get("p2p_groups", {}) || {}; if (groups[gid]) return toastMsg("Bu grubun üyesisiniz", "err");
+    gvNotify(uid, "group_join", "Gruba katılma isteği", gvNick() + " gruba katılmak istiyor", { gid: gid, ts: Date.now() }, "greq:" + gid + ":" + gvMe() + ":" + Date.now());
+    toastMsg("Katılma isteği gönderildi", "ok");
+  }
+  function gvOnNotify(n) {
+    if (!n) return;
+    var k = String(n.kind || ""), d = n.data || {}, from = String(n.actor_id || "");
+    var peer = from ? gvPeerOf(from) : "";
+    if (k === "group_invite") {
+      var gid = d.gid || d.id; if (!gid) return;
+      var invs = LS.get("p2p_group_invites", []) || [];
+      if (!invs.some(function (x) { return String(x.gid) === String(gid); })) {
+        invs.push(Object.assign({}, d, { gid: gid, from: peer || d.from || "", creatorUid: d.creatorUid || from, ts: d.ts || Date.now() }));
+        LS.set("p2p_group_invites", invs);
+        try { toastMsg("Grup daveti: " + (d.name || ""), "ok"); } catch (e) {}
+      }
+      try { refreshBadges(); if (curTab === "communities") renderCommunitiesTab(); } catch (e) {}
+      return;
+    }
+    if (k === "group_accept") {
+      var groups = LS.get("p2p_groups", {}) || {}, g = groups[d.gid]; if (!g) return;
+      var p2 = d.peer || peer;
+      if (p2 && g.members.indexOf(p2) < 0) g.members.push(p2);
+      g.invites = (g.invites || []).filter(function (x) { return x !== p2; });
+      LS.set("p2p_groups", groups); gvReloadGroups();
+      try { toastMsg("Davet kabul edildi: " + g.name, "ok"); } catch (e) {}
+      try { if (curTab === "communities") renderCommunitiesTab(); } catch (e) {}
+      gvBroadcast(g);
+      return;
+    }
+    if (k === "group_join") {
+      if (!d.gid) return;
+      var rq = LS.get("p2p_group_reqs", {}) || {};
+      rq[d.gid] = rq[d.gid] || [];
+      if (!rq[d.gid].some(function (x) { return String(x.uid) === from; })) rq[d.gid].push({ uid: from, peer: peer, ts: d.ts || Date.now() });
+      LS.set("p2p_group_reqs", rq);
+      try { toastMsg("Gruba katılma isteği geldi", "ok"); } catch (e) {}
+      try { refreshBadges(); if (curTab === "communities") renderCommunitiesTab(); } catch (e) {}
+      return;
+    }
+    if (k === "group_joined") {
+      var gs = LS.get("p2p_groups", {}) || {};
+      gs[d.gid] = { id: d.gid, name: d.name || "Grup", avatar: d.avatar || "", members: d.members || [], created: d.ts || Date.now(), creator: d.creator || "", admins: d.admins || [] };
+      LS.set("p2p_groups", gs); gvReloadGroups();
+      try { toastMsg("Gruba katıldınız: " + (d.name || ""), "ok"); } catch (e) {}
+      try { renderCommunitiesTab(); refreshBadges(); } catch (e) {}
+      return;
+    }
+    if (k === "group_reject") {
+      try { toastMsg("Davet/istek reddedildi" + (d.name ? ": " + d.name : ""), "err"); } catch (e) {}
+      return;
+    }
+    if (k === "group_sync") {
+      if (d.group && d.group.id) {
+        var g3 = LS.get("p2p_groups", {}) || {}; g3[d.group.id] = d.group; LS.set("p2p_groups", g3); gvReloadGroups();
+        try { if (curTab === "communities") renderCommunitiesTab(); } catch (e) {}
+      }
+      return;
+    }
+    if (k === "group_leave") {
+      var gl = LS.get("p2p_groups", {}) || {}, gg = gl[d.gid];
+      if (gg && d.peer) { gg.members = (gg.members || []).filter(function (x) { return String(x) !== String(d.peer); }); LS.set("p2p_groups", gl); gvReloadGroups(); }
+      try { toastMsg((d.name || "Grup") + ": bir üye ayrıldı", "ok"); } catch (e) {}
+      try { if (curTab === "communities") renderCommunitiesTab(); } catch (e) {}
+      return;
+    }
+    if (k === "group_dissolved") {
+      var gd = LS.get("p2p_groups", {}) || {}; delete gd[d.gid]; LS.set("p2p_groups", gd); gvReloadGroups();
+      try { var mm2 = LS.get("p2p_messages", {}) || {}; delete mm2["g:" + d.gid]; LS.set("p2p_messages", mm2); } catch (e) {}
+      try { var un2 = LS.get("p2p_unread", {}) || {}; delete un2["g:" + d.gid]; LS.set("p2p_unread", un2); } catch (e) {}
+      try { toastMsg("Grup kapatıldı: " + (d.name || ""), "err"); } catch (e) {}
+      if (String(window.__p2pActiveChat || "") === "g:" + d.gid) { try { var bb2 = document.getElementById("backBtn"); if (bb2) bb2.click(); } catch (e) {} }
+      try { renderCommunitiesTab(); refreshBadges(); } catch (e) {}
+      return;
+    }
+    if (k === "group_msg") {
+      try { toastMsg((d.gname || "Grup") + " · " + (d.fromNick || "") + ": " + String(d.text || "").slice(0, 60), "ok"); } catch (e) {}
+      return;
+    }
+  }
+  function gvNotifyGroupMsg(peer, obj) {
+    try {
+      if (!obj || obj.t !== "gmsg" || !obj.gid) return;
+      var uid = gvUidOf(peer); if (!uid) return;
+      var g = (LS.get("p2p_groups", {}) || {})[obj.gid] || {};
+      gvNotify(uid, "group_msg", "Yeni mesaj", (obj.fromNick || "") + ": " + String(obj.text || "").slice(0, 80), { gid: obj.gid, gname: obj.gname || g.name || "Grup", fromNick: obj.fromNick || "", text: obj.text || "", mid: obj.mid || "" }, "gmsg:" + (obj.mid || "") + ":" + uid);
+    } catch (e) {}
+  }
   function renderCommunitiesTab() {
     const panel = $("tabPanel"); if (!panel) return;
     callsCSS();
-    const groups = LS.get("p2p_groups", {});
+    const groups = LS.get("p2p_groups", {}) || {};
+    const me = gvMe();
+    const invs = LS.get("p2p_group_invites", []) || [];
+    const reqs = LS.get("p2p_group_reqs", {}) || {};
     const arr = [];
-    if (groups && typeof groups === "object") {
-      Object.keys(groups).forEach(function (k) {
-        const g = groups[k]; if (!g) return;
-        arr.push({ id: g.id || k, name: String(g.name || "Grup"), avatar: g.avatar || "", members: Array.isArray(g.members) ? g.members : [] });
-      });
-    }
+    Object.keys(groups).forEach(function (k) {
+      const g = groups[k]; if (!g) return;
+      const mem = Array.isArray(g.members) ? g.members : [];
+      if (me && mem.indexOf(me) < 0) return; // üye değilse gösterme
+      arr.push({ id: g.id || k, name: String(g.name || "Grup"), avatar: g.avatar || "", members: mem, creator: g.creator || "" });
+    });
     arr.sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
     let h = '<div class="calls-head"><div class="st-section-title">Topluluklar</div>' +
-      '<button class="btn ghost xs" id="commNewGroup">＋ Yeni Grup Kur</button></div>';
+      '<button class="btn ghost xs" id="commNewGroup">＋ Yeni Grup Kur</button>' +
+      '<button class="btn ghost xs" id="commJoinCode">🔑 Gruba Katıl</button></div>';
+    if (invs.length) {
+      h += '<div class="st-section-title">Grup davetleri</div>';
+      invs.forEach(function (iv) {
+        h += '<div class="call-row comm-inv" data-igid="' + esc(iv.gid) + '">' +
+          '<div class="call-info"><div class="call-name">' + esc(iv.name || "Grup") + '</div>' +
+          '<div class="call-status">' + esc((iv.creatorNick || "Kurucu")) + ' davet etti</div></div>' +
+          '<button class="btn primary xs" data-acc="' + esc(iv.gid) + '">Kabul</button> ' +
+          '<button class="btn danger xs" data-rej="' + esc(iv.gid) + '">Reddet</button></div>';
+      });
+    }
+    Object.keys(reqs).forEach(function (gid) {
+      const g = groups[gid]; if (!g || g.creator !== me) return;
+      const list = reqs[gid] || []; if (!list.length) return;
+      h += '<div class="st-section-title">Katılım istekleri · ' + esc(g.name) + '</div>';
+      list.forEach(function (r) {
+        var nick = ""; try { var cs = gvContacts(); var c = cs[r.peer]; if (c && c.nick) nick = c.nick; } catch (e) {}
+        h += '<div class="call-row comm-req" data-rgid="' + esc(gid) + '" data-ruid="' + esc(r.uid) + '">' +
+          '<div class="call-info"><div class="call-name">' + esc(nick || r.peer || r.uid) + '</div><div class="call-status">katılmak istiyor</div></div>' +
+          '<button class="btn primary xs" data-accr="1">Onayla</button> <button class="btn danger xs" data-rejr="1">Reddet</button></div>';
+      });
+    });
     if (!arr.length) h += '<div class="empty-list">Henüz topluluk yok. “＋ Yeni Grup Kur” ile oluşturun.</div>';
     arr.forEach(function (g) {
-      const av = g.avatar
-        ? '<img src="' + esc(g.avatar) + '" alt="">'
-        : '<div class="avatar-fallback">' + esc(String(g.name || "?").slice(0, 1).toUpperCase()) + "</div>";
+      const av = g.avatar ? '<img src="' + esc(g.avatar) + '" alt="">' : '<div class="avatar-fallback">' + esc(String(g.name || "?").slice(0, 1).toUpperCase()) + "</div>";
       h += '<div class="call-row comm-row" data-gid="' + esc(g.id) + '">' +
         '<div class="avatar">' + av + "</div>" +
         '<div class="call-info"><div class="call-name">' + esc(g.name) + "</div>" +
         '<div class="call-status">' + g.members.length + " üye</div></div>" +
-        '<button class="call-back" data-open="g:' + esc(g.id) + '" title="Sohbeti aç" style="color:#fff;background:#2563eb;border-color:#2563eb">💬</button></div>';
+        (g.creator === me ? '<button class="call-back" data-code="' + esc(g.id) + '" title="Davet kodu" style="color:#fff;background:#7c3aed;border-color:#7c3aed">🔑</button> ' : '') +
+        '<button class="call-back" data-open="g:' + esc(g.id) + '" title="Sohbeti aç" style="color:#fff;background:#2563eb;border-color:#2563eb">💬</button>' +
+        '<button class="call-back" data-gleave="' + esc(g.id) + '" title="' + (g.creator === me ? "Gruptan ayrıl (grup kapatılır)" : "Gruptan ayrıl") + '" style="color:#fff;background:#ef4444;border-color:#ef4444">🚪</button></div>';
     });
     panel.innerHTML = h;
     const ng = $("commNewGroup");
@@ -1423,21 +1633,52 @@
       const started = Date.now();
       const t = setInterval(function () {
         const mm = $("newGroupModal");
-        if ((mm && mm.classList.contains("hidden")) || Date.now() - started > 120000) {
-          clearInterval(t); try { renderCommunitiesTab(); } catch (e) {}
-        }
+        if ((mm && mm.classList.contains("hidden")) || Date.now() - started > 120000) { clearInterval(t); try { renderCommunitiesTab(); refreshBadges(); } catch (e) {} }
       }, 600);
     };
+    const jc = $("commJoinCode"); if (jc) jc.onclick = gvJoinByCode;
+    panel.querySelectorAll("[data-acc]").forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); gvAccept(b.dataset.acc); }; });
+    panel.querySelectorAll("[data-rej]").forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); gvReject(b.dataset.rej); }; });
+    panel.querySelectorAll("[data-accr]").forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); var r = b.closest(".comm-req"); gvApproveReq(r.dataset.rgid, r.dataset.ruid); }; });
+    panel.querySelectorAll("[data-rejr]").forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); var r = b.closest(".comm-req"); gvRejectReq(r.dataset.rgid, r.dataset.ruid); }; });
+    panel.querySelectorAll("[data-code]").forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); var code = b.dataset.code + ":" + gvMyUid(); try { navigator.clipboard.writeText(code); } catch (er) {} toastMsg("Davet kodu kopyalandı: " + code, "ok"); }; });
     panel.querySelectorAll(".comm-row").forEach(function (r) {
-      r.onclick = function (e) {
-        if (e.target && e.target.closest && e.target.closest("[data-open]")) return;
-        openChatWith("g:" + r.dataset.gid);
-      };
+      r.onclick = function (e) { if (e.target && e.target.closest && e.target.closest("button")) return; openChatWith("g:" + r.dataset.gid); };
     });
-    panel.querySelectorAll("[data-open]").forEach(function (b) {
-      b.onclick = function (e) { e.stopPropagation(); openChatWith(b.dataset.open); };
-    });
+    panel.querySelectorAll("[data-open]").forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); openChatWith(b.dataset.open); }; });
+    panel.querySelectorAll("[data-gleave]").forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); gvLeave(b.dataset.gleave); }; });
   }
+  function gvLeave(gid) {
+    var groups = LS.get("p2p_groups", {}) || {}, g = groups[gid]; if (!g) return false;
+    var me = gvMe(), mem = Array.isArray(g.members) ? g.members.slice() : [];
+    var isCreator = (String(g.creator || "") === String(me));
+    var msg = isCreator ? "Grup kurucususunuz. Ayrılırsanız grup tüm üyeler için kapatılacak. Emin misiniz?" : ("\"" + (g.name || "Grup") + "\" grubundan ayrılmak istediğinize emin misiniz?");
+    try { if (typeof window.confirm === "function" && !window.confirm(msg)) return false; } catch (e) {}
+    var rest = mem.filter(function (m) { return String(m) !== String(me); });
+    if (isCreator) {
+      rest.forEach(function (m) {
+        var uid = gvUidOf(m); if (!uid) return;
+        gvNotify(uid, "group_dissolved", "Grup kapatıldı", '"' + (g.name || "Grup") + '" grubu kurucusunun ayrılmasıyla kapatıldı', { gid: gid, name: g.name || "Grup" }, "gdis:" + gid + ":" + uid);
+      });
+    } else {
+      var g2 = Object.assign({}, g, { members: rest });
+      rest.forEach(function (m) {
+        var uid = gvUidOf(m); if (!uid) return;
+        gvNotify(uid, "group_sync", "", "", { group: g2 }, "gsync:" + gid + ":" + Date.now() + ":" + uid);
+        gvNotify(uid, "group_leave", "Gruptan ayrıldı", gvNick() + ' "' + (g.name || "Grup") + '" grubundan ayrıldı', { gid: gid, name: g.name || "Grup", peer: me }, "glv:" + gid + ":" + me + ":" + Date.now());
+      });
+    }
+    delete groups[gid]; LS.set("p2p_groups", groups); gvReloadGroups();
+    try { var invs = LS.get("p2p_group_invites", []) || []; LS.set("p2p_group_invites", invs.filter(function (x) { return String(x.gid) !== String(gid); })); } catch (e) {}
+    try { var rq = LS.get("p2p_group_reqs", {}) || {}; delete rq[gid]; LS.set("p2p_group_reqs", rq); } catch (e) {}
+    try { var mm = LS.get("p2p_messages", {}) || {}; delete mm["g:" + gid]; LS.set("p2p_messages", mm); } catch (e) {}
+    try { var un = LS.get("p2p_unread", {}) || {}; delete un["g:" + gid]; LS.set("p2p_unread", un); } catch (e) {}
+    if (String(window.__p2pActiveChat || "") === "g:" + gid) { try { var bb = document.getElementById("backBtn"); if (bb) bb.click(); } catch (e) {} }
+    try { toastMsg(isCreator ? "Grup kapatıldı: " + (g.name || "") : "Gruptan ayrıldınız: " + (g.name || ""), "ok"); } catch (e) {}
+    try { renderCommunitiesTab(); refreshBadges(); } catch (e) {}
+    return true;
+  }
+  window.P2PGroupV2 = { invite: gvInvite, accept: gvAccept, reject: gvReject, leave: gvLeave, onNotify: gvOnNotify, onInvite: gvOnInvite, notifyGroupMsg: gvNotifyGroupMsg, myUid: gvMyUid, uidOf: gvUidOf, peerOf: gvPeerOf };
   /* ===== WA-CALLS-END ===== */
   function deleteCall(id) {
     const list = LS.get(CALLS_KEY, []).filter(c => c.id !== id);

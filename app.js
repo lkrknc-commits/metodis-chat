@@ -183,6 +183,7 @@
   }
   let contacts = load("p2p_contacts", {});
   let groups = load("p2p_groups", {});
+  window.__p2pReloadGroups = function () { try { var g = load("p2p_groups", {}) || {}; Object.keys(groups).forEach(function (k) { if (!g[k]) delete groups[k]; }); Object.keys(g).forEach(function (k) { groups[k] = g[k]; }); } catch (e) {} };
   let blocked = load("p2p_blocked", {});
   let msgs = load("p2p_messages", {});
   let sched = load("p2p_scheduled", {});
@@ -771,6 +772,7 @@
   window.__p2pBroadcast = function (obj) { try { broadcast(obj); return true; } catch (e) { return false; } };
   window.__p2pCallPeers = function () { return Object.keys(CALL.calls || {}); };
   function sendTo(id, obj) {
+    try { if (arguments[1] && arguments[1].t === "gmsg" && window.P2PGroupV2 && P2PGroupV2.notifyGroupMsg) P2PGroupV2.notifyGroupMsg(arguments[0], arguments[1]); } catch (e) {}
     if (!id) return false;
     var sent = false;
     var m = S.peers[id];
@@ -940,6 +942,7 @@
         saveAll(); if (S.activeChat === cid) renderMessages();
         break;
       }
+      case "ginv": try { if (window.P2PGroupV2 && P2PGroupV2.onInvite) P2PGroupV2.onInvite(d, rid); } catch (e) {} break;
       case "gkick": onGroupKick(rid, d); break;
       case "grole": onGroupRole(rid, d); break;
       case "fstart": S.inc[d.tid] = { from: rid, meta: d, parts: [], got: 0 }; break;
@@ -1055,11 +1058,7 @@
       out.push({ chatId: id, name: c.nick || id, avatar: c.avatar, isGroup: false, ts: last ? last.ts : (c.ts || 0),
         preview: last ? previewOf(last) : "Yeni sohbet", unread: unread[id] || 0, online: online(id), status: c.status });
     });
-    Object.keys(groups).forEach(gid => {
-      const g = groups[gid], cid = "g:" + gid, list = msgs[cid] || [], last = list[list.length - 1];
-      out.push({ chatId: cid, name: g.name, avatar: g.avatar, isGroup: true, ts: last ? last.ts : (g.created || 0),
-        preview: last ? previewOf(last) : (g.members.length + " üye"), unread: unread[cid] || 0, online: g.members.some(m => online(m)) });
-    });
+    /* Gruplar yalnızca Topluluklar sekmesinde görünür (Sohbetler listesine eklenmez). */
     // çevrimiçi kişiler her zaman en üstte; sonra son etkinliğe göre
     return out.sort((a, b) => (b.online === true) - (a.online === true) || b.ts - a.ts);
   }
@@ -2346,25 +2345,33 @@
   }
   function createGroup() {
     const gid = $("createGroupBtn").dataset.gid;
-    if (gid) { // üye ekle
+    if (gid) { // üye davet et (kabul edince katılır)
       const g = groups[gid]; if (!g) return;
-      const add = [...S.groupPick].filter(x => !g.members.includes(x));
+      const add = [...S.groupPick].filter(x => x !== P.id && g.members.indexOf(x) < 0);
       if (!add.length) return toast("Üye seçin", "err");
-      g.members = g.members.concat(add);
+      g.invites = Array.isArray(g.invites) ? g.invites : [];
+      add.forEach(m => {
+        if (g.invites.indexOf(m) < 0) g.invites.push(m);
+        if (window.P2PGroupV2 && P2PGroupV2.invite) P2PGroupV2.invite(g, m, P);
+        else sendTo(m, { t: "ginv", gid: g.id, name: g.name, avatar: g.avatar, members: g.members, ts: g.created, creator: g.creator || P.id });
+      });
       save("p2p_groups", groups);
-      add.forEach(m => { sendTo(m, { t: "gcreate", gid: g.id, name: g.name, avatar: g.avatar, members: g.members, ts: g.created, creator: g.creator || P.id, admins: g.admins || [] }); });
-      g.members.forEach(m => { if (m !== P.id) sendTo(m, { t: "gcreate", gid: g.id, name: g.name, avatar: g.avatar, members: g.members, ts: g.created, creator: g.creator || P.id, admins: g.admins || [] }); });
-      closeModal("newGroupModal"); renderAll(); toast("Üyeler eklendi", "ok");
+      closeModal("newGroupModal"); renderAll(); toast("Davet gönderildi", "ok");
+      try { if (window.P2PFeat && P2PFeat.renderCommunitiesTab) P2PFeat.renderCommunitiesTab(); } catch (e) {}
       return;
     }
     const name = $("groupName").value.trim();
     if (!name) return toast("Grup adı girin", "err");
-    if (S.groupPick.size < 2) return toast(T("grpMin"), "err");
-    const g = { id: uid(), name, avatar: S.groupAvatarTemp || "", members: [P.id, ...S.groupPick], created: Date.now(), creator: P.id, admins: [] };
+    const inv = [...S.groupPick].filter(x => x !== P.id);
+    if (inv.length < 1) return toast("En az 1 kişi seçin", "err");
+    const g = { id: uid(), name, avatar: S.groupAvatarTemp || "", members: [P.id], invites: inv, created: Date.now(), creator: P.id, admins: [] };
     groups[g.id] = g; save("p2p_groups", groups);
-    g.members.forEach(m => { if (m !== P.id) { connectTo(m); setTimeout(() => sendTo(m, { t: "gcreate", gid: g.id, name: g.name, avatar: g.avatar, members: g.members, ts: g.created, creator: g.creator, admins: g.admins }), 600); } });
+    inv.forEach(m => {
+      if (window.P2PGroupV2 && P2PGroupV2.invite) P2PGroupV2.invite(g, m, P);
+      else sendTo(m, { t: "ginv", gid: g.id, name: g.name, avatar: g.avatar, members: g.members, ts: g.created, creator: g.creator });
+    });
     S.groupAvatarTemp = null;
-    closeModal("newGroupModal"); toast(T("grpCreated"), "ok");
+    closeModal("newGroupModal"); toast("Grup oluşturuldu · davetler gönderildi", "ok");
     openChat("g:" + g.id); renderAll();
   }
   /* ---- grup rolleri ---- */
@@ -2373,11 +2380,8 @@
   function myGroupRole(g) { if (!g) return "member"; if (isGroupCreator(g, P.id)) return "creator"; if (isGroupAdmin(g, P.id)) return "admin"; return "member"; }
   function roleOf(g, id) { if (isGroupCreator(g, id)) return "creator"; if (isGroupAdmin(g, id)) return "admin"; return "member"; }
   function canKick(g, target) {
-    const my = myGroupRole(g);
     if (target === P.id) return false;
-    if (my === "creator") return !isGroupCreator(g, target);
-    if (my === "admin") return roleOf(g, target) === "member";
-    return false;
+    return myGroupRole(g) === "creator" && !isGroupCreator(g, target);
   }
   function renderGroupMgr(cid) {
     const g = groups[cid.slice(2)]; if (!g) return;
@@ -2452,11 +2456,14 @@
   }
 
   function leaveGroup(cid) {
-    const g = groups[cid.slice(2)]; if (!g) return;
-    g.members = g.members.filter(m => m !== P.id);
-    g.members.forEach(m => sendTo(m, { t: "gcreate", gid: g.id, name: g.name, avatar: g.avatar, members: g.members, ts: g.created }));
-    delete groups[g.id]; delete msgs[cid]; save("p2p_groups", groups); saveAll();
-    closeChat(); renderAll();
+    var gid = String(cid || "").replace(/^g:/, "");
+    if (window.P2PGroupV2 && window.P2PGroupV2.leave) { try { return window.P2PGroupV2.leave(gid); } catch (e) {} }
+    // eski yol (yedek)
+      const g = groups[cid.slice(2)]; if (!g) return;
+      g.members = g.members.filter(m => m !== P.id);
+      g.members.forEach(m => sendTo(m, { t: "gcreate", gid: g.id, name: g.name, avatar: g.avatar, members: g.members, ts: g.created }));
+      delete groups[g.id]; delete msgs[cid]; save("p2p_groups", groups); saveAll();
+      closeChat(); renderAll();
   }
 
   /* ---------------- görüşmeler ---------------- */
@@ -3603,6 +3610,10 @@
         const done = [];
         rows.slice().reverse().forEach(n => {
           const d = n.data || {};
+          if (String(n.kind || "").indexOf("group_") === 0) {
+            try { if (window.P2PGroupV2 && P2PGroupV2.onNotify) P2PGroupV2.onNotify(n); } catch (e) {}
+            done.push(n.id); return;
+          }
           if (!d.sid || !n.actor_id) { done.push(n.id); return; }
           const mid = n.client_key || ("sc:" + d.sid + ":" + d.ts);
           /* Use the reacting peer/conversation ID from payload when present. actor_id
