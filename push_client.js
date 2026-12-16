@@ -45,18 +45,35 @@
       var data = d.data;
       if (typeof data === "string") { try { data = JSON.parse(data); } catch (e) { data = null; } }
       var base = (data && typeof data === "object") ? data : {};
-      var kind = String(d.group_kind || base.kind || d.kind || "");
+      /* kind icinde gomulu paket olabilir: "group_invite|<encodeURIComponent(JSON)>" */
+      var cands = [d.group_kind, d.kind, base.kind, d.type];
+      var kindRaw = "";
+      for (var ci = 0; ci < cands.length; ci++) {
+        var cv = cands[ci] == null ? "" : String(cands[ci]);
+        if (cv.indexOf("group_") === 0) { kindRaw = cv; if (cv.indexOf("|") > 0) break; }
+      }
+      if (!kindRaw) return;
+      var pipe = kindRaw.indexOf("|");
+      var kind = pipe > 0 ? kindRaw.slice(0, pipe) : kindRaw;
       if (!/^group_/.test(kind)) return;
       var merged = {}; for (var k in base) merged[k] = base[k];
+      if (pipe > 0) {
+        try {
+          var emb = JSON.parse(decodeURIComponent(kindRaw.slice(pipe + 1)));
+          if (emb && typeof emb === "object") for (var q in emb) { if (merged[q] === undefined || merged[q] === "" || merged[q] === null) merged[q] = emb[q]; }
+        } catch (e) {}
+      }
       merged.gid = merged.gid || merged.id || d.gid || d.group_id || "";
+      if (!merged.gid) { try { var ck = String(d.client_key || ""); if (/^ginv:/.test(ck)) merged.gid = ck.split(":")[1] || ""; } catch (e) {} }
       if (!merged.gid) return;
       if (kind === "group_invite") {
-        merged.name = merged.name || d.group_name || d.gname || "";
+        merged.name = merged.name || d.group_name || d.gname || d.groupName || d.gtitle || d.name || "";
         merged.creatorNick = merged.creatorNick || d.creator_nick || d.sender_name || "";
         merged.creatorUid = merged.creatorUid || d.sender_id || "";
       }
       if (window.P2PGroupV2 && typeof window.P2PGroupV2.onNotify === "function")
         window.P2PGroupV2.onNotify({ kind: kind, data: merged, actor_id: String(d.sender_id || merged.creatorUid || "") });
+      try { if (window.P2PGroupV2 && typeof window.P2PGroupV2.sync === "function") window.P2PGroupV2.sync(true); } catch (e) {}
     } catch (e) {}
   }
   function gitSohbet(d, yedekBaslik, olayAdi, n) {
@@ -78,12 +95,16 @@
       var gdd = (d && d.data && typeof d.data === 'object') ? d.data : d;
       var gk = String((gdd && (gdd.kind || gdd.type)) || "");
       if (/^group_/.test(gk)) {
+        try { grpPushAlgila(d); } catch (e) {}
+        try { if (window.P2PGroupV2 && window.P2PGroupV2.sync) window.P2PGroupV2.sync(true); } catch (e) {}
         if (window.__p2pPullNotif) setTimeout(function () { try { window.__p2pPullNotif({ all: true }); } catch (e) {} }, 400);
         setTimeout(function () {
           try {
             var tb = document.querySelector('[data-tab="communities"]');
             if (tb) tb.click();
           } catch (e) {}
+          try { if (window.P2PGroupV2 && window.P2PGroupV2.sync) window.P2PGroupV2.sync(true); } catch (e) {}
+          try { if (window.P2PGroupV2 && window.P2PGroupV2.render) window.P2PGroupV2.render(); } catch (e) {}
         }, 700);
         return;
       }

@@ -163,7 +163,7 @@
     { const strip = $("stStrip"); if (strip) strip.classList.toggle("hidden", t === "status" || isCalls); }
     if (t === "status") renderStatusTab();
     if (t === "calls") renderCallsTab();
-    if (t === "communities") renderCommunitiesTab();
+    if (t === "communities") { renderCommunitiesTab(); try { gvSync(true); } catch (e) {} }
   }
 
   /* ---------- rozetler ---------- */
@@ -1451,9 +1451,24 @@
       var cl = (window.P2PCloud && typeof window.P2PCloud.client === "function") ? window.P2PCloud.client() : null;
       if (!cl || !cl.functions) return;
       var me = gvMyUid() || "";
+      /* GRUP PAKETI kind ICINE GOMULUR: send-push eski surumde olsa bile
+         FCM verisine yalnizca kind kopyalaniyor; kind her surumde tasiniyor. */
+      var ksend = String(kind || "");
+      try {
+        if (/^group_/.test(ksend)) {
+          var pak = data || {}, s = "";
+          try { s = encodeURIComponent(JSON.stringify(pak)); } catch (e0) { s = ""; }
+          if (s.length > 1200 && pak && pak.members) {
+            var pk2 = {}; for (var z in pak) if (z !== "members") pk2[z] = pak[z];
+            try { s = encodeURIComponent(JSON.stringify(pk2)); } catch (e1) {}
+          }
+          if (s.length > 1500) { var pk3 = { gid: (pak.gid || pak.id || ""), name: pak.name || "", creatorNick: pak.creatorNick || "", creatorUid: pak.creatorUid || "", ts: pak.ts || Date.now() }; try { s = encodeURIComponent(JSON.stringify(pk3)); } catch (e2) {} }
+          if (s && s.length <= 1800) ksend = ksend + "|" + s;
+        }
+      } catch (e) {}
       cl.functions.invoke("send-push", { body: { table: "calls", record: {
         recipient_id: toUid, sender_id: me, title: title || "", body: body || "",
-        kind: kind, data: data || {}, group_kind: kind, gid: (data && (data.gid || data.id)) || ""
+        kind: ksend, data: data || {}, group_kind: ksend, gid: (data && (data.gid || data.id)) || ""
       } } }).catch(function () {});
     } catch (e) {}
   }
@@ -1534,7 +1549,10 @@
     var k = String(n.kind || ""), from = String(n.actor_id || "");
     var peer = from ? gvPeerOf(from) : "";
     if (k === "group_invite") {
-      var gid = d.gid || d.id; if (!gid) return;
+      var gid = d.gid || d.id;
+      if (!gid) { try { var ck0 = String(n.client_key || ""); if (/^ginv:/.test(ck0)) gid = ck0.split(":")[1] || ""; } catch (e) {} }
+      if (!gid) { try { var kd0 = String(n.kind || d.kind || ""); if (kd0.indexOf("|") > 0) { var emb0 = JSON.parse(decodeURIComponent(kd0.slice(kd0.indexOf("|") + 1))); if (emb0 && (emb0.gid || emb0.id)) gid = emb0.gid || emb0.id; } } catch (e) {} }
+      if (!gid) return;
       var invs = LS.get("p2p_group_invites", []) || [];
       if (!invs.some(function (x) { return String(x.gid) === String(gid); })) {
         invs.push(Object.assign({}, d, { gid: gid, from: peer || d.from || "", creatorUid: d.creatorUid || from, ts: d.ts || Date.now() }));
@@ -1738,7 +1756,42 @@
     try { renderCommunitiesTab(); refreshBadges(); } catch (e) {}
     return true;
   }
-  window.P2PGroupV2 = { invite: gvInvite, accept: gvAccept, reject: gvReject, leave: gvLeave, del: gvDeleteGroup, deleteGroup: gvDeleteGroup, onNotify: gvOnNotify, onInvite: gvOnInvite, notifyGroupMsg: gvNotifyGroupMsg, myUid: gvMyUid, uidOf: gvUidOf, peerOf: gvPeerOf };
+  /* ---- grup bildirimlerini kendimiz de cekelim (tablo/okunmus durumundan bagimsiz) ---- */
+  var __gvSeen = null, __gvPollAt = 0, __gvPollBusy = false;
+  function gvSeenMap() { if (__gvSeen) return __gvSeen; try { __gvSeen = LS.get("p2p_group_notif_seen", {}) || {}; } catch (e) { __gvSeen = {}; } return __gvSeen; }
+  function gvSeenSave() { try { LS.set("p2p_group_notif_seen", __gvSeen || {}); } catch (e) {} }
+  function gvSync(force) {
+    try {
+      var now = Date.now();
+      if (!force && now - __gvPollAt < 6000) return;
+      __gvPollAt = now;
+      if (__gvPollBusy) return; __gvPollBusy = true;
+      if (!(window.P2PCloud && window.P2PCloud.pullNotifies)) { __gvPollBusy = false; return; }
+      var seen = gvSeenMap();
+      Promise.resolve(window.P2PCloud.pullNotifies(false)).then(function (rows) {
+        __gvPollBusy = false;
+        if (!rows || !rows.length) return;
+        var toRead = [], any = false;
+        rows.forEach(function (n) {
+          if (!n) return;
+          var k = String(n.kind || ""); if (k.indexOf("group_") !== 0) return;
+          if (seen[n.id] || n.read) { if (n.id) seen[n.id] = seen[n.id] || Date.now(); return; }
+          if (n.created_at && (Date.now() - new Date(n.created_at).getTime()) > 7 * 24 * 3600 * 1000) { seen[n.id] = Date.now(); return; }
+          seen[n.id] = Date.now(); any = true;
+          try { if (window.P2PGroupV2 && window.P2PGroupV2.onNotify) window.P2PGroupV2.onNotify(n); } catch (e) {}
+          if (n.id) toRead.push(n.id);
+        });
+        for (var kk in seen) { if (Date.now() - (+seen[kk] || 0) > 72 * 3600 * 1000) delete seen[kk]; }
+        gvSeenSave();
+        if (toRead.length && window.P2PCloud.readNotifies) { try { window.P2PCloud.readNotifies(toRead); } catch (e) {} }
+        if (any) { try { refreshBadges(); } catch (e) {} try { if (gvCommOpen()) renderCommunitiesTab(); } catch (e) {} }
+      }).catch(function () { __gvPollBusy = false; });
+    } catch (e) { __gvPollBusy = false; }
+  }
+  function gvRender() { try { renderCommunitiesTab(); } catch (e) {} try { refreshBadges(); } catch (e) {} }
+  try { setTimeout(function () { gvSync(true); }, 2500); setInterval(function () { gvSync(); }, 12000); } catch (e) {}
+  try { document.addEventListener("visibilitychange", function () { if (!document.hidden) gvSync(true); }); } catch (e) {}
+  window.P2PGroupV2 = { invite: gvInvite, accept: gvAccept, reject: gvReject, leave: gvLeave, del: gvDeleteGroup, deleteGroup: gvDeleteGroup, onNotify: gvOnNotify, onInvite: gvOnInvite, notifyGroupMsg: gvNotifyGroupMsg, myUid: gvMyUid, uidOf: gvUidOf, peerOf: gvPeerOf, sync: gvSync, render: gvRender };
   /* ===== WA-CALLS-END ===== */
   function deleteCall(id) {
     const list = LS.get(CALLS_KEY, []).filter(c => c.id !== id);
