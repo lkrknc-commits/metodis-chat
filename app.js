@@ -1017,6 +1017,15 @@
     renderContactMatches(await matchContacts(phones), null);
   }
   async function importContacts() {
+    /* Capacitor APK: Rehber ekranini ac (toplu okuma + eslestirme + SMS daveti) */
+    try {
+      if (window.P2PRehber && typeof window.P2PRehber.ac === "function" &&
+          window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Contacts) {
+        try { closeModal("addContactModal"); } catch (e) {}
+        window.P2PRehber.ac();
+        return;
+      }
+    } catch (e) {}
     if (!("contacts" in navigator) || !navigator.contacts || !navigator.contacts.select) return showManualPhoneBox();
     try {
       const picked = await navigator.contacts.select(["tel", "name"], { multiple: true });

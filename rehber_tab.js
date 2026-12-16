@@ -2,7 +2,7 @@
 /* rehber_tab.js  v2  ·  4. ALT SEKME: Sohbetler | Durum | Aramalar | Rehber */
 (function () {
   "use strict";
-  var SURUM = "2";
+  var SURUM = "3";
   var $ = function (id) { return document.getElementById(id); };
   function toast(m, k) { try { if (typeof window.toast === "function") return window.toast(m, k); } catch (e) {} console.log("[rehber]", m); }
 
@@ -142,15 +142,16 @@
     kayit = gor;
     durum(tel.length ? ("E\u015Fle\u015Ftiriliyor\u2026 " + tel.length + " numara") : "Rehberde numara bulunamad\u0131.");
 
-    var esles = {};
+    var esles = {}, haritaVar = false, donen = 0;
     try {
       if (tel.length && window.P2PCloud && typeof window.P2PCloud.matchContacts === "function") {
         var r = await window.P2PCloud.matchContacts(tel);
         var arr = (r && (r.matches || r)) || [];
+        donen = arr.length;
         for (var k = 0; k < arr.length; k++) {
           var m = arr[k] || {};
           var kk = anahtar(m.phone || m.phone_e164 || m.tel || "");
-          if (kk) esles[kk] = m;
+          if (kk) { esles[kk] = m; haritaVar = true; }
         }
       }
     } catch (e) { console.log("[rehber] eslesme hatasi", e); }
@@ -159,13 +160,15 @@
       var e2 = esles[anahtar(kayit[z].tel)];
       if (e2) {
         kayit[z].uid = e2.uid || e2.user_id || e2.id || null;
-        kayit[z].kullanici = e2.nickname || e2.nick || e2.username || "";
-        if (e2.avatar_url) kayit[z].avatar = e2.avatar_url;
+        kayit[z].kullanici = e2.username || e2.nickname || e2.nick || "";
+        if (e2.avatar_url || e2.avatar) kayit[z].avatar = e2.avatar_url || e2.avatar;
       }
     }
     kayit.sort(function (a, b) { return (b.uid ? 1 : 0) - (a.uid ? 1 : 0) || a.ad.localeCompare(b.ad); });
     var say = kayit.filter(function (x) { return x.uid; }).length;
-    durum(say ? (say + " ki\u015Fi uygulamada \u00B7 " + kayit.length + " ki\u015Fi listelendi") : (kayit.length + " ki\u015Fi listelendi \u00B7 uygulamada e\u015Fle\u015Fme yok"));
+    if (say) durum(say + " ki\u015Fi uygulamada \u00B7 " + kayit.length + " ki\u015Fi listelendi");
+    else if (donen && !haritaVar) durum("E\u015Fle\u015Fme haritas\u0131 gelmedi \u00B7 Supabase\u2019te match_contacts_map SQL\u2019ini \u00E7al\u0131\u015Ft\u0131r\u0131n");
+    else durum(kayit.length + " ki\u015Fi listelendi \u00B7 uygulamada e\u015Fle\u015Fme yok");
     yukleniyor = false;
     ciz();
   }

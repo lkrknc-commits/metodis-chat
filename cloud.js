@@ -248,9 +248,21 @@
   }
   async function matchContacts(phones) {
     const c = client(); if (!c) return [];
+    /* once numara -> profil haritasi (girdi numarasini da dondurur) */
+    try {
+      const r2 = await c.rpc("match_contacts_map", { p_phones: phones });
+      if (!r2.error) {
+        return (r2.data || []).map(r => ({
+          id: r.user_id, uid: r.user_id, phone: r.phone, phone_e164: r.phone,
+          username: r.username, name: r.full_name,
+          avatar: r.avatar_url, avatar_url: r.avatar_url, cloud: true
+        }));
+      }
+      console.warn("match_contacts_map", r2.error.message);
+    } catch (e) { console.warn("match_contacts_map", e && e.message); }
     const { data, error } = await c.rpc("match_contacts", { p_phones: phones });
     if (error) { console.warn("match", error.message); return []; }
-    return (data || []).map(r => ({ id: r.user_id, username: r.username, name: r.full_name, avatar: r.avatar_url, cloud: true }));
+    return (data || []).map(r => ({ id: r.user_id, uid: r.user_id, username: r.username, name: r.full_name, avatar: r.avatar_url, avatar_url: r.avatar_url, cloud: true }));
   }
 
   /* ---------------- arkadaşlık ---------------- */
