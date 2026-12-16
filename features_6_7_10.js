@@ -1002,43 +1002,75 @@
     const p = n => String(n).padStart(2, "0");
     return h ? h + ":" + p(m) + ":" + p(s) : p(m) + ":" + p(s);
   }
+  var callsFilter = "all";
+  function isMissedCall(c) { return c.dir === "in" && !c.answered; }
+  function callGroup(list) {
+    const out = [];
+    list.forEach(c => {
+      const last = out[out.length - 1];
+      if (last && last.peer === c.peer) { last.items.push(c); last.count++; }
+      else out.push({ peer: c.peer, items: [c], count: 1 });
+    });
+    return out;
+  }
+  function callKindIco(kind) { return kind === "video" ? "📹" : "📞"; }
   function callIcon(c) {
-    // 4 durum: giden/gelen × cevaplandı/cevapsız
-    const ok = c.answered;
+    const ok = !!c.answered;
     const color = ok ? "#25d366" : "#ef4444";
-    const arrow = c.dir === "out" ? "↗" : "↙";    // giden: sağa, gelen: sola
-    const phone = ok ? "📞" : "📞";
-    return '<span class="call-ico" style="color:' + color + '">' + phone + '<b class="call-arrow">' + arrow + "</b></span>";
+    const arrow = c.dir === "out" ? "↗" : "↙";
+    return '<span class="call-ico" style="color:' + color + ';display:inline-flex;align-items:center;gap:3px">' +
+      "<span>" + callKindIco(c.kind) + "</span>" +
+      '<b class="call-arrow" style="position:static;color:' + color + '">' + arrow + "</b></span>";
   }
   function renderCallsTab() {
     const panel = $("tabPanel"); if (!panel) return;
     setBadge("tbMissedBadge", LS.get("p2p_missed_unread", 0));
-    const list = LS.get(CALLS_KEY, []);
+    const all = LS.get(CALLS_KEY, []);
     const contacts = LS.get("p2p_contacts", {});
+    const missedCount = all.filter(isMissedCall).length;
     let h = '<div class="calls-head"><div class="st-section-title">Aramalar</div>' +
-      (list.length ? '<button class="btn ghost xs" id="callsClearAll">🗑️ Tümünü Temizle</button>' : "") + '</div>';
-    if (!list.length) h += '<div class="empty-list">Henüz arama yok</div>';
-    list.forEach(c => {
+      (all.length ? '<button class="btn ghost xs" id="callsClearAll">🗑️ Tümünü Temizle</button>' : "") + "</div>";
+    h += '<div class="calls-filter" style="display:flex;gap:8px;padding:0 4px 8px">' +
+      '<button class="btn xs call-filter-btn' + (callsFilter === "all" ? " primary" : " ghost") + '" data-cf="all">Tümü</button>' +
+      '<button class="btn xs call-filter-btn' + (callsFilter === "missed" ? " primary" : " ghost") + '" data-cf="missed">Cevapsız' + (missedCount ? " (" + missedCount + ")" : "") + "</button>" +
+      "</div>";
+    const shown = callsFilter === "missed" ? all.filter(isMissedCall) : all;
+    if (!all.length) h += '<div class="empty-list">Henüz arama yok</div>';
+    else if (!shown.length) h += '<div class="empty-list">Cevapsız arama yok</div>';
+    callGroup(shown).forEach(g => {
+      const c = g.items[0];
       const k = contacts[c.peer] || {};
+      const grpMissed = g.items.some(isMissedCall);
       const statusTxt = c.answered
         ? (c.durSec ? fmtDur(c.durSec) : "Cevaplandı")
         : (c.dir === "out" ? "Cevap verilmedi" : "Cevapsız arama");
       const dirTxt = c.dir === "out" ? "Giden" : "Gelen";
-      h += '<div class="call-row' + (!c.answered && c.dir === "in" ? " missed" : "") + '">' +
+      const nameTxt = esc(k.nick || c.peer) + (g.count > 1 ? ' <span style="font-weight:600;opacity:.75">(' + g.count + ")</span>" : "");
+      const okBtn = c.answered && !grpMissed;
+      const btnColor = okBtn ? "#25d366" : "#ef4444";
+      const ids = g.items.map(x => x.id).join(",");
+      h += '<div class="call-row' + (grpMissed ? " missed" : "") + '">' +
         '<div class="avatar">' + (k.avatar ? '<img src="' + esc(k.avatar) + '" alt="">' : '<div class="avatar-fallback">' + esc((k.nick || "?").slice(0, 1).toUpperCase()) + "</div>") + "</div>" +
-        '<div class="call-info"><div class="call-name">' + esc(k.nick || c.peer) + '</div>' +
-        '<div class="call-meta">' + callIcon(c) + '<span>' + dirTxt + " · " + timeStr(c.ts) + "</span></div>" +
+        '<div class="call-info"><div class="call-name">' + nameTxt + "</div>" +
+        '<div class="call-meta">' + callIcon(c) + "<span>" + dirTxt + " · " + timeStr(c.ts) + "</span></div>" +
         '<div class="call-status">' + esc(statusTxt) + "</div></div>" +
-        '<button class="call-del" data-del="' + esc(c.id) + '" title="Bu kaydı sil">🗑️</button>' +
-        '<button class="call-back" data-peer="' + esc(c.peer) + '" data-kind="' + esc(c.kind || "audio") + '" title="' + (c.kind === "video" ? "Görüntülü ara" : "Sesli ara") + '">' + (c.kind === "video" ? "📹" : "📞") + "</button></div>";
+        '<button class="call-del" data-del="' + esc(ids) + '" title="Bu kaydı sil">🗑️</button>' +
+        '<button class="call-back" data-peer="' + esc(c.peer) + '" data-kind="' + esc(c.kind || "audio") + '" title="' + (c.kind === "video" ? "Görüntülü ara" : "Sesli ara") + '" style="color:#fff;background:' + btnColor + ';border-color:' + btnColor + '">' + callKindIco(c.kind) + "</button></div>";
     });
     panel.innerHTML = h;
     panel.querySelectorAll(".call-back").forEach(b => b.onclick = () => {
       if (window.P2PCallBack) window.P2PCallBack(b.dataset.peer, b.dataset.kind);
     });
+    panel.querySelectorAll(".call-filter-btn").forEach(b => b.onclick = () => {
+      callsFilter = b.dataset.cf === "missed" ? "missed" : "all";
+      renderCallsTab();
+    });
     panel.querySelectorAll(".call-del").forEach(b => b.onclick = e => {
       e.stopPropagation();
-      deleteCall(b.dataset.del);
+      const ids = String(b.dataset.del || "").split(",").filter(Boolean);
+      LS.set(CALLS_KEY, LS.get(CALLS_KEY, []).filter(x => ids.indexOf(x.id) < 0));
+      toastMsg("Arama kaydı silindi", "ok");
+      renderCallsTab(); refreshBadges();
     });
     const clr = $("callsClearAll");
     if (clr) clr.onclick = () => askClearCalls(LS.get(CALLS_KEY, []).length);
