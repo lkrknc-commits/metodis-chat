@@ -78,7 +78,7 @@
   }
 
   var S = { state: "idle", kind: "audio", pc: null, stream: null, ch: null, inv: null, room: null, peer: null,
-            timer: null, t0: 0, cand: [], ring: null, out: null, candIn: 0, candOut: 0, gotOffer: false, guard: null };
+            timer: null, t0: 0, cand: [], ring: null, out: null, candIn: 0, candOut: 0, gotOffer: false, guard: null, ringT: null };
 
   /* ---------------- zil ---------------- */
   function zilBasla() {
@@ -217,6 +217,7 @@
 
   /* ---------------- bitirme ---------------- */
   function temizle() {
+    if (S.ringT) { clearTimeout(S.ringT); S.ringT = null; }
     if (S.timer) { clearInterval(S.timer); S.timer = null; }
     if (S.invRepeat) { clearInterval(S.invRepeat); S.invRepeat = null; }
     if (S.out) { clearTimeout(S.out); S.out = null; }
@@ -237,16 +238,30 @@
     logYaz();
     var wasRinging = (S.state === "out");     /* arayan, karsi taraf hala ZIL caliyor */
     var peer = S.peer, c = client();
+    /* once var olan davet kanali (hala abone) uzerinden iptal */
+    if (wasRinging && S.inv) {
+      try { S.inv.send({ type: "broadcast", event: "invite", payload: { t: "cancel" } }); } catch (e) {}
+    }
     temizle();
-    /* --- KRITIK: karsi taraf henuz oda kanalina abone degil, "bye" ona ULASMAZ --- */
+    /* --- KRITIK: karsi taraf "p2p_call:<UUID>" kanalini dinler. Sohbet anahtari
+       UUID degilse eski kanal ona ULASMAZ; hem peer hem UUID kanalina birkac kez iptal gonder. --- */
     if (wasRinging && peer && c) {
-      try {
-        var ic = c.channel("p2p_call:" + peer, { config: { broadcast: { self: false } } });
-        ic.subscribe().then(function () {
-          try { ic.send({ type: "broadcast", event: "invite", payload: { t: "cancel" } }); } catch (e) {}
-          setTimeout(function () { try { c.removeChannel(ic); } catch (e) {} }, 1200);
-        }).catch(function () {});
-      } catch (e) {}
+      var topics = ["p2p_call:" + peer];
+      try { var u = uidBul(peer); if (u && u !== peer) topics.push("p2p_call:" + u); } catch (e) {}
+      topics.forEach(function (topic) {
+        try {
+          var ic = c.channel(topic, { config: { broadcast: { self: false } } });
+          ic.subscribe().then(function () {
+            var n = 0;
+            (function go() {
+              try { ic.send({ type: "broadcast", event: "invite", payload: { t: "cancel" } }); } catch (e) {}
+              n++;
+              if (n < 3) setTimeout(go, 900);
+            })();
+            setTimeout(function () { try { c.removeChannel(ic); } catch (e) {} }, 3800);
+          }).catch(function () {});
+        } catch (e) {}
+      });
     }
     var d = el("cv2Wrap");
     if (d) { durum(msg || "Kapandi"); setTimeout(function () { if (el("cv2Wrap")) el("cv2Wrap").remove(); }, 1100); }
@@ -391,6 +406,8 @@
     if (e) e.style.display = "none";
     durum("Gelen arama");
     zilBasla();
+    if (S.ringT) clearTimeout(S.ringT);
+    S.ringT = setTimeout(function () { if (S.state === "in") { zilDur(); bitir("Cevap yok"); } }, 45000);
     try { if (window.P2PRealNotif) window.P2PRealNotif("Gelen arama", (ad || "Bir kullanici") + " sizi " + (kind === "video" ? "goruntulu" : "sesli") + " ariyor"); } catch (x) {}
   }
 
