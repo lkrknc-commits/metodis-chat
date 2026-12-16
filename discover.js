@@ -504,14 +504,18 @@
     b.classList.toggle("hidden", !n);
   }
   function injectButton() {
-    if ($("reqBtn")) return;
-    const row = $("inviteRow") || document.querySelector(".sidebar");
-    if (!row) return;
-    const b = document.createElement("button");
+    /* "Arkadaşlar & Teklifler" ana ekrandan kaldirildi -> Profil > Profil sekmesi */
+    const host = document.querySelector("#profileModal #tabProfile") || document.querySelector("#profileModal .sheet-body") || document.querySelector("#profileModal");
+    if (!host) return;
+    let b = $("reqBtn");
+    if (b && host.contains(b)) { refreshBadge(); return; }
+    if (b) b.remove();
+    b = document.createElement("button");
     b.id = "reqBtn"; b.type = "button"; b.className = "invite-top req-btn";
+    b.style.cssText = "position:static;width:100%;margin:0 0 12px;display:flex;align-items:center;justify-content:center;gap:6px";
     b.innerHTML = '👥 Arkadaşlar &amp; Teklifler <span class="tb-badge hidden" id="reqBadge">0</span>';
-    b.onclick = () => openReqModal("friends");
-    row.appendChild(b);
+    b.onclick = () => { const pm = $("profileModal"); if (pm) pm.classList.add("hidden"); openReqModal("friends"); };
+    host.insertBefore(b, host.firstChild);
     refreshBadge();
   }
 
