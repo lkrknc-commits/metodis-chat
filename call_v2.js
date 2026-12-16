@@ -214,6 +214,7 @@
   /* ---------------- bitirme ---------------- */
   function temizle() {
     if (S.timer) { clearInterval(S.timer); S.timer = null; }
+    if (S.invRepeat) { clearInterval(S.invRepeat); S.invRepeat = null; }
     if (S.out) { clearTimeout(S.out); S.out = null; }
     if (S.guard) { clearTimeout(S.guard); S.guard = null; }
     if (S.pc) { try { S.pc.close(); } catch (e) {} S.pc = null; }
@@ -364,6 +365,12 @@
     try {
       S.inv.send({ type: "broadcast", event: "invite", payload: { room: room, from: me, name: adim(), video: vid, kind: kind } });
     } catch (e) {}
+    /* uygulamasi kapaliysa: FCM push ile uyandir + 5 sn'de bir daveti tekrarla */
+    try { davetPush(hedef, room, kind, adim()); } catch (e) {}
+    S.invRepeat = setInterval(function () {
+      if (S.state !== "out" || !S.inv) return;
+      try { S.inv.send({ type: "broadcast", event: "invite", payload: { room: room, from: me, name: adim(), video: vid, kind: kind } }); } catch (e) {}
+    }, 5000);
 
     S.out = setTimeout(function () { if (S.state === "out") bitir("Cevap yok (45 sn)"); }, 45000);
   }
@@ -462,6 +469,7 @@
           return;
         }
         if (!p.room) return;
+        davetTemizle();
         if (S.state !== "idle") return;
         if (el("cv2Wrap")) return;
         gelenEkran(p.room, p.video ? "video" : "audio", p.name || "Kullanici", p.from);
@@ -472,6 +480,55 @@
     finally { DINLIYOR = false; }
   }
 
+
+  /* ---------- KAPALI UYGULAMAYA ARAMA (FCM push + bekleyen davet) ---------- */
+  var PEND_KEY = "p2p_call_pending";
+  function uidBul(peer) {
+    try {
+      var raw = localStorage.getItem("p2p_contacts");
+      var c = raw ? JSON.parse(raw) : {};
+      if (c && c[peer] && c[peer].profileId) return String(c[peer].profileId);
+      if (c && c[peer] && /^[0-9a-f-]{36}$/i.test(peer)) return peer;
+    } catch (e) {}
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(peer||""))) return String(peer);
+    return "";
+  }
+  function davetPush(peer, room, kind, ad) {
+    try {
+      var cl = client(); if (!cl || !cl.functions) return;
+      var to = uidBul(peer); if (!to) return;
+      var me = UID || "";
+      cl.functions.invoke("send-push", { body: { table: "calls", record: {
+        recipient_id: to, sender_id: me, body: (ad || "Bir kullanici") + " sizi " + (kind === "video" ? "goruntulu" : "sesli") + " ariyor",
+        kind: "call", call_room: room, call_kind: kind, call_name: ad || "", call_from: me
+      } } }).catch(function () {});
+    } catch (e) {}
+  }
+  function davetKaydet(from, room, kind) {
+    try { localStorage.setItem(PEND_KEY, JSON.stringify({ from: from, room: room, kind: kind, ts: Date.now() })); } catch (e) {}
+  }
+  function davetBekleyen() {
+    try {
+      var p = JSON.parse(localStorage.getItem(PEND_KEY) || "null");
+      if (!p) return null;
+      if (Date.now() - (p.ts || 0) > 60000) { localStorage.removeItem(PEND_KEY); return null; }
+      return p;
+    } catch (e) { return null; }
+  }
+  function davetTemizle() { try { localStorage.removeItem(PEND_KEY); } catch (e) {} }
+  /* uygulama bildirime dokunularak acildiysa veya gec kalan davet varsa katil */
+  async function bekleyeniAc() {
+    if (S.state !== "idle") return false;
+    var p = davetBekleyen(); if (!p || !p.room) return false;
+    try {
+      await dinle();
+      if (S.state !== "idle") { davetTemizle(); return true; }
+      if (el("cv2Wrap")) { davetTemizle(); return true; }
+      davetTemizle();
+      gelenEkran(p.room, p.kind === "video" ? "video" : "audio", "Kullanici", p.from);
+      return true;
+    } catch (e) { return false; }
+  }
   /* ---------------- dugmeleri devral ---------------- */
   function devral(e) {
     var t = e.target; if (!t || !t.closest) return;
@@ -493,10 +550,14 @@
     n++;
     dinle().then(function (ok) { if (ok || n >= 30) clearInterval(t); });
   }, 2500);
-  setTimeout(function () { dinle(); }, 800);
+  setTimeout(function () { dinle().then(function(){ try { bekleyeniAc(); } catch (e) {} }); }, 800);
+  setInterval(function () { try { if (S.state === "idle") bekleyeniAc(); } catch (e) {} }, 1500);
+  window.addEventListener("p2p-call-wake", function () { try { bekleyeniAc(); } catch (e) {} });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) { try { dinle(); bekleyeniAc(); } catch (e) {} } });
 
   window.P2PCallV2 = {
     ara: ara, bitir: bitir, dinle: dinle, cevapla: cevapla, reddet: reddet,
+    bekleyeniAc: bekleyeniAc, davetKaydet: davetKaydet, davetPush: davetPush,
     durum: function () {
       return {
         state: S.state, kind: S.kind, room: S.room,

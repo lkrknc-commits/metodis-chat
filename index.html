@@ -11,6 +11,10 @@
 <title>P2P Smart Chat</title>
 
 <style>
+/* profil ust barindan kaldirilan ikonlar: grup kur, yeni kisi ekle, davet */
+#profQuick #newGroupBtn,#profQuick #addContactBtn,#profQuick .invite-top,#profQuick .side-actions #newGroupBtn{display:none!important}
+#profQuick{display:flex;align-items:center;gap:4px;flex:1 1 auto;justify-content:flex-end}
+
 /* arama dugmeleri: renk ve aktif gorunum */
 .chat-tools .icon-btn > svg{width:20px;height:20px;display:block}
 .chat-tools #audioCallBtn{color:#22c55e;background:rgba(34,197,94,.14);border-color:rgba(34,197,94,.38)}
@@ -612,7 +616,7 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
   <script src="kanal_kontrol.js"></script>
   <script src="link_fix.js"></script>
   <script src="media_fix.js"></script>
-<script src="call_v2.js?v=calls-log-1"></script>
+<script src="call_v2.js?v=callbg-1&x=calls-log-1"></script>
   <script src="profil_ui.js?v=19"></script>
 </body>
 </html>

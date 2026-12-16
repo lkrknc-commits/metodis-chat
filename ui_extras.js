@@ -88,26 +88,25 @@
       if (lo && lo.parentNode === bar) bar.insertBefore(q, lo);
       else bar.appendChild(q);
     }
-    /* a) ust bar ikonlari */
+    /* a) ust bar ikonlari — grup kur / yeni kisi ekle tasinmaz, kaldirilir */
     var box = document.querySelector(".side-head .side-actions");
     if (box) {
-      Array.prototype.slice.call(box.querySelectorAll("button")).forEach(function (b) { q.appendChild(b); });
+      Array.prototype.slice.call(box.querySelectorAll("button")).forEach(function (b) {
+        var id = b.id || "";
+        if (id === "newGroupBtn" || id === "addContactBtn") { b.remove(); return; }
+        q.appendChild(b);
+      });
       if (!box.querySelector("button")) box.remove();
     }
-    /* b) Davet Et / Arkadaslar & Teklifler: sidebar icinde, modal disinda */
-    var side = document.querySelector(".sidebar");
-    if (side) {
-      Array.prototype.forEach.call(side.querySelectorAll("button"), function (b) {
-        if (b.closest(".modal") || b.closest(".sheet")) return;
-        if (q.contains(b)) return;
+    /* davet dugmeleri profil ust barina tasinmaz, kaldirilir */
+    var side0 = document.querySelector(".sidebar");
+    if (side0) {
+      Array.prototype.forEach.call(side0.querySelectorAll("button"), function (b) {
         var t = (b.textContent || "").trim();
-        if (/Davet/i.test(t) || /Arkada\u015Flar/i.test(t) || /Teklif/i.test(t)) {
-          b.classList.remove("invite-top");
-          b.classList.add("invite-top");
-          q.appendChild(b);
-        }
+        if (/Davet/i.test(t) && !b.closest(".modal") && !b.closest(".sheet")) b.remove();
       });
     }
+    /* b) davet / arkadaslar dugmeleri profile tasinmaz */
     return !!q.children.length;
   }
 

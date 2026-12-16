@@ -41,6 +41,18 @@
   /* Bildirime dokunma -> sohbet. cid bulunamazsa SESSIZ KALMAZ. */
   function gitSohbet(d, yedekBaslik, olayAdi, n) {
     d = d || {};
+    /* gelen arama bildirimine dokunuldu -> arama ekranini ac */
+    try {
+      var dd = (d && d.data && typeof d.data === 'object') ? d.data : d;
+      var kindv = String(dd.kind || dd.type || "");
+      if (kindv === "call" || dd.call_room || dd.room && /call/i.test(kindv)) {
+        if (window.P2PCallV2 && window.P2PCallV2.davetKaydet) {
+          window.P2PCallV2.davetKaydet(dd.sender_id || dd.call_from || "", dd.call_room || dd.room || "", dd.call_kind || "audio");
+          if (window.P2PCallV2.bekleyeniAc) { setTimeout(function(){ try { window.P2PCallV2.bekleyeniAc(); } catch(e) {} }, 600); }
+          return;
+        }
+      }
+    } catch (e) {}
     // Android data values can be JSON strings; LocalNotifications uses extra.
     function obj(x) { if (typeof x === 'string') { try { x=JSON.parse(x); } catch (_) { return {}; } } return x && typeof x==='object' && !Array.isArray(x) ? x : {}; }
     var outer=torba(obj(d),n), row=obj(outer.record), inner=obj(outer.data);
@@ -217,6 +229,16 @@
     pn.addListener("registrationError", function (e) { durum.kayit = "kayit hatasi: " + JSON.stringify(e); });
     pn.addListener("pushNotificationReceived", function (n) {
       var d = (n && n.data) || {};
+      /* gelen arama: uygulama acikken dogrudan arama ekranini ac */
+      if (String(d.kind || d.type || "") === "call" || d.call_room) {
+        try {
+          if (window.P2PCallV2 && window.P2PCallV2.davetKaydet) {
+            window.P2PCallV2.davetKaydet(d.sender_id || d.call_from || "", d.call_room || d.room || "", d.call_kind || d.video === "true" ? "video" : (d.call_kind || "audio"));
+          }
+        } catch (e) {}
+        yerelBildirim((n && n.title) || "Gelen arama", (n && n.body) || d.body || "Sizi ariyor", d);
+        return;
+      }
       yerelBildirim((n && n.title) || "Metodis Chat", (n && n.body) || d.body || "Yeni mesaj", d);
     });
     erkenDinle();
