@@ -1115,6 +1115,10 @@
         if (all[i].dataset && all[i].dataset.cid === peer) { all[i].click(); return true; }
       }
     } catch (e) {}
+    /* Liste satiri yoksa (sohbet silinmis/yeni) dogrudan sohbeti ac: varsa devam, yoksa yeni sohbet */
+    try {
+      if (typeof window.__p2pOpenChat === "function" && window.__p2pOpenChat(peer)) return true;
+    } catch (e) {}
     toastMsg("Sohbet bulunamadı", "err");
     return false;
   }
@@ -1347,14 +1351,14 @@
       st.id = "waAvCardCss";
       st.textContent =
         ".avc-bg{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center}" +
-        ".avc-card{width:4cm;height:5cm;background:#fff;border:0;border-radius:0;box-shadow:0 12px 34px rgba(0,0,0,.5);display:flex;flex-direction:column;overflow:hidden;padding:0;margin:0}" +
-        ".avc-photo{width:4cm;height:4cm;flex:0 0 4cm;position:relative;background:#1f2937;overflow:hidden;border:0;margin:0;padding:0}" +
+        ".avc-card{width:6cm;height:7.5cm;background:#fff;border:0;border-radius:0;box-shadow:0 12px 34px rgba(0,0,0,.5);display:flex;flex-direction:column;overflow:hidden;padding:0;margin:0}" +
+        ".avc-photo{width:6cm;height:6cm;flex:0 0 6cm;position:relative;background:#1f2937;overflow:hidden;border:0;margin:0;padding:0}" +
         ".avc-photo img{width:100%;height:100%;object-fit:cover;display:block;border:0;margin:0;padding:0}" +
-        ".avc-fb{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font:700 44px system-ui,sans-serif;color:#cbd5e1;background:#1f2937}" +
-        ".avc-name{position:absolute;left:6px;top:5px;right:6px;color:#fff;font:700 12px system-ui,sans-serif;text-shadow:0 1px 3px rgba(0,0,0,.9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
-        ".avc-bar{width:4cm;height:1cm;flex:0 0 1cm;background:#fff;border-radius:9px;display:flex;align-items:center;justify-content:space-around;padding:0 5px;box-sizing:border-box;border:0;margin:0}" +
-        ".avc-btn{background:none;border:0;outline:0;padding:0;margin:0;width:30px;height:30px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#22c55e}" +
-        ".avc-btn svg{width:22px;height:22px;display:block;fill:none;stroke:#22c55e;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}";
+        ".avc-fb{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font:700 66px system-ui,sans-serif;color:#cbd5e1;background:#1f2937}" +
+        ".avc-name{position:absolute;left:9px;top:7px;right:9px;color:#fff;font:700 18px system-ui,sans-serif;text-shadow:0 1px 3px rgba(0,0,0,.9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+        ".avc-bar{width:6cm;height:1.5cm;flex:0 0 1.5cm;background:#fff;border-radius:13px;display:flex;align-items:center;justify-content:space-around;padding:0 7px;box-sizing:border-box;border:0;margin:0}" +
+        ".avc-btn{background:none;border:0;outline:0;padding:0;margin:0;width:46px;height:46px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#22c55e}" +
+        ".avc-btn svg{width:33px;height:33px;display:block;fill:none;stroke:#22c55e;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}";
       document.head.appendChild(st);
     } catch (e) {}
   }
