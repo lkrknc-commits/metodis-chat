@@ -940,6 +940,13 @@
         const m = list.find(x => x.id === d.mid); if (m) { m.pinned = !!d.on; saveAll(); if (S.activeChat === (d.gid ? "g:" + d.gid : rid)) renderMessages(); }
         break;
       }
+      case "react": {
+        const rcid = d.gid ? "g:" + d.gid : rid;
+        const rl = msgs[rcid] || [];
+        const rm = rl.find(z => z.id === d.mid);
+        if (rm) { reactSet(rm, rid, d.emoji || ""); saveAll(); if (S.activeChat === rcid) renderMessages(); }
+        break;
+      }
       case "typing": if (isBlocked(rid)) break; S.typing[rid] = Date.now(); if (S.activeChat === rid) renderTyping(); break;
       case "loc": if (contacts[rid]) { contacts[rid].loc = { lat: d.lat, lng: d.lng, addr: d.addr, ts: d.ts }; save("p2p_contacts", contacts); renderAll(); if (S.activeChat === rid) renderChatHead(); } break;
       case "gcreate": {
@@ -1788,6 +1795,74 @@
   }
   function renderTyping() { renderMessages(); setTimeout(() => { if (S.typing[Object.keys(S.typing)[0]]) renderMessages(); }, 4200); }
 
+  /* ---------------- mesaj reaksiyonlari ---------------- */
+  var QUICK_REACTS = ["👍","❤️","😂","🙏"];
+  var REACT_LIST = ["👍", "👎", "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "🤎", "💔", "❣️", "💕", "💞", "💓", "💗", "💖", "💘", "💝", "😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "😊", "😇", "🙂", "🙃", "😉", "😌", "😍", "🥰", "😘", "😗", "😙", "😚", "😋", "😛", "😝", "😜", "🤪", "🤨", "🧐", "🤓", "😎", "🥸", "🤩", "🥳", "😏", "😒", "😞", "😔", "😟", "😕", "🙁", "☹️", "😣", "😖", "😫", "😩", "🥺", "😢", "😭", "😤", "😠", "😡", "🤬", "🤯", "😳", "🥵", "🥶", "😱", "😨", "😰", "😥", "😓", "🤗", "🤔", "🤭", "🤫", "🤥", "😶", "😐", "😑", "😬", "🙄", "😯", "😦", "😧", "😮", "😲", "🥱", "😴", "🤤", "😪", "😵", "🤐", "🥴", "🤢", "🤮", "🤧", "😷", "🤒", "🤕", "🤕", "🙏", "👏", "🫶", "🤝", "💪", "👊", "✊", "👌", "🤌", "🤏", "✌️", "🤞", "🤟", "🤘", "🤙", "👈", "👉", "👆", "👇", "☝️", "✋", "🤚", "🖐️", "🖖", "👋", "🙌", "👐", "🤲", "🔥", "✨", "🎉", "🎊", "💯", "✅", "❌", "⭐", "🌟", "💫", "💥", "💦", "💨", "🎈", "🎁", "🏆", "🥇", "🎯", "❤️\u200d🔥", "💬", "💭", "👀", "🧠", "💩", "💀", "👻", "🤖", "🎃", "🍀", "🌹", "🌷", "🌻", "🌸", "💐", "🎵", "🎶", "📌", "⚡", "💡", "🔔", "🔕", "🌈", "☀️"];
+  function reactSet(x, key, emoji) {
+    x.reacts = x.reacts || {};
+    Object.keys(x.reacts).forEach(function (k) {
+      var arr = x.reacts[k] || [], i = arr.indexOf(key);
+      if (i > -1) arr.splice(i, 1);
+      if (!arr.length) delete x.reacts[k];
+    });
+    if (emoji) { (x.reacts[emoji] = x.reacts[emoji] || []).push(key); }
+    if (!Object.keys(x.reacts).length) delete x.reacts;
+  }
+  function applyReaction(x, emoji) {
+    if (!x || !emoji) return;
+    var cid = S.activeChat; if (!cid) return;
+    x.reacts = x.reacts || {};
+    var mine = (x.reacts[emoji] || []).indexOf("me") >= 0;
+    var next = mine ? "" : emoji;
+    reactSet(x, "me", next);
+    saveAll(); renderMessages();
+    try {
+      if (cid.indexOf("g:") === 0) {
+        var g = groups[cid.slice(2)];
+        if (g) (g.members || []).forEach(function (m) { if (m !== P.id) sendTo(m, { t: "react", gid: g.id, mid: x.id, emoji: next, ts: Date.now() }); });
+      } else sendTo(cid, { t: "react", mid: x.id, emoji: next, ts: Date.now() });
+    } catch (e) {}
+  }
+  function reactPillsHTML(r) {
+    var h = '<div class="msg-reacts">';
+    Object.keys(r).forEach(function (k) {
+      var n = (r[k] || []).length; if (!n) return;
+      h += '<span class="react-pill" data-react="' + k + '">' + k + (n > 1 ? '<b>' + n + '</b>' : '') + '</span>';
+    });
+    return h + '</div>';
+  }
+  function reactCss() {
+    if (document.getElementById("reactCss")) return;
+    var st = document.createElement("style"); st.id = "reactCss";
+    st.textContent = ".msg-reacts{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 0}"
+      + ".react-pill{display:inline-flex;align-items:center;gap:3px;background:rgba(0,0,0,.28);border:1px solid var(--stroke,#2a3a55);border-radius:12px;padding:1px 7px;font-size:15px;line-height:22px;cursor:pointer}"
+      + ".react-pill b{font-size:11px;color:var(--fg-dim,#9fb0c8)}"
+      + ".msg-actions button[data-act='react']{font-size:15px;line-height:1}"
+      + ".msg-actions button[data-act='react-more']{font-weight:700;color:#22c55e;font-size:16px}"
+      + ".react-picker-mask{position:fixed;inset:0;background:rgba(0,0,0,.48);z-index:9999;display:flex;align-items:flex-end}"
+      + ".react-picker{background:var(--surface,#111a2c);color:var(--fg,#e6edf7);width:100%;max-height:55vh;border-radius:18px 18px 0 0;padding:10px 10px 16px;box-shadow:0 -8px 30px rgba(0,0,0,.55);display:flex;flex-direction:column}"
+      + ".rp-head{display:flex;justify-content:space-between;align-items:center;padding:2px 6px 8px;font-size:14px}"
+      + ".rp-close{background:none;border:0;color:var(--fg,#e6edf7);font-size:18px;cursor:pointer}"
+      + ".rp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:4px;overflow-y:auto;padding:2px}"
+      + ".rp-e{font-size:26px;min-height:44px;border:0;background:transparent;border-radius:10px;cursor:pointer}"
+      + ".rp-e:active{background:rgba(255,255,255,.14)}";
+    document.head.appendChild(st);
+  }
+  function openReactPicker(x) {
+    reactCss();
+    var old = document.getElementById("reactPicker"); if (old) old.remove();
+    var el = document.createElement("div"); el.id = "reactPicker"; el.className = "react-picker-mask";
+    var h = '<div class="react-picker"><div class="rp-head"><b>Reaksiyon seç</b><button type="button" class="rp-close">✕</button></div><div class="rp-grid">';
+    REACT_LIST.forEach(function (e) { h += '<button type="button" class="rp-e" data-e="' + e + '">' + e + '</button>'; });
+    el.innerHTML = h + '</div></div>';
+    document.body.appendChild(el);
+    el.addEventListener("click", function (ev) {
+      if (ev.target === el || ev.target.closest(".rp-close")) { el.remove(); return; }
+      var bt = ev.target.closest(".rp-e");
+      if (bt) { var e2 = bt.getAttribute("data-e"); el.remove(); applyReaction(x, e2); }
+    });
+  }
+  /* ---------------- mesaj çizimi ---------------- */
   function bubble(x, cm) {
     const row = document.createElement("div");
     row.className = "msg-row" + (x.me ? " me" : "") + (x.pinned ? " pinned-row" : "");
@@ -1819,9 +1894,12 @@
         esc(x.name) + '</div><div class="file-size">' + fmtSize(x.size) + '</div></div>' +
         '<a class="dl-btn" data-fid="' + x.fileId + '" download="' + esc(x.name) + '">⬇ ' + "İndir" + "</a></div>";
     }
+    if (x.reacts && Object.keys(x.reacts).length) h += reactPillsHTML(x.reacts);
     h += '<div class="meta">' + (x.ttl ? "🔥 " : "") + (x.pinned ? "📌 " : "") +
       '<span>' + hhmm(x.ts) + "</span>" + (x.me ? "<span>" + (x.pending ? "🕓" : (x.read && P.presence !== "invisible" ? '<b class="tick-blue">✓✓</b>' : '<b class="tick-gray">✓✓</b>')) + "</span>" : "") + "</div>";
     h += '<div class="msg-actions">' +
+      QUICK_REACTS.map(function (e) { return '<button data-act="react" data-emoji="' + e + '" title="Reaksiyon">' + e + '</button>'; }).join("") +
+      '<button data-act="react-more" title="Daha fazla sembol">＋</button>' +
       '<button data-act="reply" title="Yanıtla">↩</button>' +
       '<button data-act="copy" title="Kopyala">📋</button>' +
       '<button data-act="share" title="Paylaş / İlet">↗</button>' +
@@ -1830,8 +1908,10 @@
       '<button data-act="del" class="danger" title="Sil">🗑</button></div>';
     b.innerHTML = h;
     b.addEventListener("click", e => {
+      const rpl = e.target.closest("[data-react]");
+      if (rpl) { e.stopPropagation(); applyReaction(x, rpl.dataset.react); return; }
       const act = e.target.closest("[data-act]");
-      if (act) { e.stopPropagation(); msgAction(act.dataset.act, x); return; }
+      if (act) { e.stopPropagation(); msgAction(act.dataset.act, x, act.dataset.emoji || ""); return; }
       if (e.target.closest("[data-locstop]")) { e.stopPropagation(); stopLiveLocation(x, S.activeChat, false); return; }
       if (e.target.closest(".loc-card")) { openLocationMap(x); return; }
       const img = e.target.closest("img.media");
@@ -1849,7 +1929,9 @@
     return "📎";
   }
 
-  function msgAction(act, x) {
+  function msgAction(act, x, emoji) {
+    if (act === "react") { applyReaction(x, emoji); return; }
+    if (act === "react-more") { openReactPicker(x); return; }
     if (act === "reply") {
       S.replyTo = { id: x.id, who: x.me ? "Siz" : (x.senderName || "Kişi"), text: x.type === "text" ? x.text : (x.name || "dosya") };
       $("replyBar").classList.remove("hidden");
