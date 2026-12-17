@@ -751,3 +751,291 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
 })();
+
+/* ================= guncelleme bildirimi (v21) =================
+   Supabase app_versions tablosunu yoklar; carkta kirmizi sayac,
+   profil penceresinde cikis ikonunun yaninda guncelleme dugmesi.
+   Surum: APK WebView UA icinde "MetodisAPK/apk-N" (build sirasinda eklenir). */
+(function () {
+  "use strict";
+  var G = window;
+  var STORE_SEEN = "p2p_upd_seen";
+  var LANGK = ["p2p_lang","p2pLang","lang","i18n_lang","metodis_lang","dil","p2p_lang_saved"];
+  var S = { rows: [], latest: null, cur: "", update: false, count: 0, ok: false, busy: false };
+
+  function ls(k, v) { try { if (arguments.length > 1) localStorage.setItem(k, v); else return localStorage.getItem(k); } catch (e) { return null; } }
+  function ss(k, v) { try { if (arguments.length > 1) sessionStorage.setItem(k, v); else return sessionStorage.getItem(k); } catch (e) { return null; } }
+  function isTr() {
+    try {
+      for (var i = 0; i < LANGK.length; i++) { var v = ls(LANGK[i]); if (v) { return /^tr/i.test(String(v)); } }
+      var h = String(document.documentElement.getAttribute("lang") || "").toLowerCase();
+      if (h) return h.indexOf("tr") === 0;
+      return String(navigator.language || "").toLowerCase().indexOf("tr") === 0;
+    } catch (e) { return true; }
+  }
+  function T(tr, en) { return isTr() ? tr : en; }
+  function norm(v) { return String(v == null ? "" : v).trim().toLowerCase().replace(/^v/, ""); }
+  function native() { try { return !!(G.Capacitor && G.Capacitor.isNativePlatform && G.Capacitor.isNativePlatform()); } catch (e) { return false; } }
+
+  function uaVer() {
+    try { var m = String(navigator.userAgent || "").match(/MetodisAPK\/([A-Za-z0-9._-]+)/); return m ? m[1] : ""; } catch (e) { return ""; }
+  }
+  function curVersion() {
+    return new Promise(function (resolve) {
+      var done = false;
+      function fin(v) { if (done) return; done = true; resolve(String(v || "").trim()); }
+      try {
+        var P = G.Capacitor && G.Capacitor.Plugins && G.Capacitor.Plugins.App;
+        if (P && typeof P.getInfo === "function") {
+          P.getInfo().then(function (info) { fin((info && info.version) || uaVer()); }, function () { fin(uaVer()); });
+          setTimeout(function () { fin(uaVer()); }, 1200);
+          return;
+        }
+      } catch (e) {}
+      fin(uaVer());
+    });
+  }
+
+  function token() {
+    try {
+      for (var k in localStorage) {
+        if (/^sb-.*-auth-token$/.test(k)) {
+          var raw = localStorage.getItem(k), o = null;
+          try { o = JSON.parse(raw); } catch (e) {}
+          if (o && typeof o === "object") {
+            if (o.access_token) return o.access_token;
+            if (o.currentSession && o.currentSession.access_token) return o.currentSession.access_token;
+          }
+        }
+      }
+    } catch (e) {}
+    return "";
+  }
+  function sbClient() {
+    try {
+      var C = G.P2PCloud;
+      if (C) {
+        if (typeof C.client === "function") { var x = C.client(); if (x && x.from) return x; }
+        if (C.client && C.client.from) return C.client;
+        if (C.sb && C.sb.from) return C.sb;
+        if (C.supabase && C.supabase.from) return C.supabase;
+      }
+    } catch (e) {}
+    return null;
+  }
+  function viaClient(cols) {
+    var cl = sbClient();
+    if (!cl || !cl.from) return Promise.resolve([]);
+    return cl.from("app_versions").select(cols).order("created_at", { ascending: false }).limit(30).then(function (r) {
+      if (r && r.error) throw r.error;
+      return (r && r.data) || [];
+    });
+  }
+  function fetchRows() {
+    var C = G.P2P_CONFIG || {};
+    var cols = "id,version,url,notes,force_update,is_current,created_at";
+    var t = token();
+    if (C.url && C.anonKey && t) {
+      var u = C.url + "/rest/v1/app_versions?select=" + cols + "&order=created_at.desc&limit=30";
+      return fetch(u, { headers: { apikey: C.anonKey, Authorization: "Bearer " + t, Accept: "application/json" }, cache: "no-store" })
+        .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+        .then(function (j) { return Array.isArray(j) ? j : []; })
+        .catch(function () { return viaClient(cols); });
+    }
+    return viaClient(cols);
+  }
+
+  function compute() {
+    var rows = S.rows || [], i;
+    S.latest = null; S.update = false; S.count = 0;
+    if (!rows.length) { S.ok = false; return; }
+    var latest = null;
+    for (i = 0; i < rows.length; i++) if (rows[i] && rows[i].is_current) { latest = rows[i]; break; }
+    if (!latest) latest = rows[0];
+    S.latest = latest; S.ok = true;
+    if (!native()) { S.update = false; S.count = 0; return; }
+    var cur = norm(S.cur), ln = norm(latest.version);
+    if (!ln) { S.update = false; S.count = 0; return; }
+    if (!cur) { S.update = true; S.count = 1; return; }
+    if (cur === ln) { S.update = false; S.count = 0; return; }
+    var idx = -1;
+    for (i = 0; i < rows.length; i++) if (norm(rows[i].version) === cur) { idx = i; break; }
+    S.update = true;
+    S.count = idx > 0 ? idx : 1;
+    if (S.count > 9) S.count = 9;
+  }
+
+  function seenVal() { return ls(STORE_SEEN) || ""; }
+  function markSeen() {
+    if (S.latest && S.latest.version) ls(STORE_SEEN, String(S.latest.version));
+    renderBadge();
+  }
+
+  function ensureBadge() {
+    var gb = document.getElementById("gearBtn");
+    if (!gb) return null;
+    var b = document.getElementById("gearUpd");
+    if (!b) {
+      b = document.createElement("span");
+      b.id = "gearUpd"; b.className = "hidden";
+      gb.appendChild(b);
+      if (!gb.__updHook) {
+        gb.__updHook = 1;
+        gb.addEventListener("click", function () { try { markSeen(); } catch (e) {} }, true);
+      }
+    }
+    return b;
+  }
+  function renderBadge() {
+    var b = ensureBadge();
+    if (!b) return;
+    var show = !!(S.ok && S.update && S.latest && String(S.latest.version) !== String(seenVal()));
+    if (show) {
+      b.textContent = S.count >= 9 ? "9+" : String(S.count || 1);
+      b.classList.remove("hidden");
+    } else {
+      b.classList.add("hidden"); b.textContent = "";
+    }
+  }
+
+  function iconSvg() {
+    return '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3v11"/>' +
+      '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7.5 10.5 12 15l4.5-4.5"/>' +
+      '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4.5 19h15"/></svg>';
+  }
+  function ensureBtn() {
+    var m = document.getElementById("profileModal");
+    if (!m) return null;
+    var head = m.querySelector(".sheet-head");
+    if (!head) return null;
+    var b = document.getElementById("pfUpdate");
+    if (!b) {
+      b = document.createElement("button");
+      b.id = "pfUpdate"; b.type = "button";
+      b.innerHTML = iconSvg() + '<span id="pfUpdTxt"></span>';
+      b.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); onUpdateClick(); });
+      var pw = document.getElementById("pfPower");
+      if (pw && pw.parentNode === head) head.insertBefore(b, pw);
+      else {
+        var cls = head.querySelector("[data-close]") || head.querySelector("button");
+        if (cls && cls.parentNode === head) head.insertBefore(b, cls); else head.appendChild(b);
+      }
+    } else {
+      var pw2 = document.getElementById("pfPower");
+      if (pw2 && pw2.parentNode === head && b.nextSibling !== pw2) head.insertBefore(b, pw2);
+    }
+    return b;
+  }
+  function renderBtn() {
+    var b = ensureBtn();
+    if (!b) return;
+    var t = document.getElementById("pfUpdTxt");
+    if (!t) { t = document.createElement("span"); t.id = "pfUpdTxt"; b.appendChild(t); }
+    if (S.ok && S.update) {
+      b.classList.add("upd-avail");
+      var v = (S.latest && S.latest.version) || "";
+      var label = T("App : Güncelle", "App : Update");
+      var suffix = v ? (v.length <= 14 ? v : String(S.count || 1)) : String(S.count || 1);
+      t.textContent = label + " (" + suffix + ")";
+      b.title = T("Yeni güncelleme mevcut: ", "Update available: ") + v;
+      b.setAttribute("aria-label", b.title);
+    } else {
+      b.classList.remove("upd-avail");
+      t.textContent = T("Güncelleme", "Update");
+      b.title = T("Güncellemeyi kontrol et", "Check for updates");
+    }
+  }
+
+  function popup(msg) {
+    var o = document.getElementById("pfUpdPop");
+    if (!o) {
+      o = document.createElement("div");
+      o.id = "pfUpdPop"; o.className = "hidden";
+      o.innerHTML = '<div class="u-card"><div id="pfUpdPopMsg"></div><button type="button" id="pfUpdPopOk">Tamam</button></div>';
+      document.body.appendChild(o);
+      o.addEventListener("click", function (e) {
+        if (e.target === o || (e.target && e.target.id === "pfUpdPopOk")) {
+          e.preventDefault(); e.stopPropagation(); o.classList.add("hidden");
+        }
+      });
+    }
+    var m = document.getElementById("pfUpdPopMsg"); if (m) m.textContent = msg;
+    var k = document.getElementById("pfUpdPopOk"); if (k) k.textContent = T("Tamam", "OK");
+    o.classList.remove("hidden");
+  }
+
+  function openUrl(u) {
+    try {
+      var a = document.createElement("a");
+      a.href = u; a.target = "_blank"; a.rel = "noopener";
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { try { a.remove(); } catch (e) {} }, 500);
+    } catch (e) { try { G.open(u, "_blank"); } catch (x) {} }
+  }
+
+  function onUpdateClick() {
+    if (S.ok && S.update && S.latest && S.latest.url) {
+      try { markSeen(); } catch (e) {}
+      openUrl(S.latest.url);
+      return;
+    }
+    if (S.ok && S.update && S.latest && !S.latest.url) {
+      popup(T("Güncelleme bağlantısı yayınlanmamış. Lütfen daha sonra tekrar deneyin.", "Update link not published yet. Please try again later."));
+      return;
+    }
+    check(true).then(function () {
+      if (S.ok && S.update && S.latest && S.latest.url) {
+        popup(T("Yeni güncelleme bulundu: ", "New update found: ") + S.latest.version);
+        return;
+      }
+      if (S.ok && !S.update) popup(T("Uygulamanız zaten son sürüm.", "Your app is already up to date."));
+      else popup(T("Sürüm bilgisi alınamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.", "Could not fetch version info. Check your connection and try again."));
+    });
+  }
+
+  function notify() {
+    if (!(S.ok && S.update && S.latest)) return;
+    var v = String(S.latest.version || "");
+    if (ss("p2p_upd_notified") === v) return;
+    ss("p2p_upd_notified", v);
+    var el = document.getElementById("pfUpdToast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "pfUpdToast";
+      document.body.appendChild(el);
+    }
+    el.textContent = T("🔔 Yeni güncelleme: ", "🔔 New update: ") + v + T(" — Profil (⚙) > Güncelle", " — Profile (⚙) > Update");
+    el.classList.add("show");
+    clearTimeout(el.__t);
+    el.__t = setTimeout(function () { el.classList.remove("show"); }, 8000);
+  }
+
+  function refreshView() { try { renderBadge(); renderBtn(); } catch (e) {} }
+
+  function check(force) {
+    if (S.busy) return Promise.resolve();
+    S.busy = true;
+    return curVersion().then(function (v) {
+      if (v) S.cur = v;
+      return fetchRows();
+    }).then(function (rows) {
+      S.rows = rows || [];
+      compute(); refreshView();
+      if (S.update) notify();
+    }).catch(function () {}).then(function () { S.busy = false; });
+  }
+
+  function start() {
+    refreshView();
+    setTimeout(function () { check(true); }, 1500);
+    setInterval(function () { check(false); }, 60000);
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") { refreshView(); check(true); } });
+    G.addEventListener("online", function () { check(true); });
+    setInterval(function () { try { ensureBadge(); ensureBtn(); } catch (e) {} }, 1500);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+  G.P2PUpdate = { check: check, state: function () { return S; } };
+})();
+

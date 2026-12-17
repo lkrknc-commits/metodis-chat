@@ -36,6 +36,24 @@
 #gearBtn:active{transform:scale(.92)}
 .side-head > #gearBtn{flex:0 0 auto!important;margin-left:auto!important;display:inline-grid!important}
 </style>
+<style>
+/* guncelleme rozeti + profil guncelleme dugmesi (v21) */
+#gearBtn{position:relative!important}
+#gearUpd{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;line-height:17px;text-align:center;border:2px solid #0b1220;box-shadow:0 0 0 2px rgba(239,68,68,.35);z-index:5;pointer-events:none;box-sizing:content-box}
+#gearUpd.hidden{display:none!important}
+#pfUpdate{height:36px;min-width:36px;max-width:178px;border-radius:18px;display:inline-flex;align-items:center;gap:6px;padding:0 11px;background:rgba(148,163,184,.12);border:1px solid rgba(148,163,184,.45);color:#e8eef4;font-size:12px;font-weight:700;cursor:pointer;margin-right:6px;white-space:nowrap;flex:0 0 auto}
+#pfUpdate svg{width:16px;height:16px;display:block;flex:0 0 auto}
+#pfUpdate #pfUpdTxt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pfUpdate.upd-avail{color:#ef4444!important;border-color:rgba(239,68,68,.65)!important;background:rgba(239,68,68,.14)!important;animation:pfUpdPulse 1.6s infinite}
+#pfUpdate:active{transform:scale(.95)}
+@keyframes pfUpdPulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.35)}50%{box-shadow:0 0 0 5px rgba(239,68,68,0)}}
+#pfUpdPop{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55)}
+#pfUpdPop.hidden{display:none!important}
+#pfUpdPop .u-card{background:#131c2e;color:#e8eef4;border:1px solid #2a3a55;border-radius:14px;padding:18px 20px;max-width:300px;width:82%;text-align:center;font-size:14px;line-height:1.45}
+#pfUpdPop .u-card button{margin-top:14px;background:#2563eb;color:#fff;border:0;border-radius:10px;padding:9px 20px;font-weight:700;cursor:pointer}
+#pfUpdToast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);max-width:calc(100% - 28px);background:#1b2437;color:#fff;border:1px solid rgba(239,68,68,.65);box-shadow:0 10px 30px rgba(0,0,0,.45);border-radius:14px;padding:12px 16px;font-size:13px;font-weight:600;line-height:1.35;z-index:99990;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;text-align:center}
+#pfUpdToast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
 </head>
 <body data-theme="dark">
 <script>(function(){try{var K=["p2p_lang","p2pLang","lang","i18n_lang","metodis_lang","dil","p2p_lang_saved"],L=null,S=false,i,v;
@@ -630,7 +648,7 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
   <script src="link_fix.js"></script>
   <script src="media_fix.js"></script>
 <script src="call_v2.js?v=call-2"></script>
-  <script src="profil_ui.js?v=20"></script>
+  <script src="profil_ui.js?v=21"></script>
   <script src="rehber_tab.js?v=7"></script>
 </body>
 </html>

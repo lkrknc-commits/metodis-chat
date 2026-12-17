@@ -38,6 +38,20 @@ jobs:
         working-directory: apk-hazir
         run: npm install --no-audit --no-fund
 
+      - name: APK surum etiketi (WebView UA)
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, os
+          p = pathlib.Path("apk-hazir/capacitor.config.json")
+          cfg = json.loads(p.read_text(encoding="utf-8"))
+          ver = "apk-" + os.environ.get("GITHUB_RUN_NUMBER", "0")
+          ua = (cfg.get("appendUserAgent") or "").strip()
+          if "MetodisAPK/" not in ua:
+              ua = (ua + " MetodisAPK/" + ver).strip()
+          cfg["appendUserAgent"] = ua
+          p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+          print("UA:", cfg["appendUserAgent"])
+          PY
       - name: Android platformunu olustur
         working-directory: apk-hazir
         run: |
@@ -515,6 +529,20 @@ jobs:
           PY
           ls -l android/app/google-services.json
 
+      - name: APK versionName yaz
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, os
+          p = pathlib.Path("apk-hazir/android/app/build.gradle")
+          s = p.read_text(encoding="utf-8")
+          rn = os.environ.get("GITHUB_RUN_NUMBER", "0")
+          ver = "apk-" + rn
+          s = re.sub(r'versionName\s+"[^"]*"', 'versionName "%s"' % ver, s)
+          s = re.sub(r"versionName\s+'[^']*'", "versionName '%s'" % ver, s)
+          s = re.sub(r'versionCode\s+\d+', 'versionCode %s' % rn, s)
+          p.write_text(s, encoding="utf-8")
+          print("surum:", ver, "| versionName OK" if ver in s else "EKSIK")
+          PY
       - name: APK derle
         working-directory: apk-hazir/android
         run: ./gradlew assembleRelease --no-daemon --stacktrace
