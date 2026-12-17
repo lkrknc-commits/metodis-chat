@@ -1010,7 +1010,8 @@
         const list = msgs[cid] = msgs[cid] || [];
         let m = list.find(x => x.id === d.mid);
         if (!m) { m = { id: d.mid, me: false, senderId: rid, type: "loc", live: true, ts: d.ts || Date.now(), liveUntil: d.liveUntil }; list.push(m); }
-        m.lat = d.lat; m.lng = d.lng; m.addr = d.addr; m.live = Date.now() < (d.liveUntil || 0);
+        if (d.once) { m.once = true; m.live = false; }
+        m.lat = d.lat; m.lng = d.lng; m.addr = d.addr; if (!d.once) m.live = Date.now() < (d.liveUntil || 0);
         saveAll(); if (S.activeChat === cid) renderMessages();
         break;
       }
@@ -1873,14 +1874,23 @@
     if (cm.isGroup && !x.me) h += '<div class="sender">' + esc(x.senderName || "Üye") + "</div>";
     if (x.reply) h += '<div class="quote"><b>' + esc(x.reply.who || "") + "</b><span>" + esc((x.reply.text || "").slice(0, 90)) + "</span></div>";
     if (x.type === "loc") {
+      const isOnce = !!x.once || (!x.live && !x.expiresAt);
       const left = x.live && x.expiresAt ? fmtLeft(x.expiresAt - Date.now()) : "";
-      h += '<div class="loc-card" data-loc="1"><div class="loc-map">📍</div><div class="loc-body">' +
-        '<div class="loc-title">📍 Canlı Konum' +
-          (x.live ? ' <span class="loc-live">Canlı</span>' : ' <span class="loc-ended">Sonlandı</span>') +
-          (left ? ' <span class="loc-left">Kalan: ' + left + '</span>' : "") + '</div>' +
-        '<div class="loc-addr">' + esc(x.addr || "") + '</div>' +
-        (x.live && x.mine ? '<button class="loc-stop" data-locstop="1">⏹️ Konum Paylaşımını Durdur</button>' : "") +
-        '</div></div>';
+      if (isOnce) {
+        h += '<div class="loc-card loc-once" data-loc="1" data-once="1"><div class="loc-map">🗺️</div><div class="loc-body">' +
+          '<div class="loc-title">📍 Konum</div>' +
+          '<div class="loc-addr">' + esc(x.addr || (x.lat != null ? Number(x.lat).toFixed(5) + ", " + Number(x.lng).toFixed(5) : "")) + '</div>' +
+          '<div class="loc-hint">Haritada açmak için dokun</div>' +
+          '</div></div>';
+      } else {
+        h += '<div class="loc-card" data-loc="1"><div class="loc-map">📍</div><div class="loc-body">' +
+          '<div class="loc-title">📍 Canlı Konum' +
+            (x.live ? ' <span class="loc-live">Canlı</span>' : ' <span class="loc-ended">Sonlandı</span>') +
+            (left ? ' <span class="loc-left">Kalan: ' + left + '</span>' : "") + '</div>' +
+          '<div class="loc-addr">' + esc(x.addr || "") + '</div>' +
+          (x.live && x.mine ? '<button class="loc-stop" data-locstop="1">⏹️ Konum Paylaşımını Durdur</button>' : "") +
+          '</div></div>';
+      }
     }
     else if (x.type === "status") h += statusCardHTML(x);
     else if (x.deleted) h += '<div class="txt deleted-msg">🚫 Bu mesaj silindi</div>';
@@ -1913,7 +1923,7 @@
       const act = e.target.closest("[data-act]");
       if (act) { e.stopPropagation(); msgAction(act.dataset.act, x, act.dataset.emoji || ""); return; }
       if (e.target.closest("[data-locstop]")) { e.stopPropagation(); stopLiveLocation(x, S.activeChat, false); return; }
-      if (e.target.closest(".loc-card")) { openLocationMap(x); return; }
+      if (e.target.closest(".loc-card")) { if (x.once || (!x.live && !x.expiresAt)) { e.stopPropagation(); openInMapApp(x.lat, x.lng, x.addr); return; } openLocationMap(x); return; }
       const img = e.target.closest("img.media");
       if (img && img.src) { $("lbImg").src = img.src; $("lightbox").classList.remove("hidden"); }
     });
@@ -2479,6 +2489,70 @@
     });
   }
   setInterval(tickLocLabels, 1000);
+  function composerCss() {
+    if (document.getElementById("composerCss")) return;
+    const st = document.createElement("style"); st.id = "composerCss";
+    st.textContent = `.composer{overflow:visible!important}
+.plus-wrap{position:relative;display:flex;align-items:center;flex:0 0 auto}
+.plus-btn{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(34,197,94,.16);border:1px solid rgba(34,197,94,.45);color:#22c55e;padding:0;cursor:pointer}
+.plus-btn svg{width:24px;height:24px;display:block}
+.plus-btn:active{transform:scale(.94)}
+.plus-menu{position:absolute;left:0;bottom:calc(100% + 10px);z-index:60;display:flex;flex-direction:column;gap:4px;min-width:190px;padding:8px;border-radius:16px;background:#131c2e;border:1px solid #2a3a55;box-shadow:0 12px 34px rgba(0,0,0,.5)}
+.plus-menu.hidden{display:none}
+.pm-item{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border-radius:12px;border:0;background:transparent;color:#e6edf7;font:inherit;font-size:14px;cursor:pointer;text-align:left}
+.pm-item:active{background:rgba(255,255,255,.09)}
+.pm-ico{font-size:18px;line-height:1;width:22px;text-align:center}
+.pm-lbl{white-space:nowrap}
+.input-wrap{position:relative}
+.input-wrap #msgInput{padding-right:42px!important}
+.mic-wifi{position:absolute;right:5px;bottom:5px;width:34px;height:34px;border:0;border-radius:50%;background:transparent;color:#8b97a8;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;transition:color .15s,transform .15s;z-index:2}
+.mic-wifi svg{width:22px;height:22px;display:block}
+.mic-wifi.rec-on{color:#22c55e;animation:recPulse 1s infinite}
+.mic-wifi.rec-ready{color:#22c55e;background:rgba(34,197,94,.18)}
+@keyframes recPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.15)}}
+.loc-hint{font-size:11px;color:#9fb0c8;margin-top:4px}
+.loc-once .loc-map{background:rgba(34,197,94,.12)}`;
+    document.head.appendChild(st);
+  }
+  function openInMapApp(lat, lng, label) {
+    if (lat == null || lng == null || isNaN(lat) || isNaN(lng)) return toast("Konum yok", "err");
+    const q = Number(lat).toFixed(6) + "," + Number(lng).toFixed(6);
+    const geo = "geo:" + q + "?q=" + q + (label ? "(" + encodeURIComponent(label) + ")" : "");
+    const web = "https://www.google.com/maps?q=" + q;
+    const native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    if (native) {
+      try { window.open(geo, "_system"); return; } catch (e) {}
+      try { const a = document.createElement("a"); a.href = geo; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); } catch (e) {}
+      setTimeout(() => { try { window.open(web, "_system"); } catch (e) {} }, 700);
+    } else {
+      try { window.open(web, "_blank"); } catch (e) {}
+    }
+  }
+  function sendMapLocation() {
+    const cid = S.activeChat; if (!cid) return;
+    if (!navigator.geolocation) return toast("Konum desteklenmiyor", "err");
+    toast("Konum alınıyor…");
+    navigator.geolocation.getCurrentPosition(async pos => {
+      const lat = pos.coords.latitude, lng = pos.coords.longitude;
+      let addr = "";
+      try { addr = await reverseGeo(lat, lng); } catch (e) {}
+      if (!addr) addr = lat.toFixed(5) + ", " + lng.toFixed(5);
+      const id = uid(), ts = Date.now();
+      const reply = S.replyTo ? { who: S.replyTo.who, text: S.replyTo.text } : null;
+      const payload = { id, me: true, type: "loc", once: true, live: false, lat, lng, addr, ts, reply };
+      const recips = chatRecipients(cid);
+      const gm = cid.indexOf("g:") === 0;
+      if (gm) { try { ensureConnForGroup(recips); } catch (e) {} }
+      recips.forEach(r => {
+        if (!gm && !online(r)) return;
+        if (gm) { const g = groups[cid.slice(2)]; if (!g) return; sendTo(r, { t: "loc-card", gid: g.id, gname: g.name, gavatar: g.avatar, members: g.members, from: P.id, mid: id, lat, lng, addr, ts, once: true }); }
+        else sendTo(r, { t: "loc-card", mid: id, lat, lng, addr, ts, once: true });
+      });
+      pushMsg(cid, payload);
+      hideReply();
+      toast("Konum gönderildi", "ok");
+    }, err => { toast(T("locDenied") || "Konum alınamadı", "err"); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 });
+  }
   function openLocationMap(x) {
     if (x.lat == null) return toast("Konum henüz alınmadı", "err");
     const l = mapLinks(x.lat, x.lng);
@@ -3552,7 +3626,8 @@
     });
 
     // besteci
-    $("sendBtn").onclick = sendText;
+    var _pv = { rec: null, chunks: [], pending: null };
+    $("sendBtn").onclick = () => { if (_pv.pending) { sendVoiceNow(); return; } sendText(); };
     $("msgInput").addEventListener("keydown", e => {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendText(); }
       else { const c = S.activeChat; if (c && Date.now() - (S.typing["_me_" + c] || 0) > 1500) { S.typing["_me_" + c] = Date.now(); if (c.indexOf("g:") < 0) sendTo(c, { t: "typing" }); } }
@@ -3560,7 +3635,17 @@
     $("msgInput").addEventListener("input", e => {
       const el = e.target; el.style.height = "auto"; el.style.height = Math.min(132, el.scrollHeight) + "px";
     });
-    $("attachBtn").onclick = () => $("fileInput").click();
+    composerCss();
+    function closePlusMenu() { const pm = $("composerPlusMenu"); if (pm) pm.classList.add("hidden"); }
+    (function initPlusMenu() {
+      const pb = $("composerPlusBtn"), pm = $("composerPlusMenu");
+      if (pb && pm) pb.onclick = e => { e.stopPropagation(); pm.classList.toggle("hidden"); };
+      document.addEventListener("click", e => { if (!e.target.closest(".plus-wrap")) closePlusMenu(); });
+    })();
+    $("attachBtn").onclick = () => { closePlusMenu(); $("fileInput").click(); };
+    if ($("locPinBtn")) $("locPinBtn").onclick = () => { closePlusMenu(); openLocationDuration(); };
+    if ($("scheduleBtn")) $("scheduleBtn").onclick = () => { closePlusMenu(); openScheduleModal(); };
+    if ($("mapLocBtn")) $("mapLocBtn").onclick = () => { closePlusMenu(); sendMapLocation(); };
     $("fileInput").onchange = e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) sendFiles(f); };
     $("replyCancel").onclick = hideReply;
 
@@ -3577,26 +3662,49 @@
       if (files.length) { e.preventDefault(); sendFiles(files); }
     });
 
-    // ses kaydı
-    let rec = null, chunks = [];
-    $("recordBtn").onclick = async () => {
-      if (rec && rec.state === "recording") { rec.stop(); return; }
+    // ses kaydı (wifi simgesi: gri → kayıtta yeşil → durunca gönder ile yolla)
+    function recWifiSet(state) {
+      const b = $("recWifiBtn"); if (!b) return;
+      b.classList.toggle("rec-on", state === "rec");
+      b.classList.toggle("rec-ready", state === "ready");
+      b.title = state === "rec" ? "Kaydı durdur" : (state === "ready" ? "Ses kaydı hazır — Gönder'e bas" : "Sesli mesaj");
+      b.setAttribute("aria-label", b.title);
+    }
+    function stopRecNow() { if (_pv.rec && _pv.rec.state === "recording") { try { _pv.rec.stop(); } catch (e) {} } }
+    function sendVoiceNow() {
+      const p = _pv.pending; if (!p) return;
+      _pv.pending = null; recWifiSet("idle");
+      if (S.activeChat !== p.cid) { toast("Sohbet değişti, ses kaydı gönderilmedi", "err"); return; }
+      sendFiles([p.file]);
+      const ta = $("msgInput");
+      if (ta && ta.value.trim()) setTimeout(() => { try { sendText(); } catch (e) {} }, 0);
+    }
+    if ($("recWifiBtn")) $("recWifiBtn").onclick = async () => {
       if (!S.activeChat) return;
+      if (_pv.rec && _pv.rec.state === "recording") { stopRecNow(); return; }
+      if (_pv.pending) { _pv.pending = null; recWifiSet("idle"); toast("Ses kaydı iptal edildi", "ok"); return; }
       let stream;
-      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { return toast(T("recDenied"), "err"); }
-      chunks = [];
-      rec = new MediaRecorder(stream);
-      rec.ondataavailable = ev => { if (ev.data && ev.data.size) chunks.push(ev.data); };
-      rec.onstop = () => {
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { return toast(T("recDenied") || "Mikrofon izni yok", "err"); }
+      _pv.chunks = [];
+      let r;
+      try { r = new MediaRecorder(stream); } catch (e) { stream.getTracks().forEach(t => t.stop()); return toast("Kayıt başlatılamadı", "err"); }
+      _pv.rec = r;
+      const cid = S.activeChat;
+      r.ondataavailable = ev => { if (ev.data && ev.data.size) _pv.chunks.push(ev.data); };
+      r.onstop = () => {
         stream.getTracks().forEach(t => t.stop());
-        const type = rec.mimeType || "audio/webm";
+        const type = r.mimeType || "audio/webm";
         const ext = type.indexOf("ogg") > -1 ? "ogg" : type.indexOf("mp4") > -1 ? "m4a" : "webm";
-        $("recordBtn").textContent = "🎤"; $("recordBtn").classList.remove("off");
-        sendFiles([new File(chunks, "ses-" + Date.now() + "." + ext, { type })]);
+        const blob = new Blob(_pv.chunks, { type });
+        _pv.chunks = [];
+        if (!blob.size) { recWifiSet("idle"); return toast("Kayıt boş", "err"); }
+        _pv.pending = { file: new File([blob], "ses-" + Date.now() + "." + ext, { type }), cid };
+        recWifiSet("ready");
+        toast("Ses kaydı hazır — göndermek için ➤");
       };
-      rec.start();
-      $("recordBtn").textContent = "⏹"; $("recordBtn").classList.add("off");
-      toast(T("recStart"));
+      r.start();
+      recWifiSet("rec");
+      toast((T("recStart") || "Kayıt başladı"));
     };
 
     // görüşme
