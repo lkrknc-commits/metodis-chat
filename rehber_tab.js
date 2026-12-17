@@ -1,12 +1,11 @@
-
-/* rehber_tab.js  v5  ·  4. ALT SEKME: Sohbetler | Durum | Aramalar | Rehber */
+/* rehber_tab.js  v6  ·  4. ALT SEKME: Sohbetler | Durum | Aramalar | Rehber */
 (function () {
   "use strict";
-  var SURUM = "5";
+  var SURUM = "6";
   var $ = function (id) { return document.getElementById(id); };
   function toast(m, k) { try { if (typeof window.toast === "function") return window.toast(m, k); } catch (e) {} console.log("[rehber]", m); }
 
-  var kayit = [], yukleniyor = false;
+  var kayit = [], yukleniyor = false, sonOkuma = 0, izinSoruldu = false, sekme = "rehber";
 
   function norm(raw) {
     try { if (window.P2PInvite && window.P2PInvite.normPhone) { var v = window.P2PInvite.normPhone(raw); if (v) return v; } } catch (e) {}
@@ -15,6 +14,7 @@
   }
   function anahtar(t) { var d = String(t || "").replace(/[^0-9]/g, ""); return d.length > 10 ? d.slice(-10) : d; }
   function durum(m) { var d = $("rbDurum"); if (d) d.textContent = m || ""; }
+  function listeSirala(a, b) { return (b.uid ? 1 : 0) - (a.uid ? 1 : 0) || String(a.ad || "").localeCompare(String(b.ad || "")); }
 
   function stilEkle() {
     if ($("rbStil")) return;
@@ -22,13 +22,16 @@
     s.textContent = [
       "#rbOverlay{position:fixed;left:0;right:0;top:0;display:none;flex-direction:column;background:#0b1220;z-index:65}",
       "#rbOverlay.on{display:flex}",
-      ".rb-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid rgba(255,255,255,.08)}",
-      ".rb-title{flex:1;font-size:15px;font-weight:700;color:#e6edf7}",
-      ".rb-x{width:32px;height:32px;border-radius:9px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:#e6edf7;font-size:14px}",
-      ".rb-ara{margin:10px 12px 8px;padding:9px 11px;border-radius:10px;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.05);color:#e6edf7;font-size:13px}",
+      ".rb-ara{margin:10px 12px 6px;padding:9px 11px;border-radius:10px;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.05);color:#e6edf7;font-size:13px}",
+      ".rb-tabs{display:flex;gap:8px;padding:0 12px 6px}",
+      ".rb-tabs button{flex:1;padding:8px 6px;border-radius:9px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:#9aa9c2;font-size:12.5px;font-weight:600}",
+      ".rb-tabs button.on{background:rgba(34,197,94,.16);border-color:rgba(34,197,94,.45);color:#4ade80}",
       ".rb-tools{display:flex;gap:6px;padding:0 12px 8px}",
-      ".rb-tools button{flex:1;padding:9px;border-radius:9px;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.05);color:#e6edf7;font-size:12.5px}",
+      ".rb-tools button{flex:1;padding:9px 4px;border-radius:9px;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.05);color:#e6edf7;font-size:12px}",
       ".rb-tools button:active{transform:scale(.98)}",
+      ".rb-ekle{display:none;flex-direction:column;gap:6px;padding:10px 12px 10px;border-top:1px solid rgba(255,255,255,.08)}",
+      ".rb-ekle.on{display:flex}",
+      ".rb-ekle input{padding:9px 11px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:#e6edf7;font-size:13px}",
       ".rb-durum{font-size:11.5px;color:#9aa9c2;padding:0 14px 6px;min-height:15px;line-height:1.4}",
       ".rb-list{list-style:none;margin:0;padding:0 8px 20px;overflow-y:auto;flex:1;min-height:0}",
       ".rb-item{display:flex;align-items:center;gap:9px;padding:9px 8px;border-radius:10px}",
@@ -38,13 +41,13 @@
       ".rb-tx{flex:1;min-width:0}",
       ".rb-ad{font-size:13.5px;font-weight:600;color:#e6edf7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
       ".rb-alt{font-size:11.5px;color:#9aa9c2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-      ".rb-app{font-size:10px;font-weight:700;color:#22c55e;border:1px solid rgba(34,197,94,.45);border-radius:6px;padding:1px 5px;margin-left:4px;vertical-align:middle}",
-      ".rb-act{display:flex;gap:5px;flex:0 0 auto}",
-      ".rb-act button{width:32px;height:32px;border-radius:9px;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.05);color:#e6edf7;font-size:14px;line-height:1}",
+      ".rb-act{display:flex;gap:10px;flex:0 0 auto;margin-left:4px}",
+      ".rb-act button{width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.05);color:#e6edf7;font-size:15px;line-height:1}",
       ".rb-act button.c{color:#3b82f6;border-color:rgba(59,130,246,.4)}",
       ".rb-act button.g{color:#22c55e;border-color:rgba(34,197,94,.45)}",
       ".rb-act button.v{color:#3b82f6;border-color:rgba(59,130,246,.4)}",
-      ".rb-bos{padding:22px 16px;text-align:center;color:#9aa9c2;font-size:12.5px;line-height:1.7}"
+      ".rb-bos{padding:22px 16px;text-align:center;color:#9aa9c2;font-size:12.5px;line-height:1.7}",
+      "#caAdd{display:none!important}"
     ].join("");
     document.head.appendChild(s);
   }
@@ -60,8 +63,24 @@
     var ov = document.createElement("div"); ov.id = "rbOverlay";
     ov.innerHTML =
       '<input class="rb-ara" id="rbAra" placeholder="Rehberde ara" />' +
-      '<div class="rb-tools"><button id="rbYukle">\uD83D\uDCC7 Rehberden Y\u00FCkle</button>' +
-      '<button id="rbDavet">\u2709\uFE0F Davet</button></div>' +
+      '<div class="rb-tabs">' +
+        '<button id="rbSekRehber" class="on">\uD83D\uDC65 Rehber</button>' +
+        '<button id="rbSekApp">\uD83D\uDCF1 App Kullananlar</button>' +
+      '</div>' +
+      '<div class="rb-tools">' +
+        '<button id="rbYukle">\uD83D\uDCC7 Rehberden Y\u00FCkle</button>' +
+        '<button id="rbEkle">\u2795 Ki\u015Fi Ekle</button>' +
+      '</div>' +
+      '<div class="rb-ekle" id="rbEkleBox">' +
+        '<input id="rbEkAd" placeholder="Ad" maxlength="40" />' +
+        '<input id="rbEkSoyad" placeholder="Soyad" maxlength="40" />' +
+        '<input id="rbEkTel" placeholder="Telefon (+90 5xx xxx xx xx)" inputmode="tel" maxlength="22" />' +
+        '<div class="rb-tools" style="padding:0">' +
+          '<button id="rbEkKaydet">\uD83D\uDCBE Kaydet</button>' +
+          '<button id="rbEkIptal">Vazge\u00E7</button>' +
+        '</div>' +
+        '<div class="rb-durum" id="rbEkDurum"></div>' +
+      '</div>' +
       '<div class="rb-durum" id="rbDurum"></div>' +
       '<ul class="rb-list" id="rbList"></ul>';
     document.body.appendChild(ov);
@@ -70,15 +89,30 @@
     Array.prototype.forEach.call(bar.children, function (b) {
       if (b !== btn) b.addEventListener("click", function () { kapat(); }, true);
     });
-    var rbK = $("rbKapat"); if (rbK) rbK.addEventListener("click", kapat);
-    $("rbYukle").addEventListener("click", function () { rehberOku(true); });
-    $("rbDavet").addEventListener("click", function () {
-      try { if (window.P2PInvite && window.P2PInvite.open) return window.P2PInvite.open(); } catch (e) {}
-      toast("Davet ekran\u0131 a\u00E7\u0131lamad\u0131", "err");
-    });
+    $("rbSekRehber").addEventListener("click", function () { sekmeAyarla("rehber"); });
+    $("rbSekApp").addEventListener("click", function () { sekmeAyarla("app"); });
+    $("rbYukle").addEventListener("click", function () { izinSoruldu = false; rehberOku(true); });
+    $("rbEkle").addEventListener("click", function () { ekleKutu(true); });
+    $("rbEkIptal").addEventListener("click", function () { ekleKutu(false); });
+    $("rbEkKaydet").addEventListener("click", kisiKaydet);
     $("rbAra").addEventListener("input", ciz);
     $("rbList").addEventListener("click", tikla);
     return true;
+  }
+
+  function sekmeAyarla(t) {
+    sekme = (t === "app") ? "app" : "rehber";
+    var a = $("rbSekRehber"), b = $("rbSekApp");
+    if (a) a.classList.toggle("on", sekme === "rehber");
+    if (b) b.classList.toggle("on", sekme === "app");
+    ciz();
+  }
+
+  function ekleKutu(on) {
+    var b = $("rbEkleBox"); if (!b) return;
+    b.classList.toggle("on", !!on);
+    var e = $("rbEkDurum"); if (e) e.textContent = "";
+    if (on) { try { $("rbEkAd").focus(); } catch (x) {} }
   }
 
   function ac() {
@@ -90,12 +124,13 @@
     if (bar) Array.prototype.forEach.call(bar.children, function (b) {
       b.classList.toggle("active", b.id === "rbTabBtn");
     });
-    if (!kayit.length) rehberOku(false);
+    if (Date.now() - sonOkuma > 20000) rehberOku(false);
     else ciz();
   }
   function kapat() {
     var ov = $("rbOverlay"); if (ov) ov.classList.remove("on");
     var b = $("rbTabBtn"); if (b) b.classList.remove("active");
+    ekleKutu(false);
   }
 
   function eklenti() {
@@ -104,23 +139,55 @@
     return C.Plugins.Contacts || null;
   }
 
+  async function eslestir(tel) {
+    var esles = {}, haritaVar = false, donen = 0;
+    try {
+      if (tel.length && window.P2PCloud && typeof window.P2PCloud.matchContacts === "function") {
+        var r = await window.P2PCloud.matchContacts(tel);
+        var arr = (r && (r.matches || r)) || [];
+        donen = arr.length;
+        for (var k = 0; k < arr.length; k++) {
+          var m = arr[k] || {};
+          var kk = anahtar(m.phone || m.phone_e164 || m.tel || "");
+          if (kk) { esles[kk] = m; haritaVar = true; }
+        }
+      }
+    } catch (e) { console.log("[rehber] eslesme hatasi", e); }
+    return { esles: esles, haritaVar: haritaVar, donen: donen };
+  }
+
+  function uygulaEslesme(esles) {
+    for (var z = 0; z < kayit.length; z++) {
+      var e2 = esles[anahtar(kayit[z].tel)];
+      if (e2) {
+        kayit[z].uid = e2.uid || e2.user_id || e2.id || null;
+        kayit[z].kullanici = e2.username || e2.nickname || e2.nick || "";
+        if (e2.avatar_url || e2.avatar) kayit[z].avatar = e2.avatar_url || e2.avatar;
+      }
+    }
+  }
+
   async function rehberOku(zorla) {
     if (yukleniyor) return;
     var P = eklenti();
-    if (!P) { durum("Rehber yaln\u0131zca uygulamada okunur. Taray\u0131c\u0131da numara ekleyin."); return; }
+    if (!P) { durum("Rehber yaln\u0131zca uygulamada okunur. Taray\u0131c\u0131da \u201C\u2795 Ki\u015Fi Ekle\u201D ile numara ekleyin."); return; }
     yukleniyor = true;
+    if (zorla) izinSoruldu = false;
     durum("\u0130zin isteniyor\u2026");
 
-    var izHata = "";
+    var izHata = "", izinVar = false;
     try {
       var c0 = (typeof P.checkPermissions === "function") ? await P.checkPermissions() : null;
       var st0 = c0 && c0.contacts;
-      if (!(st0 === "granted" || st0 === "limited")) {
+      izinVar = (st0 === "granted" || st0 === "limited");
+      if (!izinVar && (zorla || !izinSoruldu)) {
+        izinSoruldu = true;
         var iz = await P.requestPermissions();
         var st = iz && iz.contacts;
-        if (st === "granted" || st === "limited") st0 = st;
+        izinVar = (st === "granted" || st === "limited");
       }
     } catch (e) { izHata = (e && e.message ? e.message : String(e)); }
+    if (!izinVar && !zorla) { yukleniyor = false; ciz(); return; }
 
     durum("Rehber okunuyor\u2026");
     var ham = [];
@@ -152,62 +219,94 @@
       }
     }
     kayit = gor;
+    sonOkuma = Date.now();
     durum(tel.length ? ("E\u015Fle\u015Ftiriliyor\u2026 " + tel.length + " numara") : "Rehberde numara bulunamad\u0131.");
 
-    var esles = {}, haritaVar = false, donen = 0;
-    try {
-      if (tel.length && window.P2PCloud && typeof window.P2PCloud.matchContacts === "function") {
-        var r = await window.P2PCloud.matchContacts(tel);
-        var arr = (r && (r.matches || r)) || [];
-        donen = arr.length;
-        for (var k = 0; k < arr.length; k++) {
-          var m = arr[k] || {};
-          var kk = anahtar(m.phone || m.phone_e164 || m.tel || "");
-          if (kk) { esles[kk] = m; haritaVar = true; }
-        }
-      }
-    } catch (e) { console.log("[rehber] eslesme hatasi", e); }
-
-    for (var z = 0; z < kayit.length; z++) {
-      var e2 = esles[anahtar(kayit[z].tel)];
-      if (e2) {
-        kayit[z].uid = e2.uid || e2.user_id || e2.id || null;
-        kayit[z].kullanici = e2.username || e2.nickname || e2.nick || "";
-        if (e2.avatar_url || e2.avatar) kayit[z].avatar = e2.avatar_url || e2.avatar;
-      }
-    }
-    kayit.sort(function (a, b) { return (b.uid ? 1 : 0) - (a.uid ? 1 : 0) || a.ad.localeCompare(b.ad); });
+    var E = { esles: {}, haritaVar: false, donen: 0 };
+    try { E = await eslestir(tel); } catch (e) {}
+    uygulaEslesme(E.esles);
+    kayit.sort(listeSirala);
     var say = kayit.filter(function (x) { return x.uid; }).length;
-    if (say) durum(say + " ki\u015Fi uygulamada \u00B7 " + kayit.length + " ki\u015Fi listelendi");
-    else if (donen && !haritaVar) durum("E\u015Fle\u015Fme haritas\u0131 gelmedi \u00B7 Supabase\u2019te match_contacts_map SQL\u2019ini \u00E7al\u0131\u015Ft\u0131r\u0131n");
+    if (say) durum(say + " ki\u015Fi uygulamada \u00B7 " + (kayit.length - say) + " ki\u015Fi rehberde");
+    else if (E.donen && !E.haritaVar) durum("E\u015Fle\u015Fme haritas\u0131 gelmedi \u00B7 Supabase\u2019te match_contacts_map SQL\u2019ini \u00E7al\u0131\u015Ft\u0131r\u0131n");
     else durum(kayit.length + " ki\u015Fi listelendi \u00B7 uygulamada e\u015Fle\u015Fme yok");
     yukleniyor = false;
     ciz();
+  }
+
+  async function kisiKaydet() {
+    function ed(m) { var d = $("rbEkDurum"); if (d) d.textContent = m || ""; }
+    var ad = (($("rbEkAd") && $("rbEkAd").value) || "").trim();
+    var soyad = (($("rbEkSoyad") && $("rbEkSoyad").value) || "").trim();
+    var hamT = (($("rbEkTel") && $("rbEkTel").value) || "").trim();
+    var tel = norm(hamT);
+    if (!ad) { ed("Ad girin."); return; }
+    if (!tel || tel.replace(/[^0-9]/g, "").length < 10) { ed("Ge\u00E7erli telefon numaras\u0131 girin (en az 10 hane)."); return; }
+    var tamAd = (ad + " " + soyad).trim();
+    var yazHata = "";
+    var P = eklenti();
+    if (P) {
+      try {
+        if (typeof P.checkPermissions === "function") {
+          var c0 = await P.checkPermissions();
+          var st0 = c0 && c0.contacts;
+          if (!(st0 === "granted" || st0 === "limited") && typeof P.requestPermissions === "function") await P.requestPermissions();
+        }
+      } catch (e) {}
+      try {
+        var govde = { name: { given: ad, family: soyad || "" }, phones: [{ number: tel, type: "mobile" }] };
+        if (typeof P.createContact === "function") await P.createContact({ contact: govde });
+        else if (typeof P.saveContact === "function") await P.saveContact({ contact: govde });
+        else throw new Error("eklenti ki\u015Fi eklemeyi desteklemiyor");
+      } catch (e) { yazHata = (e && e.message ? e.message : String(e)); }
+    }
+    var i, varMi = -1;
+    for (i = 0; i < kayit.length; i++) { if (anahtar(kayit[i].tel) === anahtar(tel)) { varMi = i; break; } }
+    if (varMi >= 0) { kayit[varMi].ad = tamAd; kayit[varMi].tel = tel; }
+    else { kayit.push({ ad: tamAd, tel: tel, uid: null }); }
+    try { var E = await eslestir([tel]); uygulaEslesme(E.esles); } catch (e) {}
+    kayit.sort(listeSirala);
+    var yeniUid = null;
+    for (i = 0; i < kayit.length; i++) { if (anahtar(kayit[i].tel) === anahtar(tel)) yeniUid = kayit[i].uid; }
+    if ($("rbEkAd")) $("rbEkAd").value = "";
+    if ($("rbEkSoyad")) $("rbEkSoyad").value = "";
+    if ($("rbEkTel")) $("rbEkTel").value = "";
+    ekleKutu(false);
+    ciz();
+    if (yazHata) { toast("Telefon rehberine yaz\u0131lamad\u0131: " + yazHata + " \u00B7 uygulamaya eklendi", "warn"); durum("Ki\u015Fi uygulamaya eklendi (telefon rehberine yaz\u0131lamad\u0131: " + yazHata + ")"); }
+    else if (yeniUid) { toast("Ki\u015Fi eklendi \u00B7 uygulamay\u0131 kullan\u0131yor \u2192 App Kullananlar", "ok"); durum("Ki\u015Fi eklendi \u00B7 uygulamay\u0131 kullan\u0131yor \u2192 \uD83D\uDCF1 App Kullananlar sekmesinde"); }
+    else { toast("Ki\u015Fi eklendi", "ok"); durum("Ki\u015Fi eklendi: " + tamAd); }
   }
 
   function ciz() {
     var ul = $("rbList"); if (!ul) return;
     var q = ($("rbAra") && $("rbAra").value || "").toLowerCase().trim();
     var list = kayit.filter(function (x) {
+      if (sekme === "app" ? !x.uid : !!x.uid) return false;
       if (!q) return true;
       return (x.ad || "").toLowerCase().indexOf(q) >= 0 || (x.tel || "").indexOf(q) >= 0 || (x.kullanici || "").toLowerCase().indexOf(q) >= 0;
     });
     if (!list.length) {
-      ul.innerHTML = '<li class="rb-bos">' + (kayit.length ? "Sonu\u00E7 yok." : "\u201C\uD83D\uDCC7 Rehberden Y\u00FCkle\u201D d\u00FC\u011Fmesine bas\u0131n.<br/>Uygulamada olan ki\u015Filer ye\u015Fil etiketle g\u00F6r\u00FCn\u00FCr.") + '</li>';
+      var bos = sekme === "app"
+        ? "Uygulamay\u0131 kullanan ki\u015Fi yok.<br/>Rehberdeki ki\u015Filer e\u015Fle\u015Fince burada g\u00F6r\u00FCn\u00FCr."
+        : (kayit.length ? "Sonu\u00E7 yok." : "\u201C\uD83D\uDCC7 Rehberden Y\u00FCkle\u201D d\u00FC\u011Fmesine bas\u0131n ya da \u201C\u2795 Ki\u015Fi Ekle\u201D ile ki\u015Fi ekleyin.");
+      ul.innerHTML = '<li class="rb-bos">' + bos + '</li>';
       return;
     }
     var h = "";
     for (var i = 0; i < list.length; i++) {
       var x = list[i];
       var av = x.avatar ? '<img src="' + x.avatar + '" alt="" />' : (x.ad || "?").slice(0, 1).toUpperCase();
-      var on = x.uid ? '<span class="rb-app">Uygulamada</span>' : "";
-      var act = x.uid
-        ? '<button class="c" data-istek="' + x.uid + '" title="Sohbet / Ba\u011Flant\u0131 iste\u011Fi">\uD83D\uDCAC</button>' +
-          '<button class="g" data-ses="' + x.uid + '" title="Sesli ara">\uD83D\uDCDE</button>' +
-          '<button class="v" data-video="' + x.uid + '" title="G\u00F6r\u00FCnt\u00FCl\u00FC ara">\uD83D\uDCF9</button>'
-        : '<button class="g" data-sms="' + x.tel + '" title="SMS davet">\u2709\uFE0F</button>';
+      var act;
+      if (sekme === "app") {
+        act = '<button class="c" data-sohbet="' + x.uid + '" title="Sohbet">\uD83D\uDCAC</button>' +
+              '<button class="g" data-ses="' + x.uid + '" title="Sesli ara">\uD83D\uDCDE</button>' +
+              '<button class="v" data-video="' + x.uid + '" title="G\u00F6r\u00FCnt\u00FCl\u00FC ara">\uD83D\uDCF9</button>';
+      } else {
+        act = '<button class="g" data-sms="' + x.tel + '" title="SMS davet">\u2709\uFE0F</button>';
+      }
       h += '<li class="rb-item"><div class="rb-av">' + av + '</div><div class="rb-tx">' +
-           '<div class="rb-ad">' + (x.ad || x.tel) + on + '</div>' +
+           '<div class="rb-ad">' + (x.ad || x.tel) + '</div>' +
            '<div class="rb-alt">' + (x.kullanici ? ("@" + x.kullanici + " \u00B7 ") : "") + x.tel + '</div></div>' +
            '<div class="rb-act">' + act + '</div></li>';
     }
@@ -222,14 +321,45 @@
     } catch (e) {}
     return null;
   }
+
   function ara(kind, uid) {
     var cid = kisiCid(uid);
-    if (cid && typeof window.P2PCallBack === "function") {
-      try { window.P2PCallBack(cid, kind); return; } catch (e) {}
+    if (cid) {
+      var ad = "";
+      try { var ct = JSON.parse(localStorage.getItem("p2p_contacts") || "{}") || {}; ad = (ct[cid] && ct[cid].nick) || ""; } catch (e) {}
+      try {
+        if (window.P2PCallV2 && typeof window.P2PCallV2.ara === "function") {
+          window.P2PCallV2.ara(kind === "video" ? "video" : "audio", cid, ad);
+          return;
+        }
+      } catch (e) {}
+      if (typeof window.P2PCallBack === "function") {
+        try { window.P2PCallBack(cid, kind); return; } catch (e) {}
+      }
     }
     var fn = (window.P2PContacts && window.P2PContacts.requestById) || (window.P2PInvite && window.P2PInvite.requestById);
     if (typeof fn === "function") {
       try { fn(uid); toast("Ba\u011Flant\u0131 iste\u011Fi g\u00F6nderildi \u00B7 kabul edilince arayabilirsiniz", "ok"); return; } catch (x) {}
+    }
+    toast("\u00D6nce sohbet ikonuyla ba\u011Flant\u0131 kurun", "warn");
+  }
+
+  function sohbet(uid) {
+    var cid = kisiCid(uid);
+    if (cid) {
+      try { if (window.P2PFeat && typeof window.P2PFeat.showTab === "function") window.P2PFeat.showTab("chats"); } catch (e) {}
+      try { if (typeof window.P2PRefresh === "function") window.P2PRefresh(); } catch (e) {}
+      try { if (typeof window.__p2pOpenChat === "function") { if (window.__p2pOpenChat(cid)) { kapat(); return; } } } catch (e) {}
+      var li = null;
+      try { li = document.querySelector('#chatList li[data-cid="' + cid + '"]'); } catch (e) {}
+      if (li) { try { li.click(); } catch (e) {} kapat(); return; }
+      toast("Sohbet Sohbetler sekmesinde", "ok");
+      kapat();
+      return;
+    }
+    var fn = (window.P2PContacts && window.P2PContacts.requestById) || (window.P2PInvite && window.P2PInvite.requestById);
+    if (typeof fn === "function") {
+      try { fn(uid); toast("Ba\u011Flant\u0131 iste\u011Fi g\u00F6nderildi \u00B7 kabul edilince sohbet a\u00E7\u0131l\u0131r", "ok"); return; } catch (x) {}
     }
     toast("\u00D6nce sohbet ikonuyla ba\u011Flant\u0131 kurun", "warn");
   }
@@ -239,6 +369,8 @@
     if (sv) { ara("video", sv.getAttribute("data-video")); return; }
     var sa = e.target.closest("[data-ses]");
     if (sa) { ara("audio", sa.getAttribute("data-ses")); return; }
+    var ss = e.target.closest("[data-sohbet]");
+    if (ss) { sohbet(ss.getAttribute("data-sohbet")); return; }
     var s = e.target.closest("[data-sms]");
     if (s) {
       var tel = s.getAttribute("data-sms");
@@ -249,19 +381,33 @@
       try { window.open(href, "_system"); } catch (x) {}
       return;
     }
-    var i = e.target.closest("[data-istek]");
-    if (i) {
-      var uid = i.getAttribute("data-istek");
-      var fn = (window.P2PContacts && window.P2PContacts.requestById) || (window.P2PInvite && window.P2PInvite.requestById);
-      if (typeof fn === "function") { try { fn(uid); toast("\u0130stek g\u00F6nderildi", "ok"); } catch (x) { toast("\u0130stek g\u00F6nderilemedi", "err"); } }
-      else toast("\u0130stek yolu haz\u0131r de\u011Fil", "err");
-    }
   }
+
+  /* otomatik rehber okuma: izin verilmişse düğmeye basmadan arka planda tazeler */
+  function otoOku() {
+    try {
+      var P = eklenti(); if (!P || typeof P.checkPermissions !== "function") return;
+      Promise.resolve(P.checkPermissions()).then(function (c) {
+        var st = c && c.contacts;
+        if (st === "granted" || st === "limited") {
+          if (!yukleniyor && (Date.now() - sonOkuma > 20000)) rehberOku(false);
+        }
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) setTimeout(otoOku, 800); });
+  try {
+    var Ap = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+    if (Ap && typeof Ap.addListener === "function") Ap.addListener("appStateChange", function (s) { if (s && s.isActive) setTimeout(otoOku, 800); });
+  } catch (e) {}
 
   function baslat() {
     stilEkle();
-    if (kur()) return;
-    var n = 0, t = setInterval(function () { if (kur() || ++n > 40) clearInterval(t); }, 250);
+    if (kur()) { setTimeout(otoOku, 1500); setInterval(otoOku, 60000); return; }
+    var n = 0, t = setInterval(function () {
+      if (kur()) { clearInterval(t); setTimeout(otoOku, 1500); setInterval(otoOku, 60000); }
+      else if (++n > 40) clearInterval(t);
+    }, 250);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", baslat);
   else setTimeout(baslat, 600);
@@ -269,6 +415,8 @@
   window.P2PRehber = {
     yenile: function () { return rehberOku(true); },
     liste: function () { return kayit; },
+    sekme: sekmeAyarla,
+    kisiEkle: function () { ekleKutu(true); },
     ac: ac, kapat: kapat, surum: SURUM
   };
 })();
