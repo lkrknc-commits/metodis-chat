@@ -1,7 +1,7 @@
-/* rehber_tab.js  v6  ·  4. ALT SEKME: Sohbetler | Durum | Aramalar | Rehber */
+/* rehber_tab.js  v7  ·  4. ALT SEKME: Sohbetler | Durum | Aramalar | Rehber */
 (function () {
   "use strict";
-  var SURUM = "6";
+  var SURUM = "7";
   var $ = function (id) { return document.getElementById(id); };
   function toast(m, k) { try { if (typeof window.toast === "function") return window.toast(m, k); } catch (e) {} console.log("[rehber]", m); }
 
@@ -24,7 +24,7 @@
       "#rbOverlay.on{display:flex}",
       ".rb-ara{margin:10px 12px 6px;padding:9px 11px;border-radius:10px;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.05);color:#e6edf7;font-size:13px}",
       ".rb-tabs{display:flex;gap:8px;padding:0 12px 6px}",
-      ".rb-tabs button{flex:1;padding:8px 6px;border-radius:9px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:#9aa9c2;font-size:12.5px;font-weight:600}",
+      ".rb-tabs button{flex:1;padding:8px 4px;border-radius:9px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:#9aa9c2;font-size:12px;font-weight:600;white-space:nowrap}",
       ".rb-tabs button.on{background:rgba(34,197,94,.16);border-color:rgba(34,197,94,.45);color:#4ade80}",
       ".rb-tools{display:flex;gap:6px;padding:0 12px 8px}",
       ".rb-tools button{flex:1;padding:9px 4px;border-radius:9px;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.05);color:#e6edf7;font-size:12px}",
@@ -65,11 +65,8 @@
       '<input class="rb-ara" id="rbAra" placeholder="Rehberde ara" />' +
       '<div class="rb-tabs">' +
         '<button id="rbSekRehber" class="on">\uD83D\uDC65 Rehber</button>' +
-        '<button id="rbSekApp">\uD83D\uDCF1 App Kullananlar</button>' +
-      '</div>' +
-      '<div class="rb-tools">' +
-        '<button id="rbYukle">\uD83D\uDCC7 Rehberden Y\u00FCkle</button>' +
         '<button id="rbEkle">\u2795 Ki\u015Fi Ekle</button>' +
+        '<button id="rbSekApp">\uD83D\uDCF1 App Kullananlar</button>' +
       '</div>' +
       '<div class="rb-ekle" id="rbEkleBox">' +
         '<input id="rbEkAd" placeholder="Ad" maxlength="40" />' +
@@ -91,8 +88,7 @@
     });
     $("rbSekRehber").addEventListener("click", function () { sekmeAyarla("rehber"); });
     $("rbSekApp").addEventListener("click", function () { sekmeAyarla("app"); });
-    $("rbYukle").addEventListener("click", function () { izinSoruldu = false; rehberOku(true); });
-    $("rbEkle").addEventListener("click", function () { ekleKutu(true); });
+    $("rbEkle").addEventListener("click", function () { var b = $("rbEkleBox"); ekleKutu(!(b && b.classList.contains("on"))); });
     $("rbEkIptal").addEventListener("click", function () { ekleKutu(false); });
     $("rbEkKaydet").addEventListener("click", kisiKaydet);
     $("rbAra").addEventListener("input", ciz);
@@ -102,6 +98,7 @@
 
   function sekmeAyarla(t) {
     sekme = (t === "app") ? "app" : "rehber";
+    ekleKutu(false);
     var a = $("rbSekRehber"), b = $("rbSekApp");
     if (a) a.classList.toggle("on", sekme === "rehber");
     if (b) b.classList.toggle("on", sekme === "app");
@@ -187,6 +184,8 @@
         izinVar = (st === "granted" || st === "limited");
       }
     } catch (e) { izHata = (e && e.message ? e.message : String(e)); }
+    if (izinVar) { try { localStorage.removeItem("metodis_izin_red_v1"); } catch (e) {} }
+    else if (izinSoruldu && !zorla) { try { localStorage.setItem("metodis_izin_red_v1", "1"); } catch (e) {} }
     if (!izinVar && !zorla) { yukleniyor = false; ciz(); return; }
 
     durum("Rehber okunuyor\u2026");
@@ -289,7 +288,7 @@
     if (!list.length) {
       var bos = sekme === "app"
         ? "Uygulamay\u0131 kullanan ki\u015Fi yok.<br/>Rehberdeki ki\u015Filer e\u015Fle\u015Fince burada g\u00F6r\u00FCn\u00FCr."
-        : (kayit.length ? "Sonu\u00E7 yok." : "\u201C\uD83D\uDCC7 Rehberden Y\u00FCkle\u201D d\u00FC\u011Fmesine bas\u0131n ya da \u201C\u2795 Ki\u015Fi Ekle\u201D ile ki\u015Fi ekleyin.");
+        : (kayit.length ? "Sonu\u00E7 yok." : "Rehberde ki\u015Fi yok. Rehber otomatik okunur; \u201C\u2795 Ki\u015Fi Ekle\u201D ile ki\u015Fi ekleyebilirsiniz.");
       ul.innerHTML = '<li class="rb-bos">' + bos + '</li>';
       return;
     }
@@ -391,6 +390,10 @@
         var st = c && c.contacts;
         if (st === "granted" || st === "limited") {
           if (!yukleniyor && (Date.now() - sonOkuma > 20000)) rehberOku(false);
+        } else if (!izinSoruldu) {
+          var red = false;
+          try { red = localStorage.getItem("metodis_izin_red_v1") === "1"; } catch (e) {}
+          if (!red && !yukleniyor && (Date.now() - sonOkuma > 20000)) rehberOku(false);
         }
       }).catch(function () {});
     } catch (e) {}
