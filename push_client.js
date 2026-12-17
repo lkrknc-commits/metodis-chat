@@ -285,6 +285,24 @@
     });
   }
 
+  /* --- bildirim sembolu: mesaj 💬, sesli arama 📞, goruntulu arama 📹 --- */
+  function pushSembol(d) {
+    try {
+      var kind = String((d && (d.kind || d.type)) || "");
+      var isCall = kind === "call" || !!(d && d.call_room) || /arama/i.test(kind);
+      if (isCall) {
+        var v = String((d && (d.call_kind || d.video)) || "");
+        return (v === "video" || v === "true") ? "📹" : "📞";
+      }
+      return "💬";
+    } catch (e) { return "💬"; }
+  }
+  function sembollu(baslik, sembol) {
+    var t = String(baslik == null ? "" : baslik);
+    var ilk = t.trim().charAt(0);
+    if ("💬📞📹📱✉📨".indexOf(ilk) >= 0) return t;
+    return sembol + " " + (t || "Metodis Chat");
+  }
   function yerelBildirim(title, body, extra) {
     return kanalOnar().then(function (ok) {
       var id = crypto.getRandomValues(new Uint32Array(1))[0] % 2147483646 + 1;
@@ -333,10 +351,10 @@
             setTimeout(function () { try { if (window.P2PCallV2.bekleyeniAc) window.P2PCallV2.bekleyeniAc(); } catch (e) {} }, 300);
           }
         } catch (e) {}
-        yerelBildirim((n && n.title) || "Gelen arama", (n && n.body) || d.body || "Sizi ariyor", d);
+        yerelBildirim(sembollu((n && n.title) || "Gelen arama", pushSembol(d)), (n && n.body) || d.body || "Sizi ariyor", d);
         return;
       }
-      yerelBildirim((n && n.title) || "Metodis Chat", (n && n.body) || d.body || "Yeni mesaj", d);
+      yerelBildirim(sembollu((n && n.title) || "Metodis Chat", pushSembol(d)), (n && n.body) || d.body || "Yeni mesaj", d);
     });
     erkenDinle();
 

@@ -75,6 +75,32 @@ jobs:
           for n in perm:
               print("  ", n, "OK" if n in x else "EKSIK")
           PY
+      - name: Kilit ekrani arama ayarlari
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path("apk-hazir/android/app/src/main/AndroidManifest.xml")
+          x = p.read_text(encoding="utf-8")
+          for n in ["android.permission.USE_FULL_SCREEN_INTENT",
+                    "android.permission.TURN_SCREEN_ON",
+                    "android.permission.DISABLE_KEYGUARD",
+                    "android.permission.POST_NOTIFICATIONS"]:
+              if n not in x:
+                  x = x.replace("<application", '    <uses-permission android:name="%s" />\n' % n + "    <application", 1)
+          blocks = list(re.finditer(r"<activity\b[^>]*>(?:(?!</activity>).)*?</activity>", x, flags=re.S))
+          outx = x
+          for m in reversed(blocks):
+              blk = m.group(0)
+              if "android.intent.action.MAIN" in blk and "showWhenLocked" not in blk:
+                  nb = re.sub(r"^<activity\b", '<activity\n            android:showWhenLocked="true"\n            android:turnScreenOn="true"', blk, count=1)
+                  outx = outx[:m.start()] + nb + outx[m.end():]
+          if outx != x:
+              p.write_text(outx, encoding="utf-8")
+          v = p.read_text(encoding="utf-8")
+          print("kilit ekrani izinleri:", "OK" if "USE_FULL_SCREEN_INTENT" in v else "EKSIK",
+                "| showWhenLocked:", "OK" if "showWhenLocked" in v else "EKSIK",
+                "| turnScreenOn:", "OK" if "turnScreenOn" in v else "EKSIK")
+          PY
       - name: Ses dosyasini res/raw icine koy
         run: |
           mkdir -p apk-hazir/android/app/src/main/res/raw

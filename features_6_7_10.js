@@ -1433,7 +1433,7 @@ function renderCallsTab() {
     setBadge("tbMissedBadge", LS.get("p2p_missed_unread", 0));
     const all = LS.get(CALLS_KEY, []);
     const contacts = contactMap();
-    const missedCount = all.filter(isMissedCall).length;
+    const missedUnread = LS.get("p2p_missed_unread", 0) || 0;
     let h = '<div class="calls-head"><div class="st-section-title">Aramalar</div>' +
       (all.length ? '<button class="btn ghost xs" id="callsClearAll">🗑️ Tümünü Temizle</button>' : "") + "</div>";
     h += callsActionsHTML();
@@ -1441,23 +1441,22 @@ function renderCallsTab() {
     h += plansHTML();
     h += '<div class="calls-filter" style="display:flex;gap:8px;padding:0 4px 8px">' +
       '<button class="btn xs call-filter-btn' + (callsFilter === "all" ? " primary" : " ghost") + '" data-cf="all">Tümü</button>' +
-      '<button class="btn xs call-filter-btn' + (callsFilter === "missed" ? " primary" : " ghost") + '" data-cf="missed">Cevapsız' + (missedCount ? " (" + missedCount + ")" : "") + "</button>" +
+      '<button class="btn xs call-filter-btn' + (callsFilter === "missed" ? " primary" : " ghost") + '" data-cf="missed">Cevapsız' + (missedUnread ? " (" + missedUnread + ")" : "") + "</button>" +
       "</div>";
     const shown = callsFilter === "missed" ? all.filter(isMissedCall) : all;
     if (!all.length) h += '<div class="empty-list">Henüz arama yok</div>';
     else if (!shown.length) h += '<div class="empty-list">Cevapsız arama yok</div>';
-    callGroup(shown).forEach(g => {
-      const c = g.items[0];
+    shown.forEach(c => {
       const k = contacts[c.peer] || {};
-      const grpMissed = g.items.some(isMissedCall);
+      const grpMissed = isMissedCall(c);
       const statusTxt = c.answered
         ? (c.durSec ? fmtDur(c.durSec) : "Cevaplandı")
         : (c.dir === "out" ? "Cevap verilmedi" : "Cevapsız arama");
       const dirTxt = c.dir === "out" ? "Giden" : "Gelen";
-      const nameTxt = esc(k.nick || c.peer) + (g.count > 1 ? ' <span style="font-weight:600;opacity:.75">(' + g.count + ")</span>" : "");
+      const nameTxt = esc(k.nick || c.peer);
       const okBtn = c.answered && !grpMissed;
       const btnColor = okBtn ? "#25d366" : "#ef4444";
-      const ids = g.items.map(x => x.id).join(",");
+      const ids = c.id;
       h += '<div class="call-row' + (grpMissed ? " missed" : "") + '">' +
         '<div class="avatar" data-av="' + esc(c.peer) + '" role="button" tabindex="0" style="cursor:pointer" title="Kişi kartı">' + (k.avatar ? '<img src="' + esc(k.avatar) + '" alt="">' : '<div class="avatar-fallback">' + esc((k.nick || "?").slice(0, 1).toUpperCase()) + "</div>") + "</div>" +
         '<div class="call-info"><div class="call-name">' + nameTxt + "</div>" +
@@ -1471,6 +1470,7 @@ function renderCallsTab() {
     panel.querySelectorAll(".call-row .avatar[data-av]").forEach(av => av.onclick = e => { e.stopPropagation(); openCallAvatarCard(av.dataset.av); });
     panel.querySelectorAll(".call-filter-btn").forEach(b => b.onclick = () => {
       callsFilter = b.dataset.cf === "missed" ? "missed" : "all";
+      if (callsFilter === "missed") clearMissed();
       renderCallsTab();
     });
     panel.querySelectorAll(".call-del").forEach(b => b.onclick = e => {

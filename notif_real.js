@@ -44,6 +44,15 @@
       .catch(function () { kanalDenendi = false; return false; });
   }
 
+  /* --- sembol: mesaj 💬, arama 📞, goruntulu arama 📹 --- */
+  function sembol(title, body) {
+    var t = String(title == null ? "" : title), b = String(body == null ? "" : body);
+    if (/^\s*(💬|📞|📹)/.test(t)) return t;
+    if (/gelen (sesli |goruntulu |görüntülü )?arama|sizi .*ar[ıi]yor/i.test(t + " " + b)) {
+      return (/goruntulu|görüntülü|video/i.test(t + " " + b) ? "📹 " : "📞 ") + (t || "Gelen arama");
+    }
+    return "💬 " + (t || "Metodis Chat");
+  }
   /* Bildirimi bizim kanaldan gonder */
   function gonder(title, body) {
     return kanalKur().then(function (ok) {
@@ -52,7 +61,7 @@
       return native("LocalNotifications", "schedule", {
         notifications: [{
           id: id,
-          title: title || "Metodis Chat",
+          title: sembol(title, body),
           body: body || "",
           channelId: CH,
           autoCancel: true
