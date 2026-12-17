@@ -1339,7 +1339,91 @@
     draw();
     m.classList.remove("hidden");
   }
-  function renderCallsTab() {
+    /* ===== Avatar kartı (Aramalar): avatar → resim + 4 ikon ===== */
+  function avcCSS() {
+    try {
+      if (document.getElementById("waAvCardCss")) return;
+      var st = document.createElement("style");
+      st.id = "waAvCardCss";
+      st.textContent =
+        ".avc-bg{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center}" +
+        ".avc-card{width:4cm;height:5cm;background:#fff;border:0;border-radius:0;box-shadow:0 12px 34px rgba(0,0,0,.5);display:flex;flex-direction:column;overflow:hidden;padding:0;margin:0}" +
+        ".avc-photo{width:4cm;height:4cm;flex:0 0 4cm;position:relative;background:#1f2937;overflow:hidden;border:0;margin:0;padding:0}" +
+        ".avc-photo img{width:100%;height:100%;object-fit:cover;display:block;border:0;margin:0;padding:0}" +
+        ".avc-fb{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font:700 44px system-ui,sans-serif;color:#cbd5e1;background:#1f2937}" +
+        ".avc-name{position:absolute;left:6px;top:5px;right:6px;color:#fff;font:700 12px system-ui,sans-serif;text-shadow:0 1px 3px rgba(0,0,0,.9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+        ".avc-bar{width:4cm;height:1cm;flex:0 0 1cm;background:#fff;border-radius:9px;display:flex;align-items:center;justify-content:space-around;padding:0 5px;box-sizing:border-box;border:0;margin:0}" +
+        ".avc-btn{background:none;border:0;outline:0;padding:0;margin:0;width:30px;height:30px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#22c55e}" +
+        ".avc-btn svg{width:22px;height:22px;display:block;fill:none;stroke:#22c55e;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}";
+      document.head.appendChild(st);
+    } catch (e) {}
+  }
+  function avcNameOf(k) {
+    k = k || {};
+    var a = k.ad || k.adi || k.firstName || k.first_name || "";
+    var s = k.soyad || k.soyadi || k.lastName || k.last_name || "";
+    var full = (String(a).trim() + " " + String(s).trim()).trim();
+    return full || String(k.name || k.fullName || k.nick || "").trim();
+  }
+  function avcClose() { try { var b = document.getElementById("avcBg"); if (b && b.parentNode) b.parentNode.removeChild(b); } catch (e) {} }
+  function avcOpenProfile(peer) {
+    try {
+      if (window.P2PContacts && typeof window.P2PContacts.openInfo === "function") { window.P2PContacts.openInfo(peer); return; }
+      if (typeof window.__p2pOpenInfo === "function") { window.__p2pOpenInfo(peer); return; }
+      if (window.P2PProfile && typeof window.P2PProfile.ac === "function") { window.P2PProfile.ac(peer); return; }
+    } catch (e) {}
+    try {
+      if (typeof window.__p2pOpenChat === "function" && window.__p2pOpenChat(peer)) {
+        setTimeout(function () { try { var b = document.getElementById("chatInfoBtn"); if (b) b.click(); } catch (e) {} }, 350);
+        return;
+      }
+    } catch (e) {}
+    try {
+      if (window.P2PFeat && typeof window.P2PFeat.showTab === "function") window.P2PFeat.showTab("chats");
+      var li = document.querySelector('#chatList li[data-cid="' + peer + '"]');
+      if (li) { li.click(); setTimeout(function () { try { var b = document.getElementById("chatInfoBtn"); if (b) b.click(); } catch (e) {} }, 450); return; }
+    } catch (e) {}
+    toastMsg("Profil açılamadı", "err");
+  }
+  function openCallAvatarCard(peer) {
+    if (!peer) return;
+    avcCSS();
+    avcClose();
+    var k = (contactMap()[peer] || {});
+    var nm = avcNameOf(k);
+    var av = k.avatar || "";
+    var IC = {
+      msg: '<svg viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-12.3 7.5L3 20l1.1-5.6A8.5 8.5 0 1 1 21 11.5z"/></svg>',
+      tel: '<svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.2a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>',
+      vid: '<svg viewBox="0 0 24 24"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>',
+      inf: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>'
+    };
+    var bg = document.createElement("div");
+    bg.className = "avc-bg"; bg.id = "avcBg";
+    bg.innerHTML = '<div class="avc-card">' +
+      '<div class="avc-photo">' + (av ? '<img src="' + esc(av) + '" alt="">' : '<div class="avc-fb">' + esc(String(nm || "?").slice(0, 1).toUpperCase()) + "</div>") +
+      (nm ? '<div class="avc-name">' + esc(nm) + "</div>" : "") + "</div>" +
+      '<div class="avc-bar">' +
+      '<button class="avc-btn" data-avc="msg" title="Mesaj">' + IC.msg + "</button>" +
+      '<button class="avc-btn" data-avc="tel" title="Sesli ara">' + IC.tel + "</button>" +
+      '<button class="avc-btn" data-avc="vid" title="Görüntülü ara">' + IC.vid + "</button>" +
+      '<button class="avc-btn" data-avc="inf" title="Bilgi">' + IC.inf + "</button>" +
+      "</div></div>";
+    bg.onclick = function (e) { if (e.target === bg) avcClose(); };
+    document.body.appendChild(bg);
+    bg.querySelectorAll(".avc-btn").forEach(function (b) {
+      b.onclick = function (e) {
+        e.stopPropagation();
+        var a = b.dataset.avc;
+        avcClose();
+        if (a === "msg") openChatWith(peer);
+        else if (a === "tel") callNow(peer, "audio");
+        else if (a === "vid") callNow(peer, "video");
+        else if (a === "inf") avcOpenProfile(peer);
+      };
+    });
+  }
+function renderCallsTab() {
     const panel = $("tabPanel"); if (!panel) return;
     callsCSS();
     setBadge("tbMissedBadge", LS.get("p2p_missed_unread", 0));
@@ -1371,7 +1455,7 @@
       const btnColor = okBtn ? "#25d366" : "#ef4444";
       const ids = g.items.map(x => x.id).join(",");
       h += '<div class="call-row' + (grpMissed ? " missed" : "") + '">' +
-        '<div class="avatar">' + (k.avatar ? '<img src="' + esc(k.avatar) + '" alt="">' : '<div class="avatar-fallback">' + esc((k.nick || "?").slice(0, 1).toUpperCase()) + "</div>") + "</div>" +
+        '<div class="avatar" data-av="' + esc(c.peer) + '" role="button" tabindex="0" style="cursor:pointer" title="Kişi kartı">' + (k.avatar ? '<img src="' + esc(k.avatar) + '" alt="">' : '<div class="avatar-fallback">' + esc((k.nick || "?").slice(0, 1).toUpperCase()) + "</div>") + "</div>" +
         '<div class="call-info"><div class="call-name">' + nameTxt + "</div>" +
         '<div class="call-meta">' + callIcon(c) + "<span>" + dirTxt + " · " + timeStr(c.ts) + "</span></div>" +
         '<div class="call-status">' + esc(statusTxt) + "</div></div>" +
@@ -1380,6 +1464,7 @@
     });
     panel.innerHTML = h;
     panel.querySelectorAll(".call-back").forEach(b => b.onclick = () => { callNow(b.dataset.peer, b.dataset.kind); });
+    panel.querySelectorAll(".call-row .avatar[data-av]").forEach(av => av.onclick = e => { e.stopPropagation(); openCallAvatarCard(av.dataset.av); });
     panel.querySelectorAll(".call-filter-btn").forEach(b => b.onclick = () => {
       callsFilter = b.dataset.cf === "missed" ? "missed" : "all";
       renderCallsTab();
