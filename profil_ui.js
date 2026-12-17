@@ -350,14 +350,20 @@
     v.onclick = function () { v.remove(); };
     document.body.appendChild(v);
   }
-  function avClick() {
+  function avHasAvatar() {
+    var img = document.getElementById("meAvatar");
+    var s = img && img.getAttribute("src");
+    if (s && String(s).trim() && s !== "null" && s !== "undefined") return true;
+    try { return !!((JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}).avatar); } catch (e) { return false; }
+  }
+  function avClick(strict) {
     avLoad().then(function (list) {
       var F = G.P2PFeat;
-      if (!(list && list.length && F && typeof F.openStatusViewer === "function" && typeof F.getStatusRec === "function")) { avPhoto(); return; }
+      if (!(list && list.length && F && typeof F.openStatusViewer === "function" && typeof F.getStatusRec === "function")) { if (!strict || avHasAvatar()) avPhoto(); return; }
       Promise.all(list.map(function (x) { return F.getStatusRec(x.id).catch(function () { return null; }); })).then(function (recs) {
         var full = (recs || []).filter(function (r) { return r && (r.blob || r.media_path || r.url); }).sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
-        if (!full.length) { avPhoto(); return; }
-        try { F.openStatusViewer(avMyId(), full); } catch (e) { avPhoto(); }
+        if (!full.length) { if (!strict || avHasAvatar()) avPhoto(); return; }
+        try { F.openStatusViewer(avMyId(), full); } catch (e) { if (!strict || avHasAvatar()) avPhoto(); }
       });
     });
   }
@@ -375,8 +381,13 @@
     }
     var mi = document.querySelector(".side-head .me-info");
     if (mi && !mi.__pf) {
-      mi.__pf = 1; mi.title = "Profil & Ayarlar";
-      mi.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); avOpenProfile(); });
+      mi.__pf = 1; mi.title = "Durumum";
+      mi.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); avClick(true); });
+    }
+    var gb = document.getElementById("gearBtn");
+    if (gb && !gb.__pf) {
+      gb.__pf = 1; gb.title = "Profil & Ayarlar";
+      gb.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); avOpenProfile(); });
     }
   }
   function avEditFix() {

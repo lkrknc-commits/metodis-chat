@@ -161,7 +161,7 @@
   }
 
   // Minimal opt-in phone diagnostic; never display tokens, URLs, message text or IDs.
-  function tapDiag(){var host=document.getElementById('tabSec')||document.getElementById('tabProfile');if(!host||document.getElementById('metodisDiagBtn'))return;
+  function tapDiag(){return; /* teshis dugmesi Guvenlik menusunden kaldirildi */ var host=document.getElementById('tabSec')||document.getElementById('tabProfile');if(!host||document.getElementById('metodisDiagBtn'))return;
     var b=document.createElement('button');b.id='metodisDiagBtn';b.className='btn ghost';b.textContent='Son bildirim kontrolü';host.appendChild(b);
     b.onclick=function(){alert('Bildirim: '+(window.__metodisTapEvent||'dokunma alınmadı')+'\n'+(window.__metodisTapStage||'')+'\nAlanlar: '+(window.__metodisTapFields||'—'));};}
   document.addEventListener('DOMContentLoaded',tapDiag);setTimeout(tapDiag,2500);
@@ -400,6 +400,7 @@
   }
 
   function kanalDugme() {
+    return true; /* onar & test satiri Guvenlik menusunden kaldirildi */
     if (document.getElementById("kanalRow")) return true;
     var tab = document.getElementById("tabSec") || document.getElementById("tabProfile");
     if (!tab) return false;

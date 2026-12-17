@@ -107,6 +107,7 @@
 
   /* Kucuk test dugmesi (profil icinde, varsa) */
   function dugme() {
+    return true; /* dene satiri Guvenlik menusunden kaldirildi */
     if (document.getElementById("notifRealRow")) return true;
     var tab = document.getElementById("tabSec") || document.getElementById("tabProfile");
     if (!tab) return false;

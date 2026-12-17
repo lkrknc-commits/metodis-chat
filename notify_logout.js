@@ -72,7 +72,7 @@
 
   /* ---------- profil anahtarları ---------- */
   function installSwitches() {
-    const tab = $("tabSec") || $("tabProfile");
+    const tab = $("tabSound") || $("tabSec") || $("tabProfile");
     if (!tab || $("notifySwitchRow")) return;
     const row = document.createElement("div");
     row.id = "notifySwitchRow";

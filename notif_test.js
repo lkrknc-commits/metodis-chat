@@ -177,6 +177,7 @@
   }
 
   function install() {
+    return true; /* test/teshis satiri Guvenlik menusunden kaldirildi */
     if (document.getElementById("notifTestRow")) return true;
     var tab = document.getElementById("tabSec") || document.getElementById("tabProfile");
     if (!tab) return false;
