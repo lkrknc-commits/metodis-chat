@@ -2350,11 +2350,15 @@
 
   /* ---------------- konum ---------------- */
   async function reverseGeo(lat, lng) {
+    let to = null;
     try {
-      const r = await fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=" + lat + "&lon=" + lng + "&accept-language=tr", { headers: { "Accept": "application/json" } });
+      const ctl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+      if (ctl) to = setTimeout(() => { try { ctl.abort(); } catch (e) {} }, 3000);
+      const r = await fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=" + lat + "&lon=" + lng + "&accept-language=tr", { headers: { "Accept": "application/json" }, signal: ctl ? ctl.signal : undefined });
       const j = await r.json();
       return (j && j.display_name) ? j.display_name : null;
     } catch (e) { return null; }
+    finally { if (to) clearTimeout(to); }
   }
   function sendLoc(toId) {
     if (!P.loc) return;
@@ -2365,11 +2369,20 @@
     stopLoc();
     const tick = async () => {
       if (!P.shareLoc) return;
-      navigator.geolocation.getCurrentPosition(async pos => {
+      navigator.geolocation.getCurrentPosition(pos => {
         const lat = pos.coords.latitude, lng = pos.coords.longitude;
-        const addr = await reverseGeo(lat, lng);
-        P.loc = { lat, lng, addr: addr || (lat.toFixed(5) + ", " + lng.toFixed(5)), ts: Date.now() };
+        const fallback = lat.toFixed(5) + ", " + lng.toFixed(5);
+        P.loc = { lat, lng, addr: (P.loc && P.loc.lat === lat && P.loc.lng === lng && P.loc.addr) || fallback, ts: Date.now() };
         sendLoc();
+        try { if (S._live && S._live.card && S._live.card.live) pushLiveLocation(S._live.card, S._live.cid); } catch (e) {}
+        reverseGeo(lat, lng).then(addr => {
+          try {
+            if (!addr || !P.shareLoc || !P.loc || P.loc.lat !== lat || P.loc.lng !== lng) return;
+            P.loc.addr = addr; P.loc.ts = Date.now();
+            sendLoc();
+            if (S._live && S._live.card && S._live.card.live) pushLiveLocation(S._live.card, S._live.cid);
+          } catch (e) {}
+        });
       }, err => {
         if (err && err.code === 1) {
           stopLoc();
@@ -2463,6 +2476,7 @@
   }
   let liveTimer = null;
   function watchLiveLocation(card, cid) {
+    S._live = { card: card, cid: cid };
     if (liveTimer) clearInterval(liveTimer);
     liveTimer = setInterval(() => {
       if (Date.now() >= card.expiresAt) { stopLiveLocation(card, cid, true); return; }
@@ -2472,6 +2486,7 @@
   }
   function stopLiveLocation(card, cid, expired) {
     if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
+    if (S._live && S._live.card === card) S._live = null;
     stopLoc();
     P.shareLoc = false; try { delete P.locUntil; } catch (e) {}
     save("p2p_profile_v2", P);
@@ -2543,7 +2558,7 @@
     const cid = S.activeChat; if (!cid) return;
     if (!navigator.geolocation) return toast("Konum desteklenmiyor", "err");
     toast("Konum alınıyor…");
-    navigator.geolocation.getCurrentPosition(async pos => {
+    const _mapOk = async pos => {
       const lat = pos.coords.latitude, lng = pos.coords.longitude;
       let addr = "";
       try { addr = await reverseGeo(lat, lng); } catch (e) {}
@@ -2562,7 +2577,12 @@
       pushMsg(cid, payload);
       hideReply();
       toast("Konum gönderildi", "ok");
-    }, err => { toast(T("locDenied") || "Konum alınamadı", "err"); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 });
+    };
+    const _mapErr = err => {
+      if (err && err.code === 1) { toast(T("locDenied") || "Konum izni verilmedi", "err"); return; }
+      navigator.geolocation.getCurrentPosition(_mapOk, () => { toast(T("locDenied") || "Konum alınamadı", "err"); }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 });
+    };
+    navigator.geolocation.getCurrentPosition(_mapOk, _mapErr, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
   }
   function openLocationMap(x) {
     if (x.lat == null) return toast("Konum henüz alınmadı", "err");
