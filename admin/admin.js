@@ -298,28 +298,127 @@
   };
 
   /* ---------------- sürüm ---------------- */
+  var vRows = [], vEditId = null;
+  function vFmt(ver) { return String(ver || "").trim(); }
+  function vValid(ver) { return /^(?:apk[\s._-]*)?v?\d+(\.\d+)*$/i.test(ver); }
+
+  function vEditHTML(v) {
+    return '<div class="line" style="flex-direction:column;align-items:stretch">' +
+      '<div class="row" style="margin-bottom:0">' +
+        '<label class="f grow" style="margin:0"><span>Sürüm adı</span>' +
+          '<input id="veVer" value="' + esc(v.version) + '" placeholder="apk-17"></label>' +
+        '<label class="f grow" style="margin:0"><span>APK bağlantısı</span>' +
+          '<input id="veUrl" value="' + esc(v.url || "") + '" placeholder="https://…"></label>' +
+      '</div>' +
+      '<label class="f" style="margin:10px 0 0"><span>Notlar</span>' +
+        '<input id="veNotes" value="' + esc(v.notes || "") + '"></label>' +
+      '<div class="row" style="margin-bottom:0">' +
+        '<label class="chk"><input type="checkbox" id="veForce"' + (v.force_update ? " checked" : "") + '> <span>Zorunlu güncelleme</span></label>' +
+        '<label class="chk"><input type="checkbox" id="veCur"' + (v.is_current ? " checked" : "") + '> <span>Güncel sürüm</span></label>' +
+      '</div>' +
+      '<div class="row" style="margin:10px 0 0">' +
+        '<button class="btn ok xs" data-vact="save" data-vid="' + esc(v.id) + '">Kaydet</button>' +
+        '<button class="btn ghost xs" data-vact="cancel">Vazgeç</button>' +
+      '</div>' +
+    '</div>';
+  }
+  function vRowHTML(v) {
+    if (v.id === vEditId) return vEditHTML(v);
+    return '<div class="line"><b class="mono">' + esc(v.version) + '</b>' +
+      (v.is_current ? '<span class="pill ok">güncel</span>' : '') +
+      (v.force_update ? '<span class="pill warn">zorunlu</span>' : '') +
+      (v.notes ? '<span class="t2">' + esc(v.notes) + '</span>' : '') +
+      (v.url ? '<a class="mono" href="' + esc(v.url) + '" target="_blank" rel="noopener">indir</a>' : '') +
+      '<span class="grow"></span>' +
+      (v.is_current ? '' : '<button class="btn ghost xs" data-vact="cur" data-vid="' + esc(v.id) + '">Güncel yap</button>') +
+      '<button class="btn ghost xs" data-vact="edit" data-vid="' + esc(v.id) + '">Düzenle</button>' +
+      '<button class="btn bad xs" data-vact="del" data-vid="' + esc(v.id) + '">Sil</button>' +
+      '</div>';
+  }
+  function vPaint() {
+    $("vList").innerHTML = vRows.length ? vRows.map(vRowHTML).join("") : '<div class="empty">Sürüm kaydı yok</div>';
+  }
   async function loadVersions() {
-    var r = await sb.from("app_versions").select("id,version,url,notes,force_update,is_current,created_at").order("created_at", { ascending: false }).limit(20);
+    var r = await sb.from("app_versions").select("id,version,url,notes,force_update,is_current,created_at").order("created_at", { ascending: false }).limit(50);
     if (r.error) { if (!missingSchema(r.error)) fail(r.error); return; }
-    var l = r.data || [];
-    $("vList").innerHTML = l.length ? l.map(function (v) {
-      return '<div class="line"><b class="mono">' + esc(v.version) + '</b>' +
-        (v.is_current ? '<span class="pill ok">güncel</span>' : '') +
-        (v.force_update ? '<span class="pill warn">zorunlu</span>' : '') +
-        (v.url ? '<a class="mono" href="' + esc(v.url) + '" target="_blank" rel="noopener">indir</a>' : '') +
-        '</div>';
-    }).join("") : '<div class="empty">Sürüm kaydı yok</div>';
+    vRows = r.data || [];
+    if (vEditId && !vRows.some(function (x) { return x.id === vEditId; })) vEditId = null;
+    vPaint();
+  }
+  async function vMakeCurrent(id) {
+    var r1 = await sb.from("app_versions").update({ is_current: false }).eq("is_current", true);
+    if (r1.error) { fail(r1.error); return; }
+    var r2 = await sb.from("app_versions").update({ is_current: true }).eq("id", id);
+    if (r2.error) { fail(r2.error); return; }
+    toast("Güncel sürüm değiştirildi"); await loadVersions();
+  }
+  async function vDelete(id) {
+    var v = vRows.filter(function (x) { return x.id === id; })[0];
+    if (!v) return;
+    if (!window.confirm("«" + v.version + "» sürüm kaydı silinsin mi? Bu işlem geri alınamaz.")) return;
+    var r = await sb.from("app_versions").delete().eq("id", id);
+    if (r.error) { fail(r.error); return; }
+    if (v.is_current) {
+      var rest = vRows.filter(function (x) { return x.id !== id; });
+      if (rest.length) {
+        var r2 = await sb.from("app_versions").update({ is_current: true }).eq("id", rest[0].id);
+        if (r2.error) { fail(r2.error); }
+      }
+    }
+    vEditId = null;
+    toast("Sürüm silindi"); await loadVersions();
+  }
+  async function vSave(id) {
+    var ver = vFmt($("veVer").value);
+    if (!vValid(ver)) { toast("Sürüm biçimi: 1.2.3 veya apk-15", true); return; }
+    var cur = !!$("veCur").checked;
+    if (cur) {
+      var r0 = await sb.from("app_versions").update({ is_current: false }).eq("is_current", true);
+      if (r0.error) { fail(r0.error); return; }
+    }
+    var r = await sb.from("app_versions").update({
+      version: ver,
+      url: ($("veUrl").value || "").trim() || null,
+      notes: ($("veNotes").value || "").trim() || null,
+      force_update: !!$("veForce").checked,
+      is_current: cur
+    }).eq("id", id);
+    if (r.error) {
+      if (/duplicate|unique|23505/i.test(String(r.error.code || "") + " " + String(r.error.message || ""))) {
+        toast("Bu sürüm adı zaten var: " + ver, true);
+      } else { fail(r.error); }
+      return;
+    }
+    vEditId = null;
+    toast("Sürüm güncellendi"); await loadVersions();
+  }
+  if ($("vList")) {
+    $("vList").addEventListener("click", function (ev) {
+      var b = ev.target && ev.target.closest ? ev.target.closest("[data-vact]") : null;
+      if (!b) return;
+      var act = b.getAttribute("data-vact"), id = b.getAttribute("data-vid") || "";
+      if (act === "edit") { vEditId = id; vPaint(); }
+      else if (act === "cancel") { vEditId = null; vPaint(); }
+      else if (act === "save") { vSave(id); }
+      else if (act === "del") { vDelete(id); }
+      else if (act === "cur") { vMakeCurrent(id); }
+    });
   }
   $("vAdd").onclick = async function () {
-    var ver = ($("vVer").value || "").trim();
-    if (!/^(?:apk[\s._-]*)?v?\d+(\.\d+)*$/i.test(ver)) { toast("Sürüm biçimi: 1.2.3 veya apk-15", true); return; }
+    var ver = vFmt($("vVer").value);
+    if (!vValid(ver)) { toast("Sürüm biçimi: 1.2.3 veya apk-15", true); return; }
     await sb.from("app_versions").update({ is_current: false }).eq("is_current", true);
     var r = await sb.from("app_versions").insert({
       version: ver, url: ($("vUrl").value || "").trim() || null,
       notes: ($("vNotes").value || "").trim() || null,
       force_update: !!$("vForce").checked, is_current: true, created_by: me.id
     });
-    if (r.error) { fail(r.error); return; }
+    if (r.error) {
+      if (/duplicate|unique|23505/i.test(String(r.error.code || "") + " " + String(r.error.message || ""))) {
+        toast("Bu sürüm adı zaten var: " + ver, true);
+      } else { fail(r.error); }
+      return;
+    }
     $("vVer").value = ""; $("vUrl").value = ""; $("vNotes").value = ""; $("vForce").checked = false;
     toast("Sürüm yayınlandı"); loadVersions();
   };
