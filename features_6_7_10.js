@@ -343,7 +343,7 @@
     let h = '<div class="st-section-title">Durum ekle</div>';
     h += '<div class="st-row mine" id="stMine" data-p2p-own="1">' +
       '<div class="st-avatar-wrap" style="position:relative;width:56px;height:56px;flex:none">' +
-        '<div class="st-avatar st-add" data-act="addStatus" data-p2p-add="1" style="position:absolute;inset:0;border-radius:50%;background:#25d366;color:#fff;display:flex;align-items:center;justify-content:center;font-size:30px;line-height:1;font-weight:600;overflow:hidden;cursor:pointer">+</div>' +
+        '<div class="st-avatar st-add" data-act="addStatus" data-p2p-add="1" style="position:absolute;inset:0;border-radius:50%;background:transparent;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer"><svg viewBox="0 0 56 56" width="100%" height="100%" style="display:block" aria-hidden="true"><path fill="#25d366" fill-rule="evenodd" d="M28 0A28 28 0 1 0 28 56A28 28 0 1 0 28 0ZM24.5 12H31.5V24.5H44V31.5H31.5V44H24.5V31.5H12V24.5H24.5Z"/></svg></div>' +
       '</div>' +
       '<div class="st-info"><div class="st-name">Yeni durum</div>' +
       '<div class="st-sub">Metin, fotoğraf veya video ekleyin</div></div></div>';
@@ -1811,7 +1811,7 @@ function renderCallsTab() {
         '<div class="call-info"><div class="call-name">' + esc(g.name) +
         (g.unread ? ' <span class="comm-unread" style="display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;margin-left:6px;border-radius:10px;background:#22c55e;color:#0b1220;font-size:12px;font-weight:800;vertical-align:middle">' + (g.unread > 99 ? "99+" : g.unread) + "</span>" : "") + "</div>" +
         '<div class="call-status">' + g.members.length + " üye</div></div>" +
-        (g.creator === me ? '<button class="call-back" data-code="' + esc(g.id) + '" title="Davet kodu" style="color:#fff;background:#7c3aed;border-color:#7c3aed">🔑</button> ' : '') +
+        
         '<button class="call-back" ' + (g.creator === me
           ? 'data-gdel="' + esc(g.id) + '" title="Grubu sil"'
           : 'data-gleave="' + esc(g.id) + '" title="Gruptan ayrıl"') + ' style="color:#ef4444;background:transparent;border-color:transparent;box-shadow:none"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block" aria-hidden="true"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg></button> ' +

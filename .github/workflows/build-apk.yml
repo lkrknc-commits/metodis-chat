@@ -231,7 +231,7 @@ jobs:
               public static CallKeepService INSTANCE = null;
               public static final String ACTION_START = "com.metodis.chat.CK_START";
               public static final String ACTION_INCOMING = "com.metodis.chat.CK_INCOMING";
-              private static final String CH_KEEP = "metodis_keep_v2";
+              private static final String CH_KEEP = "metodis_keep_v3";
               private static final String CH_CALL = "metodis_calls_v1";
               private static final int ID_KEEP = 7001;
               private static final int ID_CALL = 7002;
@@ -260,7 +260,9 @@ jobs:
                   try {
                       NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                       if (nm == null) return;
-                      NotificationChannel keep = new NotificationChannel(CH_KEEP, "Metodis baglanti", NotificationManager.IMPORTANCE_MIN);
+                      try { nm.deleteNotificationChannel("metodis_keep"); } catch (Exception e0) {}
+                      try { nm.deleteNotificationChannel("metodis_keep_v2"); } catch (Exception e0) {}
+                      NotificationChannel keep = new NotificationChannel(CH_KEEP, "Arka plan", NotificationManager.IMPORTANCE_NONE);
                       keep.setShowBadge(false);
                       keep.setSound(null, null);
                       nm.createNotificationChannel(keep);
@@ -284,7 +286,7 @@ jobs:
                   NotificationCompat.Builder b = new NotificationCompat.Builder(this, CH_KEEP);
                   b.setSmallIcon(android.R.drawable.stat_notify_chat);
                   b.setContentTitle("Metodis Chat");
-                  b.setContentText("Aramalar icin hazir");
+                  b.setContentText("");
                   b.setOngoing(true);
                   b.setSilent(true);
                   b.setShowWhen(false);
