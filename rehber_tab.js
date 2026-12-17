@@ -57,7 +57,7 @@
     var bar = $("tabBar"); if (!bar) return false;
     var btn = document.createElement("button");
     btn.className = "tb-item"; btn.id = "rbTabBtn"; btn.setAttribute("data-tab", "rehber");
-    btn.innerHTML = '<span class="tb-ico">\uD83D\uDC65</span><span class="tb-lbl">Rehber</span>';
+    btn.innerHTML = '<span class="tb-ico"><img src="icons/book.png?v=1" alt="" style="width:22px;height:22px;object-fit:contain;display:block"/></span><span class="tb-lbl">Rehber</span>';
     bar.appendChild(btn);
 
     var ov = document.createElement("div"); ov.id = "rbOverlay";
@@ -298,11 +298,11 @@
       var av = x.avatar ? '<img src="' + x.avatar + '" alt="" />' : (x.ad || "?").slice(0, 1).toUpperCase();
       var act;
       if (sekme === "app") {
-        act = '<button class="c" data-sohbet="' + x.uid + '" title="Sohbet">\uD83D\uDCAC</button>' +
+        act = '<button class="g" data-sohbet="' + x.uid + '" title="Sohbet" style="display:flex;align-items:center;justify-content:center"><img src="icons/chat.png?v=1" alt="" style="width:20px;height:20px;object-fit:contain;display:block"/></button>' +
               '<button class="g" data-ses="' + x.uid + '" title="Sesli ara">\uD83D\uDCDE</button>' +
               '<button class="v" data-video="' + x.uid + '" title="G\u00F6r\u00FCnt\u00FCl\u00FC ara">\uD83D\uDCF9</button>';
       } else {
-        act = '<button class="g" data-sms="' + x.tel + '" title="SMS davet">\u2709\uFE0F</button>';
+        act = '<button class="g" data-sms="' + x.tel + '" title="SMS davet" style="display:flex;align-items:center;justify-content:center"><img src="icons/chat.png?v=1" alt="" style="width:20px;height:20px;object-fit:contain;display:block"/></button>';
       }
       h += '<li class="rb-item"><div class="rb-av">' + av + '</div><div class="rb-tx">' +
            '<div class="rb-ad">' + (x.ad || x.tel) + '</div>' +

@@ -125,10 +125,10 @@
     const bar = document.createElement("nav");
     bar.id = "tabBar"; bar.className = "tab-bar";
     bar.innerHTML =
-      '<button class="tb-item active" data-tab="chats"><span class="tb-ico">💬</span><span class="tb-lbl">Sohbetler</span><span class="tb-badge hidden" id="tbChatsBadge">0</span></button>' +
-      '<button class="tb-item" data-tab="status"><span class="tb-ico">⭕</span><span class="tb-lbl">Durum</span><i class="tb-dot hidden" id="tbStatusDot"></i></button>' +
-      '<button class="tb-item" data-tab="calls"><span class="tb-ico">📞</span><span class="tb-lbl">Aramalar</span><span class="tb-badge red hidden" id="tbMissedBadge">0</span></button>' +
-      '<button class="tb-item" data-tab="communities"><span class="tb-ico"><img src="icons/group-menu.png?v=1" alt="" style="width:22px;height:22px;object-fit:contain;display:block"/></span><span class="tb-lbl">Topluluklar</span><span class="tb-badge red hidden" id="tbCommBadge">0</span></button>';
+      '<button class="tb-item active" data-tab="chats"><span class="tb-ico"><img src="icons/chat.png?v=1" alt="" style="width:22px;height:22px;object-fit:contain;display:block"/></span><span class="tb-lbl">Sohbetler</span><span class="tb-badge hidden" id="tbChatsBadge">0</span></button>' +
+      '<button class="tb-item" data-tab="status"><span class="tb-ico"><img src="icons/status.png?v=1" alt="" style="width:22px;height:22px;object-fit:contain;display:block"/></span><span class="tb-lbl">Durum</span><i class="tb-dot hidden" id="tbStatusDot"></i></button>' +
+      '<button class="tb-item" data-tab="calls"><span class="tb-ico"><img src="icons/phone.png?v=1" alt="" style="width:22px;height:22px;object-fit:contain;display:block"/></span><span class="tb-lbl">Aramalar</span><span class="tb-badge red hidden" id="tbMissedBadge">0</span></button>' +
+      '<button class="tb-item" data-tab="communities"><span class="tb-ico"><img src="icons/group.png?v=1" alt="" style="width:22px;height:22px;object-fit:contain;display:block"/></span><span class="tb-lbl">Topluluklar</span><span class="tb-badge red hidden" id="tbCommBadge">0</span></button>';
     side.appendChild(bar);
     bar.querySelectorAll(".tb-item").forEach(b => b.addEventListener("click", e => {
       if (b.dataset.tab === "calls" && e.target.id === "tbMissedBadge") {}
@@ -1815,7 +1815,7 @@ function renderCallsTab() {
         '<button class="call-back" ' + (g.creator === me
           ? 'data-gdel="' + esc(g.id) + '" title="Grubu sil"'
           : 'data-gleave="' + esc(g.id) + '" title="Gruptan ayrıl"') + ' style="color:#ef4444;background:transparent;border-color:transparent;box-shadow:none"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block" aria-hidden="true"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg></button> ' +
-        '<button class="call-back" data-open="g:' + esc(g.id) + '" title="Sohbeti aç" style="color:#fff;background:#2563eb;border-color:#2563eb">💬</button></div>';
+        '<button class="call-back" data-open="g:' + esc(g.id) + '" title="Sohbeti aç" style="background:transparent;border-color:transparent;box-shadow:none"><img src="icons/chat.png?v=1" alt="" style="width:22px;height:22px;object-fit:contain;display:block"/></button></div>';
     });
     panel.innerHTML = h;
     const ng = $("commNewGroup");
