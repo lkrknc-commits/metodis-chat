@@ -106,7 +106,19 @@
     } catch (e) { S.ring = null; }
     try { if (navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400]); } catch (e) {}
   }
-  function zilDur() { if (S.ring) { try { S.ring.stop(); } catch (e) {} S.ring = null; } try { if (navigator.vibrate) navigator.vibrate(0); } catch (e) {} }
+  function zilDur() { if (S.ring) { try { S.ring.stop(); } catch (e) {} S.ring = null; } try { if (navigator.vibrate) navigator.vibrate(0); } catch (e) {} ckCall("clear"); }
+
+  /* --- native kopru (CallKeep): arka planda ekrani uyandir + zil --- */
+  function CK() { try { var c = window.Capacitor; return (c && c.Plugins && c.Plugins.CallKeep) || null; } catch (e) { return null; } }
+  function ckCall(m, o) {
+    try {
+      var p = CK(); if (!p || typeof p[m] !== "function") return false;
+      var r = p[m](o || {});
+      if (r && typeof r.catch === "function") r.catch(function () {});
+      return true;
+    } catch (e) { return false; }
+  }
+  function ckStart() { return ckCall("start"); }
 
   /* ---------------- arayuz ---------------- */
   function kapatUI() { var d = el("cv2Wrap"); if (d && d.remove) d.remove(); }
@@ -405,7 +417,7 @@
     if (d) { d.style.display = "block"; d.onclick = function () { reddet(room); }; }
     if (e) e.style.display = "none";
     durum("Gelen arama");
-    zilBasla();
+    if (!ckCall("incoming", { room: room, kind: kind, name: ad || "Kullanici", from: from || "" })) zilBasla();
     if (S.ringT) clearTimeout(S.ringT);
     S.ringT = setTimeout(function () { if (S.state === "in") { zilDur(); bitir("Cevap yok"); } }, 45000);
     try { if (window.P2PRealNotif) window.P2PRealNotif("Gelen arama", (ad || "Bir kullanici") + " sizi " + (kind === "video" ? "goruntulu" : "sesli") + " ariyor"); } catch (x) {}
@@ -496,6 +508,7 @@
         gelenEkran(p.room, p.video ? "video" : "audio", p.name || "Kullanici", p.from);
       });
       await INVCH.subscribe();
+      ckStart();
       return true;
     } catch (e) { return false; }
     finally { DINLIYOR = false; }
@@ -574,7 +587,7 @@
   setTimeout(function () { dinle().then(function(){ try { bekleyeniAc(); } catch (e) {} }); }, 800);
   setInterval(function () { try { if (S.state === "idle") bekleyeniAc(); } catch (e) {} }, 1500);
   window.addEventListener("p2p-call-wake", function () { try { bekleyeniAc(); } catch (e) {} });
-  document.addEventListener("visibilitychange", function () { if (!document.hidden) { try { dinle(); bekleyeniAc(); } catch (e) {} } });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) { try { ckStart(); dinle(); bekleyeniAc(); } catch (e) {} } });
 
   window.P2PCallV2 = {
     ara: ara, bitir: bitir, dinle: dinle, cevapla: cevapla, reddet: reddet,
