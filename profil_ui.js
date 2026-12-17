@@ -775,6 +775,21 @@
   }
   function T(tr, en) { return isTr() ? tr : en; }
   function norm(v) { return String(v == null ? "" : v).trim().toLowerCase().replace(/^v/, ""); }
+  function vparts(v) {
+    var s = norm(v); if (!s) return null;
+    var m = s.match(/^(?:apk[\s._-]*)?(\d+(?:\.\d+)*)$/);
+    if (!m) { m = s.match(/(\d+(?:\.\d+)*)/); if (!m) return null; }
+    var p = m[1].split("."), o = [];
+    for (var i = 0; i < p.length; i++) o.push(parseInt(p[i], 10) || 0);
+    return o;
+  }
+  function vcmp(a, b) {
+    var A = vparts(a), B = vparts(b);
+    if (!A || !B) return null;
+    var n = Math.max(A.length, B.length);
+    for (var i = 0; i < n; i++) { var x = A[i] || 0, y = B[i] || 0; if (x < y) return -1; if (x > y) return 1; }
+    return 0;
+  }
   function native() { try { return !!(G.Capacitor && G.Capacitor.isNativePlatform && G.Capacitor.isNativePlatform()); } catch (e) { return false; } }
 
   function uaVer() {
@@ -857,6 +872,19 @@
     var cur = norm(S.cur), ln = norm(latest.version);
     if (!ln) { S.update = false; S.count = 0; return; }
     if (!cur) { S.update = true; S.count = 1; return; }
+    var vc = vcmp(cur, ln);
+    if (vc !== null) {
+      if (vc >= 0) { S.update = false; S.count = 0; return; }
+      var seenV = {}, cnt = 0;
+      for (i = 0; i < rows.length; i++) {
+        var rk = norm(rows[i] && rows[i].version); if (!rk || seenV[rk]) continue;
+        var c1 = vcmp(rk, cur), c2 = vcmp(rk, ln);
+        if (c1 !== null && c2 !== null && c1 > 0 && c2 <= 0) { seenV[rk] = 1; cnt++; }
+      }
+      S.update = true; S.count = cnt || 1;
+      if (S.count > 9) S.count = 9;
+      return;
+    }
     if (cur === ln) { S.update = false; S.count = 0; return; }
     var idx = -1;
     for (i = 0; i < rows.length; i++) if (norm(rows[i].version) === cur) { idx = i; break; }

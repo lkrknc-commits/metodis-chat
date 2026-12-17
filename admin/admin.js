@@ -312,7 +312,7 @@
   }
   $("vAdd").onclick = async function () {
     var ver = ($("vVer").value || "").trim();
-    if (!/^\d+(\.\d+)*$/.test(ver)) { toast("Sürüm biçimi: 1.2.3", true); return; }
+    if (!/^(?:apk[\s._-]*)?v?\d+(\.\d+)*$/i.test(ver)) { toast("Sürüm biçimi: 1.2.3 veya apk-15", true); return; }
     await sb.from("app_versions").update({ is_current: false }).eq("is_current", true);
     var r = await sb.from("app_versions").insert({
       version: ver, url: ($("vUrl").value || "").trim() || null,
