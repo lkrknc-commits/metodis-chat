@@ -76,7 +76,8 @@ jobs:
                   "android.permission.VIBRATE",
                   "android.permission.WAKE_LOCK",
                   "android.permission.BLUETOOTH_CONNECT",
-                  "android.permission.READ_PHONE_STATE"]
+                  "android.permission.READ_PHONE_STATE",
+                  "android.permission.REQUEST_INSTALL_PACKAGES"]
           add = ""
           for n in perm:
               if n not in x:
@@ -442,6 +443,235 @@ jobs:
           print("CallKeep dosyalari:", (base / "CallKeepPlugin.java").exists(), (base / "CallKeepService.java").exists())
           print("manifest servis:", "CallKeepService" in v, "| fgs izni:", "FOREGROUND_SERVICE_SPECIAL_USE" in v)
           PY
+
+      - name: Uygulama ici guncelleme (APK indir/kur) ekle
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          base = pathlib.Path("apk-hazir/android/app/src/main/java/com/metodis/chat")
+          base.mkdir(parents=True, exist_ok=True)
+          plugin = r'''
+          package com.metodis.chat;
+
+          import android.content.ClipData;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.provider.Settings;
+          import androidx.core.content.FileProvider;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          import java.io.BufferedInputStream;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
+          import java.io.RandomAccessFile;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+
+          @CapacitorPlugin(name = "AppUpdater")
+          public class AppUpdaterPlugin extends Plugin {
+
+              private volatile boolean downloading = false;
+              private final Handler main = new Handler(Looper.getMainLooper());
+
+              @PluginMethod
+              public void install(final PluginCall call) {
+                  String url = call.getString("url", "");
+                  if (url == null || url.length() == 0) {
+                      call.reject("url bos");
+                      return;
+                  }
+                  if (downloading) {
+                      call.reject("indirme suruyor");
+                      return;
+                  }
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      boolean can = false;
+                      try { can = getContext().getPackageManager().canRequestPackageInstalls(); } catch (Exception e) {}
+                      if (!can) {
+                          try {
+                              Intent si = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getContext().getPackageName()));
+                              si.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                              getContext().startActivity(si);
+                          } catch (Exception e) {}
+                          JSObject r = new JSObject();
+                          r.put("needPermission", true);
+                          call.resolve(r);
+                          return;
+                      }
+                  }
+                  downloading = true;
+                  call.resolve(new JSObject());
+                  final String u = url;
+                  Thread t = new Thread(new Runnable() {
+                      public void run() { doDownload(u); }
+                  });
+                  t.setDaemon(true);
+                  t.start();
+              }
+
+              private void emit(String ev, JSObject data) {
+                  final String e = ev;
+                  final JSObject d = data;
+                  try {
+                      main.post(new Runnable() {
+                          public void run() {
+                              try { notifyListeners(e, d); } catch (Exception x) {}
+                          }
+                      });
+                  } catch (Exception x) {}
+              }
+
+              private void doDownload(String urlStr) {
+                  HttpURLConnection conn = null;
+                  InputStream in = null;
+                  FileOutputStream out = null;
+                  File apk = null;
+                  try {
+                      String cur = urlStr;
+                      for (int hop = 0; hop < 8; hop++) {
+                          URL u = new URL(cur);
+                          HttpURLConnection c = (HttpURLConnection) u.openConnection();
+                          c.setInstanceFollowRedirects(false);
+                          c.setConnectTimeout(20000);
+                          c.setReadTimeout(40000);
+                          c.setRequestProperty("User-Agent", "MetodisChat-Updater");
+                          c.setRequestProperty("Accept", "application/octet-stream");
+                          int code = c.getResponseCode();
+                          if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                              String loc = c.getHeaderField("Location");
+                              c.disconnect();
+                              if (loc == null || loc.length() == 0) throw new Exception("yonlendirme adresi yok");
+                              if (loc.startsWith("/")) {
+                                  URL base = new URL(cur);
+                                  loc = base.getProtocol() + "://" + base.getHost() + loc;
+                              }
+                              cur = loc;
+                              continue;
+                          }
+                          if (code != 200) throw new Exception("HTTP " + code);
+                          conn = c;
+                          break;
+                      }
+                      if (conn == null) throw new Exception("baglanti kurulamadi");
+                      long total = -1;
+                      try { total = conn.getContentLengthLong(); } catch (Throwable t1) { total = -1; }
+                      Context ctx = getContext();
+                      File dir = null;
+                      try { dir = ctx.getExternalFilesDir("apk"); } catch (Exception e1) {}
+                      if (dir == null) dir = new File(ctx.getFilesDir(), "apk");
+                      if (!dir.exists()) dir.mkdirs();
+                      apk = new File(dir, "metodis-update.apk");
+                      if (apk.exists()) apk.delete();
+                      in = new BufferedInputStream(conn.getInputStream());
+                      out = new FileOutputStream(apk);
+                      byte[] buf = new byte[16384];
+                      long got = 0;
+                      long last = 0;
+                      int n;
+                      while ((n = in.read(buf)) > 0) {
+                          out.write(buf, 0, n);
+                          got += n;
+                          long now = System.currentTimeMillis();
+                          if (now - last > 120) {
+                              last = now;
+                              JSObject p = new JSObject();
+                              int pct = total > 0 ? (int) Math.min(100, (got * 100) / total) : -1;
+                              p.put("pct", pct);
+                              p.put("bytes", got);
+                              p.put("total", total);
+                              emit("progress", p);
+                          }
+                      }
+                      try { out.flush(); } catch (Exception e2) {}
+                      try { out.close(); } catch (Exception e2) {}
+                      out = null;
+                      try { in.close(); } catch (Exception e2) {}
+                      in = null;
+                      try { conn.disconnect(); } catch (Exception e2) {}
+                      conn = null;
+                      if (got < 200000) throw new Exception("dosya cok kucuk (" + got + " bayt)");
+                      RandomAccessFile raf = new RandomAccessFile(apk, "r");
+                      byte[] magic = new byte[2];
+                      raf.readFully(magic);
+                      raf.close();
+                      if (!(magic[0] == 'P' && magic[1] == 'K')) throw new Exception("indirilen dosya APK degil");
+                      downloading = false;
+                      JSObject d = new JSObject();
+                      d.put("size", got);
+                      emit("done", d);
+                      final File target = apk;
+                      main.post(new Runnable() {
+                          public void run() { launchInstaller(target); }
+                      });
+                  } catch (Exception ex) {
+                      downloading = false;
+                      try { if (out != null) out.close(); } catch (Exception x) {}
+                      try { if (in != null) in.close(); } catch (Exception x) {}
+                      try { if (conn != null) conn.disconnect(); } catch (Exception x) {}
+                      try { if (apk != null && apk.exists()) apk.delete(); } catch (Exception x) {}
+                      JSObject er = new JSObject();
+                      er.put("message", String.valueOf(ex.getMessage()));
+                      emit("error", er);
+                  }
+              }
+
+              private void launchInstaller(File apk) {
+                  try {
+                      Context ctx = getContext();
+                      Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", apk);
+                      Intent i = new Intent(Intent.ACTION_VIEW);
+                      i.setDataAndType(uri, "application/vnd.android.package-archive");
+                      i.setClipData(ClipData.newRawUri("apk", uri));
+                      i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                      ctx.startActivity(i);
+                  } catch (Exception e) {
+                      JSObject er = new JSObject();
+                      er.put("message", "kurulum acilamadi: " + e.getMessage());
+                      emit("error", er);
+                  }
+              }
+          }
+          '''
+          (base / "AppUpdaterPlugin.java").write_text(plugin, encoding="utf-8")
+          main = base / "MainActivity.java"
+          m = main.read_text(encoding="utf-8")
+          if "AppUpdaterPlugin" not in m:
+              if "registerPlugin(CallKeepPlugin.class);" in m:
+                  m = m.replace("registerPlugin(CallKeepPlugin.class);", "registerPlugin(CallKeepPlugin.class);\n        registerPlugin(AppUpdaterPlugin.class);", 1)
+              else:
+                  m = m.replace("super.onCreate(savedInstanceState);", "registerPlugin(AppUpdaterPlugin.class);\n        super.onCreate(savedInstanceState);", 1)
+              main.write_text(m, encoding="utf-8")
+          xml = pathlib.Path("apk-hazir/android/app/src/main/res/xml")
+          xml.mkdir(parents=True, exist_ok=True)
+          fp = '<?xml version="1.0" encoding="utf-8"?>'
+          fp += '<paths xmlns:android="http://schemas.android.com/apk/res/android">'
+          fp += '<external-files-path name="apk" path="apk/" />'
+          fp += '<files-path name="apk_internal" path="apk/" />'
+          fp += '</paths>'
+          (xml / "file_paths.xml").write_text(fp, encoding="utf-8")
+          mp = pathlib.Path("apk-hazir/android/app/src/main/AndroidManifest.xml")
+          x = mp.read_text(encoding="utf-8")
+          if "REQUEST_INSTALL_PACKAGES" not in x:
+              x = x.replace("<application", '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application', 1)
+          if "com.metodis.chat.fileprovider" not in x:
+              prov = '''    <provider android:name="androidx.core.content.FileProvider" android:authorities="com.metodis.chat.fileprovider" android:exported="false" android:grantUriPermissions="true">
+              <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+              </provider>
+          '''
+              x = x.replace("</application>", prov + "</application>", 1)
+          mp.write_text(x, encoding="utf-8")
+          print("AppUpdater:", (base / "AppUpdaterPlugin.java").exists(), "| MainActivity:", "AppUpdaterPlugin" in main.read_text(encoding="utf-8"), "| provider:", "fileprovider" in x, "| izin:", "REQUEST_INSTALL_PACKAGES" in x)
+          PY
+
 
       - name: Ses dosyasini res/raw icine koy
         run: |

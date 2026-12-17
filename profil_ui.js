@@ -990,7 +990,91 @@
     }
     var m = document.getElementById("pfUpdPopMsg"); if (m) m.textContent = msg;
     var k = document.getElementById("pfUpdPopOk"); if (k) k.textContent = T("Tamam", "OK");
+    var bw0 = document.getElementById("pfUpdBarWrap"); if (bw0) bw0.style.display = "none";
     o.classList.remove("hidden");
+  }
+
+  function updPlugin() {
+    try {
+      if (G.Capacitor && G.Capacitor.isNativePlatform && G.Capacitor.isNativePlatform() && G.Capacitor.Plugins && G.Capacitor.Plugins.AppUpdater) return G.Capacitor.Plugins.AppUpdater;
+    } catch (e) {}
+    return null;
+  }
+
+  var pendingUrl = "";
+
+  function popupProgress(pct, bytes, total, msg) {
+    popup(msg);
+    try {
+      var box = document.getElementById("pfUpdPop");
+      if (!box) return;
+      var card = box.querySelector(".u-card");
+      if (!card) return;
+      var w = document.getElementById("pfUpdBarWrap");
+      if (!w) {
+        w = document.createElement("div");
+        w.id = "pfUpdBarWrap";
+        w.style.cssText = "height:6px;background:rgba(255,255,255,.14);border-radius:6px;margin:10px 0 2px;overflow:hidden";
+        var bar0 = document.createElement("div");
+        bar0.id = "pfUpdBar";
+        bar0.style.cssText = "height:100%;width:0%;background:#25d366;transition:width .15s";
+        w.appendChild(bar0);
+        if (card.children.length > 1) card.insertBefore(w, card.children[1]); else card.appendChild(w);
+      }
+      w.style.display = "block";
+      var bar = document.getElementById("pfUpdBar");
+      if (bar) {
+        var p = pct;
+        if ((p === undefined || p === null || p < 0) && total > 0) p = Math.round((bytes || 0) * 100 / total);
+        bar.style.width = (p >= 0 ? Math.max(0, Math.min(100, p)) : 5) + "%";
+      }
+    } catch (e) {}
+  }
+
+  function nativeInstall(u) {
+    var pl = updPlugin();
+    if (!pl) return false;
+    pendingUrl = "";
+    popupProgress(0, 0, 0, T("Güncelleme indiriliyor… %0", "Downloading update… 0%"));
+    try {
+      var pr = pl.install({ url: u });
+      if (pr && pr.then) pr.then(function (r) {
+        if (r && r.needPermission) {
+          pendingUrl = u;
+          popup(T("Kurulum için: Ayarlar → Uygulamalar → Metodis Chat → 'Bilinmeyen uygulamaları yükle' iznini açın, sonra bu ekrana dönün. İndirme kendiliğinden başlayacak.", "To install: enable 'Install unknown apps' for Metodis Chat in Settings → Apps, then come back. The download starts automatically."));
+        } else if (r && r.error) {
+          popup(T("Güncelleme indirilemedi: ", "Update download failed: ") + r.error);
+        }
+      }).catch(function (e) {
+        popup(T("Güncelleme başlatılamadı: ", "Could not start update: ") + (e && e.message ? e.message : e));
+      });
+    } catch (e) {
+      popup(T("Güncelleme başlatılamadı: ", "Could not start update: ") + (e && e.message ? e.message : e));
+      return false;
+    }
+    return true;
+  }
+
+  var updBound = false;
+  function bindUpdater() {
+    var pl = updPlugin();
+    if (!pl || updBound) return;
+    updBound = true;
+    try {
+      pl.addListener("progress", function (d) {
+        d = d || {};
+        var pct = (typeof d.pct === "number") ? d.pct : -1;
+        if (pct < 0 && d.total > 0) pct = Math.round((d.bytes || 0) * 100 / d.total);
+        if (pct >= 0) popupProgress(pct, d.bytes || 0, d.total || 0, T("Güncelleme indiriliyor… %", "Downloading update… %") + pct);
+        else popupProgress(-1, d.bytes || 0, d.total || 0, T("Güncelleme indiriliyor… ", "Downloading update… ") + Math.round((d.bytes || 0) / 1024) + " KB");
+      });
+      pl.addListener("done", function () {
+        popup(T("İndirme tamamlandı. Kurulum ekranı açılıyor…", "Download complete. Opening installer…"));
+      });
+      pl.addListener("error", function (d) {
+        popup(T("Güncelleme indirilemedi: ", "Update download failed: ") + ((d && d.message) || ""));
+      });
+    } catch (e) {}
   }
 
   function openUrl(u) {
@@ -1023,6 +1107,7 @@
   function onUpdateClick() {
     if (S.ok && S.update && S.latest && S.latest.url) {
       try { markSeen(); } catch (e) {}
+      if (nativeInstall(S.latest.url)) return;
       openUrl(S.latest.url);
       return;
     }
@@ -1073,10 +1158,19 @@
   }
 
   function start() {
+    bindUpdater();
     refreshView();
     setTimeout(function () { check(true); }, 1500);
     setInterval(function () { check(false); }, 60000);
-    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") { refreshView(); check(true); } });
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") {
+        refreshView(); check(true);
+        if (pendingUrl && updPlugin()) {
+          var pu = pendingUrl;
+          setTimeout(function () { if (pendingUrl === pu && document.visibilityState === "visible") nativeInstall(pu); }, 900);
+        }
+      }
+    });
     G.addEventListener("online", function () { check(true); });
     setInterval(function () { try { ensureBadge(); ensureBtn(); } catch (e) {} }, 1500);
   }
