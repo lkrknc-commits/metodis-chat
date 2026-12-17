@@ -1807,7 +1807,7 @@ function renderCallsTab() {
         (g.unread ? ' <span class="comm-unread" style="display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;margin-left:6px;border-radius:10px;background:#22c55e;color:#0b1220;font-size:12px;font-weight:800;vertical-align:middle">' + (g.unread > 99 ? "99+" : g.unread) + "</span>" : "") + "</div>" +
         '<div class="call-status">' + g.members.length + " üye</div></div>" +
         (g.creator === me ? '<button class="call-back" data-code="' + esc(g.id) + '" title="Davet kodu" style="color:#fff;background:#7c3aed;border-color:#7c3aed">🔑</button> ' : '') +
-        (g.creator === me ? '<button class="call-back" data-gdel="' + esc(g.id) + '" title="Grubu sil" style="color:#fff;background:#b91c1c;border-color:#b91c1c">🗑️</button> ' : '') +
+        (g.creator === me ? '<button class="call-back" data-gdel="' + esc(g.id) + '" title="Grubu sil" style="color:#ef4444;background:transparent;border-color:transparent;box-shadow:none"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block" aria-hidden="true"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg></button> ' : '') +
         '<button class="call-back" data-open="g:' + esc(g.id) + '" title="Sohbeti aç" style="color:#fff;background:#2563eb;border-color:#2563eb">💬</button>' +
         '<button class="call-back" data-gleave="' + esc(g.id) + '" title="' + (g.creator === me ? "Gruptan ayrıl (grup kapatılır)" : "Gruptan ayrıl") + '" style="color:#fff;background:#ef4444;border-color:#ef4444">🚪</button></div>';
     });

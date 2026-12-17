@@ -2268,7 +2268,7 @@
       m.members.forEach(id => {
         const cc = profOf(id), r = roleOf(m, id);
         const badge = r === "creator" ? '<span class="role-badge creator">Kurucu</span>' : r === "admin" ? '<span class="role-badge admin">Yönetici</span>' : '<span class="role-badge">Üye</span>';
-        h += '<div class="info-row"><span>' + esc(cc.nick || id) + (id === P.id ? " (siz)" : "") + badge + '</span><span class="muted">' + (online(id) ? "●" : "○") + "</span></div>";
+        h += '<div class="info-row"><span>' + esc(id === P.id ? (P.nick || cc.nick || "Ben") : (cc.nick || id)) + (id === P.id ? " (Siz)" : "") + badge + '</span><span class="muted">' + (online(id) ? "●" : "○") + "</span></div>";
       });
       h += "</div>";
       if (myGroupRole(m) !== "member") h += '<button class="btn ghost block" id="openGroupMgr" style="margin-top:10px">Üyeleri yönet</button>';
@@ -2612,7 +2612,7 @@
     if (!name) return toast("Grup adı girin", "err");
     const inv = [...S.groupPick].filter(x => x !== P.id);
     if (inv.length < 1) return toast("En az 1 kişi seçin", "err");
-    const g = { id: uid(), name, avatar: S.groupAvatarTemp || "", members: [P.id], invites: inv, created: Date.now(), creator: P.id, admins: [] };
+    const g = { id: uid(), name, avatar: S.groupAvatarTemp || "", members: [P.id], invites: inv, created: Date.now(), creator: P.id, creatorNick: P.nick || "", admins: [] };
     groups[g.id] = g; save("p2p_groups", groups);
     inv.forEach(m => {
       if (window.P2PGroupV2 && P2PGroupV2.invite) P2PGroupV2.invite(g, m, P);
@@ -2641,7 +2641,7 @@
       const row = document.createElement("div"); row.className = "member-row";
       const badge = r === "creator" ? '<span class="role-badge creator">Kurucu</span>' : r === "admin" ? '<span class="role-badge admin">Yönetici</span>' : '<span class="role-badge">Üye</span>';
       row.innerHTML = '<div class="avatar-mini">' + (c.avatar ? '<img src="' + esc(c.avatar) + '">' : '<div class="avatar-fallback">' + esc((c.nick || "?").slice(0, 1).toUpperCase()) + "</div>") + "</div>" +
-        '<div class="m-name">' + esc(c.nick || id) + (id === P.id ? " (siz)" : "") + badge + "</div>";
+        '<div class="m-name">' + esc(id === P.id ? (P.nick || c.nick || "Ben") : (c.nick || id)) + (id === P.id ? " (Siz)" : "") + badge + "</div>";
       const act = document.createElement("div"); act.className = "m-act";
       if (my === "creator" && id !== P.id) {
         const pb = document.createElement("button"); pb.className = "btn ghost xs";
