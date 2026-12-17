@@ -1,4 +1,4 @@
-/* ui_extras.js — v6
+/* ui_extras.js — v7
    1) Alt sekme cubugu OLUSTURULMAZ (uygulamanin kendi #tabBar'i kullanilir).
    2) Eski surumlerin biraktigi kalinti cubuklar temizlenir.
    3) Sohbet satirlarina "sabitle / sabitlemeyi kaldir / sil" menusu.
@@ -93,6 +93,7 @@
     if (box) {
       Array.prototype.slice.call(box.querySelectorAll("button")).forEach(function (b) {
         var id = b.id || "";
+        if (id === "gearBtn") return; /* ayar carki baslikta kalir, profile tasinmaz */
         if (id === "newGroupBtn" || id === "addContactBtn") { b.style.display = "none"; b.setAttribute("aria-hidden", "true"); b.tabIndex = -1; return; }
         q.appendChild(b);
       });

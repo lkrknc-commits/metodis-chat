@@ -23,15 +23,18 @@
 .chat-tools #videoCallBtn:hover{background:rgba(59,130,246,.26);color:#60a5fa;border-color:rgba(59,130,246,.6)}
 .chat-tools #audioCallBtn:active,.chat-tools #videoCallBtn:active{transform:scale(.92)}
 /* Topluluklar sekmesi: profil avatarı, isim/slogan, durum satırı ve durum şeridi gizli */
-.sidebar.tab-communities .side-head,
 .sidebar.tab-communities .status-row,
 .sidebar.tab-communities #stStrip{display:none!important}
+.sidebar.tab-communities .side-head{display:flex!important;justify-content:flex-end!important;padding:10px 12px 0!important}
+.sidebar.tab-communities .side-head > :not(#gearBtn){display:none!important}
+.sidebar.tab-communities .side-head > #gearBtn{display:inline-grid!important}
 .sidebar .side-actions #newGroupBtn{display:none!important}
 
 /* ayarlar carki (sag ust kose, gri) */
 #gearBtn{color:#9aa3b2!important}
 #gearBtn svg{width:20px;height:20px;display:block}
 #gearBtn:active{transform:scale(.92)}
+.side-head > #gearBtn{flex:0 0 auto!important;margin-left:auto!important;display:inline-grid!important}
 </style>
 </head>
 <body data-theme="dark">
@@ -98,8 +101,8 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
           <button class="icon-btn" id="newGroupBtn" data-i18n-title="newGroup" title="Yeni Grup Kur">👥</button>
           <button class="icon-btn" id="themeBtn" title="Tema">🌓</button>
           <button class="icon-btn" id="lockBtn" title="Kilitle">🔒</button>
-          <button class="icon-btn" id="gearBtn" title="Profil &amp; Ayarlar"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41L9.25 5.35c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></button>
         </div>
+          <button class="icon-btn" id="gearBtn" title="Profil &amp; Ayarlar"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41L9.25 5.35c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></button>
       </header>
 
       <div class="status-row">
@@ -614,7 +617,7 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
 <script src="share_msg.js"></script>
 <script src="notify_logout.js?v=2"></script>
 <script src="rec_desc.js"></script>
-  <script src="ui_extras.js?v=wg-1"></script>
+  <script src="ui_extras.js?v=wg-2"></script>
   <script src="status_row.js?v=7"></script>
   <script src="status_fix.js"></script>
   <script src="notif_test.js?v=2"></script>
