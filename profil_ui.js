@@ -994,12 +994,30 @@
   }
 
   function openUrl(u) {
+    if (!u) return false;
+    var nat = false;
+    try { nat = !!(G.Capacitor && G.Capacitor.isNativePlatform && G.Capacitor.isNativePlatform()); } catch (e) {}
     try {
       var a = document.createElement("a");
-      a.href = u; a.target = "_blank"; a.rel = "noopener";
-      document.body.appendChild(a); a.click();
-      setTimeout(function () { try { a.remove(); } catch (e) {} }, 500);
-    } catch (e) { try { G.open(u, "_blank"); } catch (x) {} }
+      a.href = u; a.rel = "noopener";
+      if (!nat) a.target = "_blank";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { try { a.remove(); } catch (e) {} }, 800);
+    } catch (e) {
+      try { G.open(u, nat ? "_self" : "_blank"); } catch (x) {}
+    }
+    if (nat) {
+      setTimeout(function () {
+        try {
+          if (document.visibilityState === "visible") {
+            try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(u); } catch (e) {}
+            popup(T("Baglanti tarayicida acilmadi. Adresi kopyalayip tarayiciya yapistirin: ", "Link did not open in browser. Copy the address and paste it in your browser: ") + u);
+          }
+        } catch (e) {}
+      }, 1800);
+    }
+    return true;
   }
 
   function onUpdateClick() {
