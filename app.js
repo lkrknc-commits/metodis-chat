@@ -215,6 +215,18 @@
     for(const id of ids){if(!id)continue;const tag='$'+id;for(const k in book){const e=book[k];if(e&&e.ids&&e.ids[tag])return true;}}
     return false;}
   for(const [cid,list] of Object.entries(msgs))if(Array.isArray(list))msgs[cid]=list.filter(m=>!suppressed(cid,m.ts,m.id,m.cloudId));
+  function isBlocked(...ids){
+    try{
+      for(const v of ids){ if(!v) continue; const s=String(v);
+        if(blocked[s]) return true;
+        for(const k in blocked){ const b=blocked[k]||{}; if(String(b.id||'')===s || String(b.profileId||'')===s) return true; }
+        const c=contacts[s]; if(c && c.profileId && blocked[String(c.profileId)]) return true;
+        for(const k in contacts){ const cc=contacts[k]||{}; if(cc.profileId && String(cc.profileId)===s && blocked[k]) return true; }
+      }
+    }catch(e){}
+    return false;
+  }
+  try{ window.__p2pIsBlocked = isBlocked; }catch(e){}
   window.__metodisEraseChat=cid=>{if(!cid)return;removeChat(cid);};
   const saveAll = () => { save("p2p_messages", msgs); save("p2p_contacts", contacts); save("p2p_groups", groups); save("p2p_unread", unread); };
 
@@ -541,7 +553,7 @@
       renderAll();
     };
     conn.on("open", () => {
-      if (blocked[rid]) { try { conn.send({ t: "blocked" }); } catch (e) {} conn.close(); return; }
+      if (isBlocked(rid)) { try { conn.send({ t: "blocked" }); } catch (e) {} conn.close(); return; }
       S.byPeer[conn.peer] = conn;
       S.peers[rid] = S.peers[rid] || {};
       S.peers[rid][conn.peer] = conn;
@@ -834,6 +846,7 @@
     if (!d || typeof d !== "object") return;
     switch (d.t) {
       case "req": {
+        if (isBlocked(rid)) { try { conn.send({ t: "blocked" }); } catch (e) {} try { conn.close(); } catch (e) {} return; }
         if (contacts[rid]) { conn.send(Object.assign({}, helloPacket(), { t: "accept" })); return; }
         if (!S.reqs.find(r => r.id === rid)) {
           const item = { id: rid, nick: d.nick || T("noName"), avatar: d.avatar || "", slogan: d.slogan || "", conn, ts: Date.now() };
@@ -846,6 +859,7 @@
         break;
       }
       case "accept": {
+        if (isBlocked(rid)) break;
         contacts[rid] = { id: rid, nick: d.nick || T("noName"), avatar: d.avatar || "", slogan: d.slogan || "", status: d.status || "available", ts: Date.now() };
         save("p2p_contacts", contacts);
         toast(T("accepted"), "ok");
@@ -855,7 +869,8 @@
       case "reject": toast(T("rejected"), "err"); break;
       case "blocked": toast("Bu kullanıcı sizi engelledi", "err"); try { conn.close(); } catch (e) {} break;
       case "hello": case "prof": {
-        if (!contacts[rid]) { contacts[rid] = { id: rid, nick: d.nick || T("noName"), ts: Date.now() }; }
+        if (isBlocked(rid)) break;
+        if (!contacts[rid]) break;
         if (d.nick) contacts[rid].nick = d.nick;
         contacts[rid].avatar = d.avatar || "";
         contacts[rid].slogan = d.slogan || "";
@@ -889,7 +904,7 @@
         const m = list.find(x => x.id === d.mid); if (m) { m.pinned = !!d.on; saveAll(); if (S.activeChat === (d.gid ? "g:" + d.gid : rid)) renderMessages(); }
         break;
       }
-      case "typing": S.typing[rid] = Date.now(); if (S.activeChat === rid) renderTyping(); break;
+      case "typing": if (isBlocked(rid)) break; S.typing[rid] = Date.now(); if (S.activeChat === rid) renderTyping(); break;
       case "loc": if (contacts[rid]) { contacts[rid].loc = { lat: d.lat, lng: d.lng, addr: d.addr, ts: d.ts }; save("p2p_contacts", contacts); renderAll(); if (S.activeChat === rid) renderChatHead(); } break;
       case "gcreate": {
         const had = !!groups[d.gid];
@@ -1871,6 +1886,7 @@
   }
   function pushMsg(cid, o) {
     if(suppressed(cid,o.ts,o.id,o.cloudId))return;
+    if(!o.me && isBlocked(o.senderId, cid.indexOf("g:")===0?"":cid))return;
     const list = msg(cid);
     list.push(o);
     if (list.length > 800) list.splice(0, list.length - 800);
@@ -1983,7 +1999,8 @@
   }
 
   function recvText(rid, d) {
-    if (!contacts[rid]) contacts[rid] = { id: rid, nick: "Kişi", ts: Date.now() };
+    if (isBlocked(rid)) return;
+    if (!contacts[rid]) return;
     pushMsg(rid, { id: d.mid || uid(), me: false, senderId: rid, type: "text", text: d.text, ts: d.ts || Date.now(), reply: d.reply || null,
       ttl: d.ttl || 0, expiresAt: d.ttl ? Date.now() + d.ttl * 1000 : 0 });
     if (S.activeChat !== rid) {
@@ -1993,6 +2010,7 @@
     if (d.ttl) setTimeout(() => { const l = msgs[rid] || []; const i = l.findIndex(z => z.id === (d.mid || "")); if (i > -1) { l.splice(i, 1); saveAll(); if (S.activeChat === rid) renderMessages(); } }, d.ttl * 1000);
   }
   function recvGroup(rid, d) {
+    if (isBlocked(rid)) return;
     if (!groups[d.gid]) {
       groups[d.gid] = { id: d.gid, name: d.gname || "Grup", avatar: d.gavatar || "", members: d.members || [], created: Date.now() };
       save("p2p_groups", groups);
@@ -3185,7 +3203,8 @@
   function blockChat(cid) {
     if (cid.indexOf("g:") === 0) return leaveGroup(cid);
     forgetEvents(cid,msgs[cid],true);
-    blocked[cid] = { id: cid, nick: (contacts[cid] || {}).nick || cid };
+    const _bc = contacts[cid] || {};
+    blocked[cid] = { id: cid, nick: _bc.nick || cid, profileId: String(_bc.profileId || delAlias(cid) || "") };
     save("p2p_blocked", blocked);
     delete contacts[cid]; save("p2p_contacts", contacts);
     if (S.conns[cid]) { try { S.conns[cid].send({ t: "blocked" }); S.conns[cid].close(); } catch (e) {} delete S.conns[cid]; }
@@ -3599,6 +3618,7 @@
           let cid = mine ? r.recipient_id : r.sender_id;
           if (!cid) return;
           cid = sohbetKeyBul(cid);
+          if (!mine && isBlocked(r.sender_id, cid)) return;
           if (suppressed(cid,r.meta?.sc?.ts || r.created_at,r.id,r.client_msg_id) ||
               suppressed(r.sender_id,r.meta?.sc?.ts || r.created_at,r.id,r.client_msg_id) ||
               suppressed(r.recipient_id,r.meta?.sc?.ts || r.created_at,r.id,r.client_msg_id)) return;
@@ -3655,6 +3675,7 @@
              can identify the notification principal and is only a last-resort fallback. */
           let cid = String(n.actor_id || d.from || '').trim();
           cid = cid ? sohbetKeyBul(cid) : cid;
+          if (isBlocked(n.actor_id, cid)) { done.push(n.id); return; }
           if (!cid || suppressed(cid,d.ts||n.created_at,mid,n.id)) { done.push(n.id); return; }
           try { scContactName(cid, d, n); } catch (e) {}
           const list = msgs[cid] = msgs[cid] || [];
