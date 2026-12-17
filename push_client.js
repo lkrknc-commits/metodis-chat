@@ -318,6 +318,41 @@
     });
   }
 
+  /* --- Sohbet ekrani ACIK ise o sohbete gelen push bildirimi GOSTERILMEZ --- */
+  function _p2pAdaylar(d) {
+    var out = [];
+    function gos(v) { if (v == null) return; v = String(v).trim(); if (v && out.indexOf(v) < 0) out.push(v); }
+    if (!d || typeof d !== "object") return out;
+    var K = ["cid","chatId","chat_id","sender_id","senderId","sender","from","actor_id","actorId","peer","uid","user_id"];
+    for (var i = 0; i < K.length; i++) gos(d[K[i]]);
+    try { var dd = d.data; if (typeof dd === "string") { try { dd = JSON.parse(dd); } catch (e) { dd = null; } }
+      if (dd && typeof dd === "object") for (var j = 0; j < K.length; j++) gos(dd[K[j]]); } catch (e) {}
+    try { var ck = String(d.client_key || d.clientKey || ""); if (ck) { var p = ck.split(":"); for (var q = 0; q < p.length; q++) if (p[q] && p[q].length >= 16) gos(p[q]); } } catch (e) {}
+    return out;
+  }
+  window.__p2pChatOpenFor = function (d) {
+    try {
+      if (document.hidden) return false;
+      var kd = String((d && (d.group_kind || d.kind || d.type)) || "");
+      if (kd === "call" || (d && d.call_room)) return false;
+      var cv = document.getElementById("chatView");
+      if (cv && (cv.classList.contains("hidden") || cv.style.display === "none")) return false;
+      var active = String(window.__p2pActiveChat || "");
+      if (!active) return false;
+      var ids = (window.__p2pActiveChatIds || []).map(String); ids.push(active);
+      var cand = _p2pAdaylar(d);
+      for (var i = 0; i < cand.length; i++) if (ids.indexOf(cand[i]) >= 0) return true;
+      var gid = "";
+      if (/^group_/.test(kd)) {
+        gid = String(d.gid || d.group_id || "");
+        var pipe = kd.indexOf("|");
+        if (pipe > 0) { try { var em = JSON.parse(decodeURIComponent(kd.slice(pipe + 1))); gid = gid || String((em && em.gid) || ""); } catch (e) {} }
+      }
+      if (gid && active === ("g:" + gid)) return true;
+      return false;
+    } catch (e) { return false; }
+  };
+
   function baglan() {
     if (!isNative()) { durum.izin = "web"; durum.kayit = "native degil"; return Promise.resolve(durum); }
     var pn = PN();
@@ -328,6 +363,7 @@
     pn.addListener("pushNotificationReceived", function (n) {
       var d = (n && n.data) || {};
       try { grpPushAlgila(d); } catch (e) {}
+      try { if (window.__p2pChatOpenFor && window.__p2pChatOpenFor(d)) { try { if (window.P2PRefreshBadge) window.P2PRefreshBadge(); } catch (e) {} return; } } catch (e) {}
 
       /* Grup sohbeti ekranda ACIKSA: push bildirimi/ses GOSTERILMEZ */
       try {

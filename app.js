@@ -1185,7 +1185,7 @@
   }
   function openChat(cid) {
     try { if (String(cid||'').indexOf('g:')===0) ensureConnForGroup((groups[String(cid).slice(2)]||{}).members||[]); } catch (e) {}
-    try { window.__p2pActiveChat = cid; } catch (e) {}
+    try { window.__p2pActiveChat = cid; var _aIds = [String(cid)]; try { var _ac = (typeof contacts === "object" && contacts && contacts[cid]) || {}; var _ak = ["profileId","profile_id","uid","peerUid","pid"]; for (var _ai=0;_ai<_ak.length;_ai++){ var _av=_ac[_ak[_ai]]; if(_av) _aIds.push(String(_av)); } } catch (e2) {} window.__p2pActiveChatIds = _aIds; } catch (e) {}
     S.activeChat = cid; S.replyTo = null; hideReply();
     unread[cid] = 0; save("p2p_unread", unread);
     try { if (window.P2PRefreshBadge) setTimeout(window.P2PRefreshBadge, 300); } catch (e) {}
@@ -1720,7 +1720,7 @@
     if (changed) { saveAll(); if (S.activeChat === rid) renderMessages(); }
   }
   function closeChat() {
-    S.activeChat = null;
+    S.activeChat = null; try { window.__p2pActiveChat=""; window.__p2pActiveChatIds=[]; } catch (e) {}
     $("chatView").classList.add("hidden"); $("emptyState").classList.remove("hidden");
     $("chatPane").classList.remove("mobile-open");
   }
