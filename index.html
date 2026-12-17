@@ -54,6 +54,7 @@
 #pfUpdToast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);max-width:calc(100% - 28px);background:#1b2437;color:#fff;border:1px solid rgba(239,68,68,.65);box-shadow:0 10px 30px rgba(0,0,0,.45);border-radius:14px;padding:12px 16px;font-size:13px;font-weight:600;line-height:1.35;z-index:99990;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;text-align:center}
 #pfUpdToast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 </style>
+<style id="muteStyle">#chatView .chat-title{cursor:pointer}</style>
 </head>
 <body data-theme="dark">
 <script>(function(){try{var K=["p2p_lang","p2pLang","lang","i18n_lang","metodis_lang","dil","p2p_lang_saved"],L=null,S=false,i,v;
@@ -167,7 +168,6 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
           <div class="chat-tools">
             <button class="icon-btn" id="audioCallBtn" title="Sesli Arama"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg></button>
             <button class="icon-btn" id="videoCallBtn" title="Görüntülü Toplantı"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/></svg></button>
-            <button class="icon-btn" id="chatInfoBtn" title="Profil / Medya">ⓘ</button>
             <button class="icon-btn" id="chatMenuBtn" title="Menü">⋯</button>
           </div>
         </header>
@@ -544,8 +544,7 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
 
 <!-- ============ SOHBET MENÜSÜ ============ -->
 <div class="ctx-menu hidden" id="chatMenu">
-  <button data-m="info">Kişi / Grup Bilgisi</button>
-  <button data-m="mute">Sesi kapat / aç</button>
+    <button data-m="mute">🔕 Bildirimleri sessize al</button>
   <button data-m="clear">Sohbeti temizle</button>
   <button data-m="block" class="danger">Engelle</button>
   <button data-m="remove" class="danger">Listeden sil</button>
@@ -626,21 +625,21 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
 <script src="complaints.js"></script>
   <script src="admin_chat.js"></script>
 <script src="install_icons.js"></script>
-  <script src="app.js?v=chd-2"></script>
-<script src="features_6_7_10.js?v=call-1"></script>
+  <script src="app.js?v=mute-1"></script>
+<script src="features_6_7_10.js?v=mute-1"></script>
 <script src="invite.js"></script>
 <script src="auth_pair.js?v=2"></script>
 <script src="discover.js"></script>
 <script src="translate.js"></script>
 <script src="share_msg.js"></script>
-<script src="notify_logout.js?v=2"></script>
+<script src="notify_logout.js?v=mute-1"></script>
 <script src="rec_desc.js"></script>
   <script src="ui_extras.js?v=wg-2"></script>
   <script src="status_row.js?v=7"></script>
   <script src="status_fix.js"></script>
   <script src="notif_test.js?v=2"></script>
   <script src="notif_real.js?v=call-1"></script>
-  <script src="push_client.js?v=call-1"></script>
+  <script src="push_client.js?v=mute-1"></script>
   <script src="user_call.js"></script>
   <script src="izin.js"></script>
   <script src="chat_fixes.js?v=tap-fix-7"></script>

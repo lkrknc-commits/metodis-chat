@@ -364,6 +364,7 @@
       var d = (n && n.data) || {};
       try { grpPushAlgila(d); } catch (e) {}
       try { if (window.__p2pChatOpenFor && window.__p2pChatOpenFor(d)) { try { if (window.P2PRefreshBadge) window.P2PRefreshBadge(); } catch (e) {} return; } } catch (e) {}
+  try { if (window.__p2pChatMutedPush && window.__p2pChatMutedPush(d)) { try { if (window.P2PRefreshBadge) window.P2PRefreshBadge(); } catch (e) {} return; } } catch (e) {}
 
       /* Grup sohbeti ekranda ACIKSA: push bildirimi/ses GOSTERILMEZ */
       try {

@@ -599,7 +599,7 @@
       '<div class="sv-foot">' +
         (owner === mine
           ? '<button class="sv-btn" data-viewers>👁️ İzleyenler (<span data-vc>0</span>)</button>'
-          : '<div class="sv-react">' + ["❤️", "👍", "🔥", "😂", "😍", "👏", "😮"].map(e => '<button data-emo="' + e + '">' + e + "</button>").join("") + "</div>" +
+          : '<div class="sv-react">' + ["❤️", "👍", "🔥", "😂", "😍", "👏", "😮"].map(e => '<button data-emo="' + e + '">' + e + "</button>").join("") + '<button data-emo-plus="1" title="Daha fazla">＋</button>' + "</div>" +
             '<div class="sv-cmtrow"><input class="sv-cmt" placeholder="💬 Duruma yorum yaz..." maxlength="200"><button class="btn primary xs" data-send>Gönder</button></div>') +
       "</div>";
     document.body.appendChild(ov);
@@ -823,6 +823,24 @@
     const vbtn = ov.querySelector("[data-viewers]");
     if (vbtn) vbtn.onclick = e => { e.stopPropagation(); openStatusInsights(list[i]); };
     ov.querySelectorAll("[data-emo]").forEach(b => b.onclick = e => { e.stopPropagation(); sendReaction(owner, list[i], b.dataset.emo); });
+        (function(){
+          var _svPlus = ov.querySelector("[data-emo-plus]");
+          if (!_svPlus) return;
+          _svPlus.onclick = function (ev) {
+            ev.stopPropagation();
+            var pk = ov.querySelector(".sv-emo-more");
+            if (pk) { pk.remove(); return; }
+            pk = document.createElement("div");
+            pk.className = "sv-emo-more";
+            pk.style.cssText = "position:absolute;left:0;right:0;bottom:0;max-height:46%;overflow-y:auto;background:rgba(13,20,34,.98);padding:12px 10px 18px;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;z-index:60;border-radius:18px 18px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.5)";
+            var EMO = ["❤️","🧡","💛","💚","💙","💜","🖤","🤍","🤎","❤️‍🔥","💔","💕","💞","💓","💗","💖","💘","💝","👍","👎","👌","✌️","🤞","🤟","🤘","🤙","👏","🙌","🙏","🤝","💪","👋","🫶","😂","🤣","😊","😁","😃","😄","😅","😉","😍","🥰","😘","😗","😙","😚","😋","😛","😜","🤪","😝","🤗","🤔","🤨","😐","😑","😶","🙄","😏","😣","😥","😮","🤐","😯","😪","😫","🥱","😴","😌","🤤","😓","😔","😕","🙃","🤑","😲","🙁","😖","😞","😟","😤","😢","😭","😦","😧","😨","😩","🤯","😬","😰","😱","🥵","🥶","😳","😵","🥴","😠","😡","🤬","😷","🤒","🤕","🤢","🤮","🤧","🥳","🥺","🤠","😎","🤓","🧐","🔥","✨","💯","🎉","🎊","🎁","🌹","🌸","🌺","🌻","🌼","🌷","☀️","🌙","⭐","🌟","⚡","☕","🍕","🍔","🎂","🍻","🎈","⚽","🏆","💎","👑"];
+            pk.innerHTML = EMO.map(function (em) { return '<button data-emo-more-pick="' + em + '" style="font-size:26px;line-height:1;background:transparent;border:0;padding:5px 6px;cursor:pointer">' + em + '</button>'; }).join("");
+            ov.appendChild(pk);
+            pk.querySelectorAll("[data-emo-more-pick]").forEach(function (b) {
+              b.onclick = function (e2) { e2.stopPropagation(); try { sendReaction(owner, list[i], b.getAttribute("data-emo-more-pick")); } catch (e3) {} pk.remove(); };
+            });
+          };
+        })();
     const sb = ov.querySelector("[data-send]");
     if (sb) sb.onclick = e => {
       e.stopPropagation();
@@ -864,7 +882,7 @@
     go();
   }
 
-  const REACTIONS = ["❤️", "👍", "🔥", "😂", "😍", "👏", "😮"];
+  const REACTIONS = ["❤️","🧡","💛","💚","💙","💜","🖤","🤍","🤎","❤️‍🔥","💔","💕","💞","💓","💗","💖","💘","💝","👍","👎","👌","✌️","🤞","🤟","🤘","🤙","👏","🙌","🙏","🤝","💪","👋","🫶","😂","🤣","😊","😁","😃","😄","😅","😉","😍","🥰","😘","😗","😙","😚","😋","😛","😜","🤪","😝","🤗","🤔","🤨","😐","😑","😶","🙄","😏","😣","😥","😮","🤐","😯","😪","😫","🥱","😴","😌","🤤","😓","😔","😕","🙃","🤑","😲","🙁","😖","😞","😟","😤","😢","😭","😦","😧","😨","😩","🤯","😬","😰","😱","🥵","🥶","😳","😵","🥴","😠","😡","🤬","😷","🤒","🤕","🤢","🤮","🤧","🥳","🥺","🤠","😎","🤓","🧐","🔥","✨","💯","🎉","🎊","🎁","🌹","🌸","🌺","🌻","🌼","🌷","☀️","🌙","⭐","🌟","⚡","☕","🍕","🍔","🎂","🍻","🎈","⚽","🏆","💎","👑"];
   function _sendReactionCore(owner, x, text) {
     if (!x) return;
     const mine = ((LS.get("p2p_profile_v2", {}) || {}).id || "");

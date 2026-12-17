@@ -62,7 +62,7 @@
   }
   window.addEventListener("p2p-message", e => {
     const d = e.detail || {};
-    if (window.__p2pChatOpenFor && window.__p2pChatOpenFor(d)) { refreshBadge(); return; }
+    if ((window.__p2pChatMutedPush && window.__p2pChatMutedPush(d)) || (window.__p2pChatOpenFor && window.__p2pChatOpenFor(d))) { refreshBadge(); return; }
     notify(d.title || "Yeni mesaj", d.body || "", d.tag);
     refreshBadge();
   });

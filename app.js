@@ -213,6 +213,31 @@
       b[String(cid)] = now; var cc = contacts[cid] || {}; if (cc.profileId) b[String(cc.profileId)] = now;
       localStorage.setItem(k, JSON.stringify(b)); } catch (e) {} }
   function unmarkChatCleared(cid){ try { const k = chatClearKey(), b = load(k, {}); delete b[String(cid)]; localStorage.setItem(k, JSON.stringify(b)); } catch (e) {} }
+
+  /* --- SOHBET BAZLI BILDIRIM SESSIZE ALMA --- */
+  function chatMuteKey(){ return 'metodis_chatmute_v1:' + String(P && P.id || ''); }
+  function chatMuteMap(){ try { return load(chatMuteKey(), {}); } catch (e) { return {}; } }
+  function chatMuteSave(b){ try { localStorage.setItem(chatMuteKey(), JSON.stringify(b || {})); } catch (e) {} }
+  function chatMuteKeys(cid){ var o = [String(cid)]; try { var cc = contacts[cid] || {}; if (cc.profileId) o.push(String(cc.profileId)); if (cid && cid.indexOf('g:') === 0) o = [String(cid)]; } catch (e) {} return o; }
+  function isChatMuted(cid){ try { if (!cid) return false; var b = chatMuteMap(); var ks = chatMuteKeys(cid); for (var i = 0; i < ks.length; i++) { if (b[ks[i]]) return true; } return false; } catch (e) { return false; } }
+  function setChatMuted(cid, on){ try { var b = chatMuteMap(), ks = chatMuteKeys(cid); for (var i = 0; i < ks.length; i++) { if (on) b[ks[i]] = Date.now(); else delete b[ks[i]]; } chatMuteSave(b); return !!on; } catch (e) { return false; } }
+  function toggleChatMuted(cid){ var n = !isChatMuted(cid); setChatMuted(cid, n); return n; }
+  window.__p2pChatMuted = function (cid) { return isChatMuted(cid); };
+  window.__p2pChatMutedPush = function (d) {
+    try {
+      if (!d) return false;
+      var ks = ["sender_id","senderId","actor_id","from","chatId","cid","peer","gid","groupId","group_id"];
+      for (var i = 0; i < ks.length; i++) {
+        var v = d[ks[i]]; if (v == null) continue; v = String(v).trim(); if (!v) continue;
+        if (isChatMuted(v)) return true;
+        if (v.indexOf("g:") !== 0 && isChatMuted("g:" + v)) return true;
+      }
+      var ck = String(d.client_key || d.clientKey || "");
+      var mm = ck.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/ig);
+      if (mm) for (var j = 0; j < mm.length; j++) if (isChatMuted(mm[j])) return true;
+    } catch (e) {}
+    return false;
+  };
   function forgetEvents(cid,items,all){const book=load(delKey(),{}), e=book[cid]||{ids:{}};
     if(all)e.before=Date.now(); for(const m of items||[])for(const id of [m.id,m.cloudId])if(id)e.ids['$'+id]=1;
     book[cid]=e;
@@ -802,7 +827,7 @@
       var cid = "g:" + o.gid, arr = (window.__p2pMsgs ? window.__p2pMsgs[cid] : null) || [];
       if (o.mid) { for (var i = 0; i < arr.length; i++) if (String(arr[i] && arr[i].id) === String(o.mid)) return false; }
       pushMsg(cid, { id: o.mid || uid(), me: false, senderId: o.fromPeer || "", senderName: o.fromNick || "", type: "text", text: o.text, ts: o.ts || Date.now() });
-      try { if (S.activeChat !== cid) SND.msg(P.sounds && P.sounds.msg); } catch (e) {}
+      try { if (S.activeChat !== cid && !isChatMuted(cid)) SND.msg(P.sounds && P.sounds.msg); } catch (e) {}
       return true;
     } catch (e) { return false; }
   };
@@ -2007,7 +2032,7 @@
     delete S.inc[d.tid];
     pushMsg(cid, { id: uid(), me: false, type: "file", name: m.name, size: m.size, mime: m.mime, fileId: fid,
       ts: Date.now(), senderName: m.gid ? (contacts[rid] ? contacts[rid].nick : rid) : "", reply: m.reply || null });
-    SND.msg(P.sounds && P.sounds.msg);
+    if (!isChatMuted(cid)) SND.msg(P.sounds && P.sounds.msg);
     toast(T("recvFile") + ": " + m.name, "ok");
     if (S.activeChat === cid) renderMessages();
   }
@@ -2017,7 +2042,7 @@
     if (!contacts[rid]) return;
     pushMsg(rid, { id: d.mid || uid(), me: false, senderId: rid, type: "text", text: d.text, ts: d.ts || Date.now(), reply: d.reply || null,
       ttl: d.ttl || 0, expiresAt: d.ttl ? Date.now() + d.ttl * 1000 : 0 });
-    if (S.activeChat !== rid) {
+    if (S.activeChat !== rid && !isChatMuted(rid)) {
       if (P && P.silent) { /* sessiz mod */ } else SND.msg(P.sounds && P.sounds.msg);
       try { window.dispatchEvent(new CustomEvent("p2p-message", { detail: { title: (contacts[rid] || {}).nick || "Yeni mesaj", body: (d.text || "").slice(0, 90) } })); } catch (e) {}
     }
@@ -2032,7 +2057,7 @@
     const cid = "g:" + d.gid;
     pushMsg(cid, { id: d.mid || uid(), me: false, senderId: rid, type: "text", text: d.text, ts: d.ts || Date.now(),
       senderName: contacts[rid] ? contacts[rid].nick : (d.fromNick || rid), reply: d.reply || null });
-    if (S.activeChat !== cid) SND.msg(P.sounds && P.sounds.msg);
+    if (S.activeChat !== cid && !isChatMuted(cid)) SND.msg(P.sounds && P.sounds.msg);
   }
   function ensureConnForGroup(members) {
     (members || []).forEach(m => { if (m !== P.id && !online(m)) { try { connectTo(m); } catch (e) {} } });
@@ -3406,11 +3431,12 @@
     try { initSelfDrag(); setVideoFit("contain"); } catch (e) {}
     $("audioCallBtn").onclick = () => startCall("audio");
     $("videoCallBtn").onclick = () => startCall("video");
-    $("chatInfoBtn").onclick = () => S.activeChat && openInfo(S.activeChat);
+    try { const _ct = document.querySelector("#chatView .chat-title"); if (_ct) { _ct.style.cursor = "pointer"; _ct.onclick = () => S.activeChat && openInfo(S.activeChat); } } catch (e) {}
+    try { if ($("chatName")) { $("chatName").style.cursor = "pointer"; } } catch (e) {}
     $("chatMenuBtn").onclick = e => {
       e.stopPropagation();
       openMenu($("chatMenuBtn"), [
-        { label: "ℹ️ Kişi / Grup Bilgisi", fn: () => openInfo(S.activeChat) },
+        { label: (isChatMuted(S.activeChat) ? "🔔 Bildirimlerin sesini aç" : "🔕 Bildirimleri sessize al"), fn: () => { const _mc = S.activeChat; if (!_mc) return; const _mon = toggleChatMuted(_mc); toast(_mon ? "Bu sohbetin bildirimleri sessize alındı" : "Bu sohbetin bildirimleri açıldı", "ok"); } },
         { label: "🧹 Sohbeti temizle", fn: () => { const c = S.activeChat; if (c) { forgetEvents(c, msgs[c], true); msgs[c] = []; try{ markChatCleared(c); unread[c]=0; save('p2p_unread', unread); }catch(e){} saveAll(); renderMessages(); renderChatList(); toast(T("cleared"), "ok"); } } },
         { label: "🔒 Ekranı kilitle", fn: lockScreen },
         { label: "🗑 Sohbeti sil", cls: "danger", fn: () => openDeleteContact(S.activeChat) },
