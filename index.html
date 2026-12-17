@@ -172,6 +172,17 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
           </div>
         </header>
 
+        <div class="chat-search hidden" id="chatSearchBar">
+          <div class="cs-box">
+            <button class="cs-ico" id="chatSearchGo" type="button" title="Ara" aria-label="Ara"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M16 16l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+            <input class="cs-input" id="chatSearchInput" type="text" placeholder="Sohbette ara…" autocomplete="off" inputmode="search" />
+            <span class="cs-count" id="chatSearchCount">0/0</span>
+            <button class="cs-nav" id="chatSearchPrev" type="button" title="Önceki">▲</button>
+            <button class="cs-nav" id="chatSearchNext" type="button" title="Sonraki">▼</button>
+          </div>
+          <button class="cs-close" id="chatSearchClose" type="button" title="Kapat">✕</button>
+        </div>
+
         <div class="sched-strip hidden" id="schedStrip"></div>
         <div class="messages" id="messages"></div>
 
@@ -631,7 +642,7 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
 <script src="complaints.js"></script>
   <script src="admin_chat.js"></script>
 <script src="install_icons.js"></script>
-  <script src="app.js?v=loc-2"></script>
+  <script src="app.js?v=search-1"></script>
 <script src="features_6_7_10.js?v=notif-1"></script>
 <script src="invite.js"></script>
 <script src="auth_pair.js?v=2"></script>
