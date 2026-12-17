@@ -2,7 +2,7 @@
 /* rehber_tab.js  v2  ·  4. ALT SEKME: Sohbetler | Durum | Aramalar | Rehber */
 (function () {
   "use strict";
-  var SURUM = "3";
+  var SURUM = "4";
   var $ = function (id) { return document.getElementById(id); };
   function toast(m, k) { try { if (typeof window.toast === "function") return window.toast(m, k); } catch (e) {} console.log("[rehber]", m); }
 
@@ -111,21 +111,34 @@
     if (!P) { durum("Rehber yaln\u0131zca uygulamada okunur. Taray\u0131c\u0131da numara ekleyin."); return; }
     yukleniyor = true;
     durum("\u0130zin isteniyor\u2026");
+
+    var izHata = "";
     try {
-      var iz = await P.requestPermissions().catch(function () { return {}; });
-      var st = iz && iz.contacts;
-      if (st && st !== "granted" && st !== "limited") {
-        durum("Rehber izni verilmedi. Telefon Ayarlar \u2192 Uygulamalar \u2192 Metodis Chat \u2192 \u0130zinler \u2192 Ki\u015Filer.");
-        yukleniyor = false; return;
+      var c0 = (typeof P.checkPermissions === "function") ? await P.checkPermissions() : null;
+      var st0 = c0 && c0.contacts;
+      if (!(st0 === "granted" || st0 === "limited")) {
+        var iz = await P.requestPermissions();
+        var st = iz && iz.contacts;
+        if (st === "granted" || st === "limited") st0 = st;
       }
-    } catch (e) {}
+    } catch (e) { izHata = (e && e.message ? e.message : String(e)); }
 
     durum("Rehber okunuyor\u2026");
     var ham = [];
     try {
       var res = await P.getContacts({ projection: { name: true, phones: true } });
       ham = (res && (res.contacts || res)) || [];
-    } catch (e) { durum("Rehber okunamad\u0131: " + (e && e.message ? e.message : e)); yukleniyor = false; return; }
+    } catch (e) {
+      var em = (e && e.message ? e.message : String(e));
+      var yazi = "Rehber okunamad\u0131: " + em;
+      if (izHata) yazi += " (" + izHata + ")";
+      if (/write|permission|izin/i.test(em + " " + izHata)) {
+        yazi += " \u2014 Ayarlar \u2192 Uygulamalar \u2192 Metodis Chat \u2192 \u0130zinler \u2192 Ki\u015Filer \u2192 \u0130zin ver.";
+        if (/write/i.test(em + " " + izHata)) yazi += " Yazma izni istiyorsa APK eski olabilir: g\u00FCncel APK\u2019y\u0131 (APK 11 veya \u00FCst\u00FC) kurun.";
+      }
+      durum(yazi);
+      yukleniyor = false; return;
+    }
 
     var gor = [], tel = [];
     for (var i = 0; i < ham.length && gor.length < 300; i++) {
