@@ -47,5 +47,5 @@
     }
   }
 
-  setTimeout(sor, 2500);
+  /* Ilk acilista otomatik sorma kaldirildi: izinler kullanildigi anda (arama, ses, QR) istenir. */
 })();

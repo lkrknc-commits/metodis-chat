@@ -67,6 +67,8 @@ jobs:
               raise SystemExit("AndroidManifest.xml bulunamadi: %s" % p)
           x = p.read_text(encoding="utf-8")
           perm = ["android.permission.RECORD_AUDIO",
+                  "android.permission.ACCESS_FINE_LOCATION",
+                  "android.permission.ACCESS_COARSE_LOCATION",
                   "android.permission.CAMERA",
                   "android.permission.MODIFY_AUDIO_SETTINGS",
                   "android.permission.READ_CONTACTS",
@@ -228,7 +230,7 @@ jobs:
               public static CallKeepService INSTANCE = null;
               public static final String ACTION_START = "com.metodis.chat.CK_START";
               public static final String ACTION_INCOMING = "com.metodis.chat.CK_INCOMING";
-              private static final String CH_KEEP = "metodis_keep_v1";
+              private static final String CH_KEEP = "metodis_keep_v2";
               private static final String CH_CALL = "metodis_calls_v1";
               private static final int ID_KEEP = 7001;
               private static final int ID_CALL = 7002;
@@ -257,7 +259,7 @@ jobs:
                   try {
                       NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                       if (nm == null) return;
-                      NotificationChannel keep = new NotificationChannel(CH_KEEP, "Metodis baglanti", NotificationManager.IMPORTANCE_LOW);
+                      NotificationChannel keep = new NotificationChannel(CH_KEEP, "Metodis baglanti", NotificationManager.IMPORTANCE_MIN);
                       keep.setShowBadge(false);
                       keep.setSound(null, null);
                       nm.createNotificationChannel(keep);
@@ -283,7 +285,9 @@ jobs:
                   b.setContentTitle("Metodis Chat");
                   b.setContentText("Aramalar icin hazir");
                   b.setOngoing(true);
-                  b.setPriority(NotificationCompat.PRIORITY_LOW);
+                  b.setSilent(true);
+                  b.setShowWhen(false);
+                  b.setPriority(NotificationCompat.PRIORITY_MIN);
                   b.setContentIntent(pi);
                   return b.build();
               }

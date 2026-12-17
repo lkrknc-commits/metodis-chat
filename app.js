@@ -2370,7 +2370,14 @@
         const addr = await reverseGeo(lat, lng);
         P.loc = { lat, lng, addr: addr || (lat.toFixed(5) + ", " + lng.toFixed(5)), ts: Date.now() };
         sendLoc();
-      }, err => { toast(T("locDenied"), "err"); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 });
+      }, err => {
+        if (err && err.code === 1) {
+          stopLoc();
+          P.shareLoc = false; try { delete P.locUntil; } catch (e) {}
+          save("p2p_profile_v2", P);
+          if (!S._locDeniedShown) { S._locDeniedShown = true; toast(T("locDenied"), "err"); }
+        } else if (!S._locDeniedShown) { S._locDeniedShown = true; toast(T("locDenied"), "err"); }
+      }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 });
     };
     tick();
     S.locTimer = setInterval(tick, 17000);
@@ -2428,8 +2435,9 @@
   }
   function beginLiveLocation(minutes) {
     const cid = S.activeChat; if (!cid) return;
-    if (!P.shareLoc) { P.shareLoc = true; save("p2p_profile_v2", P); }
     const expiresAt = Date.now() + minutes * 60000;
+    S._locDeniedShown = false;
+    P.shareLoc = true; P.locUntil = expiresAt; save("p2p_profile_v2", P);
     const card = { id: uid(), me: true, type: "loc", live: true, mine: true, ts: Date.now(),
       lat: (P.loc && P.loc.lat) || null, lng: (P.loc && P.loc.lng) || null,
       addr: (P.loc && P.loc.addr) || "Konum alınıyor…", liveUntil: expiresAt, expiresAt: expiresAt };
@@ -2464,6 +2472,9 @@
   }
   function stopLiveLocation(card, cid, expired) {
     if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
+    stopLoc();
+    P.shareLoc = false; try { delete P.locUntil; } catch (e) {}
+    save("p2p_profile_v2", P);
     card.live = false; card.stoppedAt = Date.now();
     saveAll();
     try { localStorage.removeItem(LOC_KEY); } catch (e) {}
@@ -3388,8 +3399,9 @@
   async function setLocation(on) {
     if (on) {
       if (!confirm(T("locConfirm"))) { $("locToggle").checked = false; return; }
-      P.shareLoc = true;
-    } else P.shareLoc = false;
+      S._locDeniedShown = false;
+      P.shareLoc = true; try { delete P.locUntil; } catch (e) {}
+    } else { P.shareLoc = false; try { delete P.locUntil; } catch (e) {} }
     save("p2p_profile_v2", P);
     if (P.shareLoc) { startLoc(); toast(T("locOn"), "ok"); } else { stopLoc(); toast(T("locOff")); }
   }
@@ -4002,7 +4014,11 @@
     setInterval(() => { try { paintNetBadge(); } catch (e) {} }, 3000);
     try { startPeer(); } catch (e) { console.warn(e); }
     renderAll();
-    if (P.shareLoc) startLoc();
+    if (P.shareLoc) {
+      if (P.locUntil && Date.now() >= P.locUntil) {
+        P.shareLoc = false; try { delete P.locUntil; } catch (e) {} save("p2p_profile_v2", P); stopLoc();
+      } else startLoc();
+    }
   }
 
   function init() {

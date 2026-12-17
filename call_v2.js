@@ -243,6 +243,7 @@
     }
     if (S.inv) { try { client().removeChannel(S.inv); } catch (e) {} S.inv = null; }
     zilDur();
+    if (!document.hidden) ckCall("stop");
     S.state = "idle"; S.room = null; S.peer = null; S.cand = []; S.gotOffer = false;
     S.candIn = 0; S.candOut = 0;
   }
@@ -417,7 +418,7 @@
     if (d) { d.style.display = "block"; d.onclick = function () { reddet(room); }; }
     if (e) e.style.display = "none";
     durum("Gelen arama");
-    if (!ckCall("incoming", { room: room, kind: kind, name: ad || "Kullanici", from: from || "" })) zilBasla();
+    if (!(document.hidden && ckCall("incoming", { room: room, kind: kind, name: ad || "Kullanici", from: from || "" }))) zilBasla();
     if (S.ringT) clearTimeout(S.ringT);
     S.ringT = setTimeout(function () { if (S.state === "in") { zilDur(); bitir("Cevap yok"); } }, 45000);
     try { if (window.P2PRealNotif) window.P2PRealNotif("Gelen arama", (ad || "Bir kullanici") + " sizi " + (kind === "video" ? "goruntulu" : "sesli") + " ariyor"); } catch (x) {}
@@ -508,7 +509,7 @@
         gelenEkran(p.room, p.video ? "video" : "audio", p.name || "Kullanici", p.from);
       });
       await INVCH.subscribe();
-      ckStart();
+      if (document.hidden) ckStart();
       return true;
     } catch (e) { return false; }
     finally { DINLIYOR = false; }
@@ -587,7 +588,13 @@
   setTimeout(function () { dinle().then(function(){ try { bekleyeniAc(); } catch (e) {} }); }, 800);
   setInterval(function () { try { if (S.state === "idle") bekleyeniAc(); } catch (e) {} }, 1500);
   window.addEventListener("p2p-call-wake", function () { try { bekleyeniAc(); } catch (e) {} });
-  document.addEventListener("visibilitychange", function () { if (!document.hidden) { try { ckStart(); dinle(); bekleyeniAc(); } catch (e) {} } });
+  document.addEventListener("visibilitychange", function () {
+    try {
+      if (document.hidden) { ckStart(); return; }
+      if (S.state === "idle") ckCall("stop");
+      dinle(); bekleyeniAc();
+    } catch (e) {}
+  });
 
   window.P2PCallV2 = {
     ara: ara, bitir: bitir, dinle: dinle, cevapla: cevapla, reddet: reddet,

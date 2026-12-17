@@ -128,7 +128,7 @@
       '<button class="tb-item active" data-tab="chats"><span class="tb-ico">💬</span><span class="tb-lbl">Sohbetler</span><span class="tb-badge hidden" id="tbChatsBadge">0</span></button>' +
       '<button class="tb-item" data-tab="status"><span class="tb-ico">⭕</span><span class="tb-lbl">Durum</span><i class="tb-dot hidden" id="tbStatusDot"></i></button>' +
       '<button class="tb-item" data-tab="calls"><span class="tb-ico">📞</span><span class="tb-lbl">Aramalar</span><span class="tb-badge red hidden" id="tbMissedBadge">0</span></button>' +
-      '<button class="tb-item" data-tab="communities"><span class="tb-ico">👥</span><span class="tb-lbl">Topluluklar</span><span class="tb-badge red hidden" id="tbCommBadge">0</span></button>';
+      '<button class="tb-item" data-tab="communities"><span class="tb-ico"><img src="icons/group-menu.png?v=1" alt="" style="width:22px;height:22px;object-fit:contain;display:block"/></span><span class="tb-lbl">Topluluklar</span><span class="tb-badge red hidden" id="tbCommBadge">0</span></button>';
     side.appendChild(bar);
     bar.querySelectorAll(".tb-item").forEach(b => b.addEventListener("click", e => {
       if (b.dataset.tab === "calls" && e.target.id === "tbMissedBadge") {}
