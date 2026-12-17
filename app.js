@@ -203,6 +203,16 @@
   function delAlias(cid){try{const c=contacts[cid]||{};if(c.profileId)return String(c.profileId);}catch(e){}
     try{const l=msgs[cid]||[];for(const m of l){for(const v of [m.senderId,m.profileId,m.from]){if(v&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v)))return String(v);}}}catch(e){}
     return null;}
+
+  /* --- SOHBET SILME (yalniz sohbet; kisi kaydi contacts korunur) --- */
+  function chatClearKey(){ return 'metodis_chatclear_v1:' + String(P && P.id || ''); }
+  function chatClearedAt(cid){ try { const b = load(chatClearKey(), {}); return Number(b[String(cid)] || 0) || 0; } catch (e) { return 0; } }
+  function chatClearedCut(cid){ try { var c = chatClearedAt(cid); var cc = contacts[cid] || {}; if (cc.profileId) c = Math.max(c, chatClearedAt(String(cc.profileId))); return c; } catch (e) { return 0; } }
+  function markChatCleared(cid){ try { const k = chatClearKey(), b = load(k, {}); var now = Date.now();
+      try { var l = msgs[cid] || []; for (var i = 0; i < l.length; i++) { var t = Number(l[i] && l[i].ts) || 0; if (t > now && t < now + 86400000) now = t; } } catch (e1) {}
+      b[String(cid)] = now; var cc = contacts[cid] || {}; if (cc.profileId) b[String(cc.profileId)] = now;
+      localStorage.setItem(k, JSON.stringify(b)); } catch (e) {} }
+  function unmarkChatCleared(cid){ try { const k = chatClearKey(), b = load(k, {}); delete b[String(cid)]; localStorage.setItem(k, JSON.stringify(b)); } catch (e) {} }
   function forgetEvents(cid,items,all){const book=load(delKey(),{}), e=book[cid]||{ids:{}};
     if(all)e.before=Date.now(); for(const m of items||[])for(const id of [m.id,m.cloudId])if(id)e.ids['$'+id]=1;
     book[cid]=e;
@@ -211,6 +221,7 @@
   function silenced(e,t,ids){if(!e)return false;return !!((e.before && t && t<=e.before)||ids.some(id=>id&&e.ids&&e.ids['$'+id]));}
   function suppressed(cid,ts,...ids){const t=Number(ts)||Date.parse(ts);const book=load(delKey(),{});
     if(silenced(book[cid],t,ids))return true;
+    try{const _cl=chatClearedCut(cid);if(_cl&&t&&t<=_cl)return true;}catch(e){}
     try{const c=contacts[cid];if(c&&c.profileId&&silenced(book[String(c.profileId)],t,ids))return true;}catch(e){}
     for(const id of ids){if(!id)continue;const tag='$'+id;for(const k in book){const e=book[k];if(e&&e.ids&&e.ids[tag])return true;}}
     return false;}
@@ -963,6 +974,7 @@
       }
       case "loc-card": {
         const cid = d.gid ? "g:" + d.gid : rid;
+        if(suppressed(cid, d.ts, d.mid)) break;
         const list = msgs[cid] = msgs[cid] || [];
         let m = list.find(x => x.id === d.mid);
         if (!m) { m = { id: d.mid, me: false, senderId: rid, type: "loc", live: true, ts: d.ts || Date.now(), liveUntil: d.liveUntil }; list.push(m); }
@@ -1091,7 +1103,9 @@
   function chatListArr() {
     const out = [];
     Object.keys(contacts).forEach(id => {
-      const c = contacts[id], list = msgs[id] || [], last = list[list.length - 1];
+      const c = contacts[id], list = (msgs[id] || []).filter(m => !suppressed(id, m.ts, m.id, m.cloudId)), last = list[list.length - 1];
+      const _cl = chatClearedCut(id);
+      if (_cl && (!last || (Number(last.ts) || 0) <= _cl)) return; /* sohbet silindi: kisi durur, yeni mesaj gelince sohbet yeniden gorunur */
       out.push({ chatId: id, name: c.nick || id, avatar: c.avatar, isGroup: false, ts: last ? last.ts : (c.ts || 0),
         preview: last ? previewOf(last) : "Yeni sohbet", unread: unread[id] || 0, online: online(id), status: c.status });
     });
@@ -3230,9 +3244,12 @@
   }
   function removeChat(cid) {
     forgetEvents(cid,msgs[cid],true);
-    if (cid.indexOf("g:") === 0) { delete groups[cid.slice(2)]; }
-    else { delete contacts[cid]; if (S.conns[cid]) { try { S.conns[cid].close(); } catch (e) {} delete S.conns[cid]; } }
-    delete msgs[cid]; delete unread[cid];
+    if (cid.indexOf("g:") === 0) { delete groups[cid.slice(2)]; delete msgs[cid]; delete unread[cid]; }
+    else {
+      /* SADECE SOHBET SILINIR: mesajlar temizlenir, kisi kaydi (contacts) KORUNUR */
+      msgs[cid] = []; unread[cid] = 0;
+      markChatCleared(cid);
+    }
     saveAll(); if(S.activeChat===cid)closeChat(); renderAll(); toast(T("removed"), "ok");
   }
 
@@ -3394,9 +3411,9 @@
       e.stopPropagation();
       openMenu($("chatMenuBtn"), [
         { label: "ℹ️ Kişi / Grup Bilgisi", fn: () => openInfo(S.activeChat) },
-        { label: "🧹 Sohbeti temizle", fn: () => { const c = S.activeChat; if (c) { forgetEvents(c, msgs[c], true); msgs[c] = []; saveAll(); renderMessages(); renderChatList(); toast(T("cleared"), "ok"); } } },
+        { label: "🧹 Sohbeti temizle", fn: () => { const c = S.activeChat; if (c) { forgetEvents(c, msgs[c], true); msgs[c] = []; try{ markChatCleared(c); unread[c]=0; save('p2p_unread', unread); }catch(e){} saveAll(); renderMessages(); renderChatList(); toast(T("cleared"), "ok"); } } },
         { label: "🔒 Ekranı kilitle", fn: lockScreen },
-        { label: "🗑 Kişiyi listeden sil", cls: "danger", fn: () => openDeleteContact(S.activeChat) },
+        { label: "🗑 Sohbeti sil", cls: "danger", fn: () => openDeleteContact(S.activeChat) },
         { label: "🚫 Engelle", cls: "danger", fn: () => blockChat(S.activeChat) }
       ]);
     };
@@ -3622,6 +3639,8 @@
           if (suppressed(cid,r.meta?.sc?.ts || r.created_at,r.id,r.client_msg_id) ||
               suppressed(r.sender_id,r.meta?.sc?.ts || r.created_at,r.id,r.client_msg_id) ||
               suppressed(r.recipient_id,r.meta?.sc?.ts || r.created_at,r.id,r.client_msg_id)) return;
+          const _cutQ = Math.max(chatClearedCut(cid), chatClearedCut(r.sender_id), chatClearedCut(r.recipient_id));
+          if (_cutQ && (Number(r.meta?.sc?.ts) || Date.parse(r.created_at) || 0) <= _cutQ) return;
           const list = msgs[cid] = msgs[cid] || [];
           const existing=list.find(x => x.id === r.client_msg_id || x.cloudId === r.id);
           if(existing){if(existing.cloudId!==r.id){existing.cloudId=r.id;added++;}return;}
