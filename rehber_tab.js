@@ -1,8 +1,8 @@
 
-/* rehber_tab.js  v2  ·  4. ALT SEKME: Sohbetler | Durum | Aramalar | Rehber */
+/* rehber_tab.js  v5  ·  4. ALT SEKME: Sohbetler | Durum | Aramalar | Rehber */
 (function () {
   "use strict";
-  var SURUM = "4";
+  var SURUM = "5";
   var $ = function (id) { return document.getElementById(id); };
   function toast(m, k) { try { if (typeof window.toast === "function") return window.toast(m, k); } catch (e) {} console.log("[rehber]", m); }
 
@@ -43,6 +43,7 @@
       ".rb-act button{width:32px;height:32px;border-radius:9px;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.05);color:#e6edf7;font-size:14px;line-height:1}",
       ".rb-act button.c{color:#3b82f6;border-color:rgba(59,130,246,.4)}",
       ".rb-act button.g{color:#22c55e;border-color:rgba(34,197,94,.45)}",
+      ".rb-act button.v{color:#3b82f6;border-color:rgba(59,130,246,.4)}",
       ".rb-bos{padding:22px 16px;text-align:center;color:#9aa9c2;font-size:12.5px;line-height:1.7}"
     ].join("");
     document.head.appendChild(s);
@@ -58,8 +59,6 @@
 
     var ov = document.createElement("div"); ov.id = "rbOverlay";
     ov.innerHTML =
-      '<div class="rb-head"><span class="rb-title">Rehber</span>' +
-      '<button class="rb-x" id="rbKapat" aria-label="Kapat">\u2715</button></div>' +
       '<input class="rb-ara" id="rbAra" placeholder="Rehberde ara" />' +
       '<div class="rb-tools"><button id="rbYukle">\uD83D\uDCC7 Rehberden Y\u00FCkle</button>' +
       '<button id="rbDavet">\u2709\uFE0F Davet</button></div>' +
@@ -71,7 +70,7 @@
     Array.prototype.forEach.call(bar.children, function (b) {
       if (b !== btn) b.addEventListener("click", function () { kapat(); }, true);
     });
-    $("rbKapat").addEventListener("click", kapat);
+    var rbK = $("rbKapat"); if (rbK) rbK.addEventListener("click", kapat);
     $("rbYukle").addEventListener("click", function () { rehberOku(true); });
     $("rbDavet").addEventListener("click", function () {
       try { if (window.P2PInvite && window.P2PInvite.open) return window.P2PInvite.open(); } catch (e) {}
@@ -203,7 +202,9 @@
       var av = x.avatar ? '<img src="' + x.avatar + '" alt="" />' : (x.ad || "?").slice(0, 1).toUpperCase();
       var on = x.uid ? '<span class="rb-app">Uygulamada</span>' : "";
       var act = x.uid
-        ? '<button class="c" data-istek="' + x.uid + '" title="Ba\u011Flant\u0131 iste\u011Fi">\uD83D\uDCAC</button>'
+        ? '<button class="c" data-istek="' + x.uid + '" title="Sohbet / Ba\u011Flant\u0131 iste\u011Fi">\uD83D\uDCAC</button>' +
+          '<button class="g" data-ses="' + x.uid + '" title="Sesli ara">\uD83D\uDCDE</button>' +
+          '<button class="v" data-video="' + x.uid + '" title="G\u00F6r\u00FCnt\u00FCl\u00FC ara">\uD83D\uDCF9</button>'
         : '<button class="g" data-sms="' + x.tel + '" title="SMS davet">\u2709\uFE0F</button>';
       h += '<li class="rb-item"><div class="rb-av">' + av + '</div><div class="rb-tx">' +
            '<div class="rb-ad">' + (x.ad || x.tel) + on + '</div>' +
@@ -213,7 +214,31 @@
     ul.innerHTML = h;
   }
 
+  function kisiCid(uid) {
+    try {
+      var ct = JSON.parse(localStorage.getItem("p2p_contacts") || "{}") || {};
+      if (ct[uid]) return uid;
+      for (var k in ct) { if (ct[k] && (ct[k].profileId === uid || ct[k].uid === uid || ct[k].id === uid)) return k; }
+    } catch (e) {}
+    return null;
+  }
+  function ara(kind, uid) {
+    var cid = kisiCid(uid);
+    if (cid && typeof window.P2PCallBack === "function") {
+      try { window.P2PCallBack(cid, kind); return; } catch (e) {}
+    }
+    var fn = (window.P2PContacts && window.P2PContacts.requestById) || (window.P2PInvite && window.P2PInvite.requestById);
+    if (typeof fn === "function") {
+      try { fn(uid); toast("Ba\u011Flant\u0131 iste\u011Fi g\u00F6nderildi \u00B7 kabul edilince arayabilirsiniz", "ok"); return; } catch (x) {}
+    }
+    toast("\u00D6nce sohbet ikonuyla ba\u011Flant\u0131 kurun", "warn");
+  }
+
   function tikla(e) {
+    var sv = e.target.closest("[data-video]");
+    if (sv) { ara("video", sv.getAttribute("data-video")); return; }
+    var sa = e.target.closest("[data-ses]");
+    if (sa) { ara("audio", sa.getAttribute("data-ses")); return; }
     var s = e.target.closest("[data-sms]");
     if (s) {
       var tel = s.getAttribute("data-sms");
