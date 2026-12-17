@@ -1049,13 +1049,18 @@
     });
     return out;
   }
-  function callKindIco(kind) { return kind === "video" ? "📹" : "📞"; }
+  function callKindIco(kind, sz) {
+    var s = sz || 20;
+    var at = 'width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="display:block" aria-hidden="true"';
+    if (kind === "video") return '<svg ' + at + '><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/></svg>';
+    return '<svg ' + at + '><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg>';
+  }
   function callIcon(c) {
     const ok = !!c.answered;
     const color = ok ? "#25d366" : "#ef4444";
     const arrow = c.dir === "out" ? "↗" : "↙";
     return '<span class="call-ico" style="color:' + color + ';display:inline-flex;align-items:center;gap:3px">' +
-      "<span>" + callKindIco(c.kind) + "</span>" +
+      callKindIco(c.kind, 16) +
       '<b class="call-arrow" style="position:static;color:' + color + '">' + arrow + "</b></span>";
   }
 /* ===== WA-CALLS-BEGIN ===== */
@@ -1481,7 +1486,7 @@ function renderCallsTab() {
         '<div class="call-meta">' + callIcon(c) + "<span>" + dirTxt + " · " + timeStr(c.ts) + "</span></div>" +
         '<div class="call-status">' + esc(statusTxt) + "</div></div>" +
         '<button class="call-del" data-del="' + esc(ids) + '" title="Bu kaydı sil">🗑️</button>' +
-        '<button class="call-back" data-peer="' + esc(c.peer) + '" data-kind="' + esc(c.kind || "audio") + '" title="' + (c.kind === "video" ? "Görüntülü ara" : "Sesli ara") + '" style="color:#fff;background:' + btnColor + ';border-color:' + btnColor + '">' + callKindIco(c.kind) + "</button></div>";
+        '<button class="call-back" data-peer="' + esc(c.peer) + '" data-kind="' + esc(c.kind || "audio") + '" title="' + (c.kind === "video" ? "Görüntülü ara" : "Sesli ara") + '" style="color:' + btnColor + ';background:transparent;border-color:transparent;box-shadow:none">' + callKindIco(c.kind, 24) + "</button></div>";
     });
     panel.innerHTML = h;
     panel.querySelectorAll(".call-back").forEach(b => b.onclick = () => { callNow(b.dataset.peer, b.dataset.kind); });
@@ -1807,9 +1812,10 @@ function renderCallsTab() {
         (g.unread ? ' <span class="comm-unread" style="display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;margin-left:6px;border-radius:10px;background:#22c55e;color:#0b1220;font-size:12px;font-weight:800;vertical-align:middle">' + (g.unread > 99 ? "99+" : g.unread) + "</span>" : "") + "</div>" +
         '<div class="call-status">' + g.members.length + " üye</div></div>" +
         (g.creator === me ? '<button class="call-back" data-code="' + esc(g.id) + '" title="Davet kodu" style="color:#fff;background:#7c3aed;border-color:#7c3aed">🔑</button> ' : '') +
-        (g.creator === me ? '<button class="call-back" data-gdel="' + esc(g.id) + '" title="Grubu sil" style="color:#ef4444;background:transparent;border-color:transparent;box-shadow:none"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block" aria-hidden="true"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg></button> ' : '') +
-        '<button class="call-back" data-open="g:' + esc(g.id) + '" title="Sohbeti aç" style="color:#fff;background:#2563eb;border-color:#2563eb">💬</button>' +
-        '<button class="call-back" data-gleave="' + esc(g.id) + '" title="' + (g.creator === me ? "Gruptan ayrıl (grup kapatılır)" : "Gruptan ayrıl") + '" style="color:#fff;background:#ef4444;border-color:#ef4444">🚪</button></div>';
+        '<button class="call-back" ' + (g.creator === me
+          ? 'data-gdel="' + esc(g.id) + '" title="Grubu sil"'
+          : 'data-gleave="' + esc(g.id) + '" title="Gruptan ayrıl"') + ' style="color:#ef4444;background:transparent;border-color:transparent;box-shadow:none"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block" aria-hidden="true"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg></button> ' +
+        '<button class="call-back" data-open="g:' + esc(g.id) + '" title="Sohbeti aç" style="color:#fff;background:#2563eb;border-color:#2563eb">💬</button></div>';
     });
     panel.innerHTML = h;
     const ng = $("commNewGroup");
