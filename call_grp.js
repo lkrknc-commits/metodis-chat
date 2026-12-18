@@ -128,21 +128,51 @@
     }
   }
   function uiKapat() {
-    try { var ov = el("callOverlay"); if (ov) ov.classList.add("hidden"); } catch (e) {}
+    try { var ov = el("callOverlay"); if (ov) { ov.classList.add("hidden"); ov.classList.remove("grp-on"); } } catch (e) {}
+    try { var stR = el("selfTile"), fbR = el("fitBtn"), barR = document.querySelector("#callOverlay .call-bar"); if (stR && fbR && barR && fbR.parentNode === stR) barR.insertBefore(fbR, barR.firstChild); } catch (e) {}
     try { var inc = el("incomingCallModal"); if (inc) inc.classList.add("hidden"); } catch (e) {}
     try { var cp = el("callChatPanel"); if (cp) cp.classList.add("hidden"); } catch (e) {}
     try { var g = el("videoGrid"); if (g) { g.innerHTML = ""; g.classList.remove("single", "speaker-mode"); } } catch (e) {}
     try { var sv = el("selfVideo"); if (sv) { sv.srcObject = null; sv.style.transform = ""; } } catch (e) {}
-    try { var f = el("fitBtn"); if (f) { f.textContent = "⛶ Doldur"; f.classList.remove("on"); } } catch (e) {}
+    try { var f = el("fitBtn"); if (f) { f.textContent = "⛶"; f.title = "Doldur"; f.classList.remove("on"); } } catch (e) {}
     try { var zl = el("zoomLabel"); if (zl) zl.textContent = "1.0x"; } catch (e) {}
     try { var sp = el("speakerBtn"); if (sp) { sp.textContent = "🔊"; sp.classList.remove("off"); } } catch (e) {}
     try { var sb = el("shareBtn"); if (sb) sb.classList.remove("on"); } catch (e) {}
     try { var hb = el("handBtn"); if (hb) hb.classList.remove("on"); } catch (e) {}
+    try { var bar0 = document.querySelector("#callOverlay .call-bar"); if (bar0) bar0.classList.remove("grp-open"); var mb0 = el("grpMenuBtn"); if (mb0) mb0.classList.remove("grp-open"); } catch (e) {}
+    etiketSil();
     hsaklaGeri();
+  }
+  var ETK = { micBtn: "Mikrofon", camBtn: "Kamera", flipCamBtn: "Kamera değiştir", zoomOutBtn: "Uzaklaştır", zoomInBtn: "Yakınlaştır", speakerBtn: "Hoparlör", shareBtn: "Ekran paylaş", handBtn: "El kaldır", callChatBtn: "Sohbet", hangupBtn: "Kapat" };
+  function etiketKoy() {
+    Object.keys(ETK).forEach(function (id) {
+      var b = el(id); if (!b) return;
+      if (!b.querySelector(".grp-lbl")) { var sp = document.createElement("span"); sp.className = "grp-lbl"; sp.textContent = ETK[id]; b.appendChild(sp); }
+    });
+  }
+  function etiketSil() { try { document.querySelectorAll("#callOverlay .grp-lbl").forEach(function (e) { e.remove(); }); } catch (e) {} }
+  function menuDugme() {
+    var ov = el("callOverlay"); if (!ov) return null;
+    var b = el("grpMenuBtn");
+    if (!b) {
+      b = document.createElement("button"); b.id = "grpMenuBtn"; b.type = "button"; b.title = "Menü";
+      b.innerHTML = "<i></i><i></i><i></i>";
+      ov.appendChild(b);
+      b.onclick = function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var bar = ov.querySelector(".call-bar"); if (!bar) return;
+        var open = bar.classList.toggle("grp-open");
+        b.classList.toggle("grp-open", open);
+      };
+    }
+    return b;
   }
   function uiKur(kind, gname) {
     var ov = el("callOverlay"); if (!ov) return null;
     hsakla();
+    try { ov.classList.add("grp-on"); } catch (e) {}
+    try { var bar0 = ov.querySelector(".call-bar"); if (bar0) bar0.classList.remove("grp-open"); var mb0 = el("grpMenuBtn"); if (mb0) mb0.classList.remove("grp-open"); } catch (e) {}
+    try { var st0 = el("selfTile"), fb0 = el("fitBtn"); if (st0 && fb0 && fb0.parentNode !== st0) st0.appendChild(fb0); } catch (e) {}
     var vid = kind === "video";
     var vg = el("videoGrid"); if (vg) { vg.innerHTML = ""; vg.classList.remove("speaker-mode"); }
     var cl = el("callChatList"); if (cl) cl.innerHTML = "";
@@ -155,6 +185,7 @@
     var zl = el("zoomLabel"); if (zl) zl.textContent = "1.0x";
     G.zoom = 1; G.fit = "contain"; G.hoparlor = true; G.facing = "user";
     selfBagla();
+    try { etiketKoy(); menuDugme(); } catch (e) {}
     ov.classList.remove("hidden");
     bagla();
     try {
@@ -214,6 +245,8 @@
       '<video autoplay playsinline></video><div class="tile-name">' + esc(name || "Katilimci") + '</div>';
     grid.appendChild(d);
     var v = d.querySelector("video");
+    v.muted = true; v.autoplay = true; v.setAttribute("playsinline", "");
+    v.style.width = "100%"; v.style.height = "100%"; v.style.objectFit = "cover";
     var a = document.createElement("audio"); a.autoplay = true; a.style.display = "none"; document.body.appendChild(a);
     P.tile = d; P.aud = a;
     P.vid = (G.kind === "video") ? v : null;
@@ -225,8 +258,9 @@
   function medyaBagla(uid, stream) {
     var P = G.peers[uid]; if (!P) return;
     tileAl(uid, P.name);
-    if (P.vid) { try { if (P.vid.srcObject !== stream) P.vid.srcObject = stream; var p = P.vid.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
+    if (P.vid) { try { P.vid.muted = true; if (P.vid.srcObject !== stream) P.vid.srcObject = stream; P.vid.onloadedmetadata = function () { try { var pp0 = P.vid.play(); if (pp0 && pp0.catch) pp0.catch(function () {}); } catch (x) {} }; var p = P.vid.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
     if (P.aud) { try { if (P.aud.srcObject !== stream) P.aud.srcObject = stream; P.aud.muted = (G.hoparlor === false); var q = P.aud.play(); if (q && q.catch) q.catch(function () {}); } catch (e) {} }
+    setTimeout(function () { try { if (P.vid && P.vid.srcObject === stream) { var pp = P.vid.play(); if (pp && pp.catch) pp.catch(function () {}); } if (P.aud && P.aud.srcObject === stream) { var qq = P.aud.play(); if (qq && qq.catch) qq.catch(function () {}); } } catch (e) {} }, 600);
     try { if (P.tile) { var ph = P.tile.querySelector(".ph"); if (ph) ph.style.display = "none"; } } catch (e) {}
   }
   /* ---- ekran paylasimi ---- */
@@ -289,7 +323,7 @@
   function fitDegis() {
     G.fit = (G.fit === "cover") ? "contain" : "cover";
     try { document.querySelectorAll("#callOverlay video").forEach(function (v) { v.style.objectFit = G.fit; }); } catch (e) {}
-    var b = el("fitBtn"); if (b) { b.textContent = G.fit === "cover" ? "⛶ Sığdır" : "⛶ Doldur"; b.classList.toggle("on", G.fit === "cover"); }
+    var b = el("fitBtn"); if (b) { b.textContent = "⛶"; b.title = G.fit === "cover" ? "Sığdır" : "Doldur"; b.classList.toggle("on", G.fit === "cover"); }
   }
   function hoparlor() {
     G.hoparlor = (G.hoparlor === false);
@@ -360,6 +394,13 @@
     };
     pc.onconnectionstatechange = function () {
       if (P.pc !== pc) return;
+      if (pc.connectionState === "failed" && String(UID) < String(uid)) {
+        setTimeout(function () {
+          if (G.state !== "idle" && G.peers[uid] && G.peers[uid].pc === pc) {
+            try { pc.close(); } catch (e) {} G.peers[uid].pc = null; G.peers[uid].offerBusy = false; teklifEt(uid, G.peers[uid].name);
+          }
+        }, 1500);
+      }
       if (pc.connectionState === "connected") {
         canliGec();
         var c = 1;
@@ -419,6 +460,7 @@
       canliGec();
       var P = G.peers[p.from];
       if (P && P.pc && P.pc.remoteDescription) return;
+      if (P && P.pc && !P.pc.remoteDescription) { try { P.pc.close(); } catch (e) {} P.pc = null; }
       P = pcKur(p.from, p.name || (P && P.name) || "");
       try {
         await P.pc.setRemoteDescription(p.sdp);
@@ -624,7 +666,7 @@
       });
       INVCH.on("broadcast", { event: "joinreq" }, function (m) { istekAl(m && m.payload); });
       INVCH.on("broadcast", { event: "joinok" }, function (m) { katilKabul(m && m.payload); });
-      INVCH.on("broadcast", { event: "joinno" }, function (m) { if (G.state === "idle") bildir("Toplantıya katılma isteğiniz reddedildi"); });
+      INVCH.on("broadcast", { event: "joinno" }, function (m) { if (G.state === "idle") bildir("Toplantıya katılma isteğiniz reddedildi · kabul edilmediniz"); });
       await INVCH.subscribe();
       return true;
     } catch (e) { return false; }
@@ -641,6 +683,7 @@
     var ch = c.channel("p2p_grp_live:" + gid, { config: { broadcast: { self: false } } });
     ch.on("broadcast", { event: "live" }, function (m) {
       var p = m && m.payload; if (!p) return;
+      if (p.t === "joinreq") { istekAl(p); return; }
       if (p.t === "end") { if (CANLI[gid] && (!p.room || CANLI[gid].room === p.room)) { delete CANLI[gid]; guncelleIsaret(); } return; }
       if (!p.room) return;
       CANLI[gid] = { room: p.room, kind: p.kind === "video" ? "video" : "audio", gname: p.gname || "", creator: p.creator || p.from || "", from: p.from || "", name: p.name || "", ts: Date.now() };
@@ -663,13 +706,12 @@
     G.liveTimer = setInterval(gonder, 3000);
   }
   function uiHazirla() {
-    var tools = document.querySelector(".chat-tools");
-    if (tools && !el("grpJoinPlus")) {
-      var b = document.createElement("button");
-      b.id = "grpJoinPlus"; b.type = "button"; b.className = "hidden"; b.title = "Toplantıya katılma isteği gönder"; b.textContent = "+";
-      tools.appendChild(b);
-    }
     var head = document.querySelector(".chat-head");
+    if (head && !el("grpJoinPlus")) {
+      var b = document.createElement("button");
+      b.id = "grpJoinPlus"; b.type = "button"; b.className = "hidden"; b.title = "Toplantıya katılma isteği gönder"; b.textContent = "+ Toplantıya katıl";
+      head.appendChild(b);
+    }
     if (head && !el("grpLiveLabel")) {
       var l = document.createElement("div"); l.id = "grpLiveLabel"; l.className = "hidden";
       head.appendChild(l);
@@ -688,20 +730,31 @@
     var a = el("audioCallBtn"), v = el("videoCallBtn"), p = el("grpJoinPlus"), lab = el("grpLiveLabel");
     if (a) a.classList.toggle("grp-live", goster && L.kind === "audio");
     if (v) v.classList.toggle("grp-live", goster && L.kind === "video");
-    if (p) { p.classList.toggle("hidden", !goster); p.dataset.gid = goster ? gid : ""; p.dataset.kind = goster ? L.kind : ""; }
+    if (p) {
+      p.classList.toggle("hidden", !goster); p.dataset.gid = goster ? gid : ""; p.dataset.kind = goster ? L.kind : "";
+      if (goster) {
+        var act = el(L.kind === "video" ? "videoCallBtn" : "audioCallBtn");
+        var par = p.parentNode;
+        if (act && par && par.getBoundingClientRect) {
+          var ar = act.getBoundingClientRect(), hr = par.getBoundingClientRect();
+          p.style.left = Math.round(ar.left + ar.width / 2 - hr.left) + "px";
+          p.style.top = Math.round(ar.bottom - hr.top + 4) + "px";
+        }
+      }
+    }
     if (lab) {
       if (goster) { lab.textContent = (L.kind === "video" ? "📹 Online video görüşme" : "📞 Online sesli görüşme"); lab.classList.remove("hidden"); }
       else lab.classList.add("hidden");
     }
   }
-  function istekYolla(uid, ev, payload) {
+  async function istekYolla(uid, ev, payload) {
     try {
       var c = client(); if (!c || !uid) return;
       var ch = c.channel("p2p_grp_call:" + uid, { config: { broadcast: { self: false } } });
-      ch.subscribe().then(function () {
-        try { ch.send({ type: "broadcast", event: ev, payload: payload }); } catch (e) {}
-        setTimeout(function () { try { c.removeChannel(ch); } catch (e) {} }, 1800);
-      }).catch(function () {});
+      try { await ch.subscribe(); } catch (e) {}
+      var gonder = function () { try { ch.send({ type: "broadcast", event: ev, payload: payload }); } catch (e) {} };
+      gonder(); setTimeout(gonder, 350); setTimeout(gonder, 900);
+      setTimeout(function () { try { c.removeChannel(ch); } catch (e) {} }, 2200);
     } catch (e) {}
   }
   function istekGonder() {
@@ -722,6 +775,7 @@
       } catch (e) {}
       var payload = { t: "joinreq", from: me, name: adim(), gid: gid, room: L.room, kind: L.kind };
       hedef.forEach(function (u) { if (u && u !== me) istekYolla(u, "joinreq", payload); });
+      try { var lc = LIVE_CH[gid]; if (lc) lc.send({ type: "broadcast", event: "live", payload: { t: "joinreq", from: me, name: adim(), gid: gid, room: L.room, kind: L.kind } }); } catch (e) {}
       bildir("Katılma isteği gönderildi · onay bekleniyor");
     });
   }
@@ -739,9 +793,9 @@
     if (!ISTEK.length) { box.innerHTML = ""; box.classList.add("hidden"); return; }
     box.classList.remove("hidden");
     box.innerHTML = ISTEK.map(function (x, i) {
-      return '<div class="grp-req"><b>' + esc(x.name) + '</b> görüşmeye katılmak istiyor' +
-        '<div class="grp-req-row"><button class="ok" data-gi="' + i + '" data-ga="1">Kabul et</button>' +
-        '<button class="no" data-gi="' + i + '" data-ga="0">Red et</button></div></div>';
+      return '<div class="grp-req"><span class="grp-req-txt"><b class="grp-blink">' + esc(x.name) + '</b> Toplantıya katılmak istiyor</span>' +
+        '<button class="ok" data-gi="' + i + '" data-ga="1" title="Kabul et" aria-label="Kabul et">✔</button>' +
+        '<button class="no" data-gi="' + i + '" data-ga="0" title="Red et" aria-label="Red et">✖</button></div>';
     }).join("");
     box.querySelectorAll("button[data-gi]").forEach(function (b) {
       b.onclick = function () { istekCevap(parseInt(b.dataset.gi, 10), b.dataset.ga === "1"); };
@@ -771,24 +825,31 @@
     var st = document.createElement("style");
     st.id = "grpCallCss";
     st.textContent =
-      ".call-overlay .call-top{position:absolute !important;top:0 !important;left:0 !important;right:0 !important;bottom:auto !important;z-index:60 !important;}" +
-      ".call-overlay .call-bar{position:absolute !important;left:auto !important;right:8px !important;bottom:auto !important;top:50% !important;transform:translateY(-50%);display:flex !important;flex-direction:column !important;flex-wrap:nowrap !important;justify-content:center;align-items:center;gap:8px;padding:10px 6px !important;width:auto !important;max-height:calc(100% - 130px);overflow-y:auto;overflow-x:hidden;background:rgba(6,12,22,.55);border-radius:22px;border:1px solid rgba(255,255,255,.08);z-index:60 !important;}" +
-      ".call-overlay .call-bar .cbtn{flex:0 0 auto;}" +
-      ".call-overlay .call-chat{top:56px !important;bottom:0 !important;padding-right:84px !important;}" +
-      "@media(max-width:880px){.call-overlay .call-chat{width:100% !important;}}" +
-      ".call-overlay .self-tile{z-index:5 !important;}" +
+      ".call-overlay.grp-on .call-top{position:absolute !important;top:0 !important;left:0 !important;right:0 !important;bottom:auto !important;z-index:60 !important;}" +
+      ".call-overlay.grp-on .call-bar{position:absolute !important;left:auto !important;right:52px !important;bottom:auto !important;top:50% !important;transform:translateY(-50%);display:none !important;flex-direction:column !important;flex-wrap:nowrap !important;justify-content:center;align-items:flex-end;gap:6px;padding:8px !important;width:auto !important;max-height:none !important;overflow:visible !important;background:rgba(6,12,22,.72);border-radius:18px;border:1px solid rgba(255,255,255,.10);z-index:60 !important;}" +
+      ".call-overlay.grp-on .call-bar.grp-open{display:flex !important;}" +
+      ".call-overlay.grp-on .call-bar .cbtn{flex:0 0 auto;display:flex !important;align-items:center;gap:6px;width:auto !important;height:32px !important;min-height:0 !important;padding:0 9px !important;font-size:15px !important;border-radius:12px !important;}" +
+      ".call-overlay.grp-on .call-bar .cbtn .grp-lbl{font-size:11px;font-weight:700;color:#e6eefc;white-space:nowrap;}" +
+      ".call-overlay.grp-on #grpMenuBtn{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:36px;height:36px;border-radius:50%;border:0;background:#22c55e;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;z-index:70;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.5);padding:0;}" +
+      ".call-overlay.grp-on #grpMenuBtn i{display:block;width:4px;height:4px;border-radius:50%;background:#06220f;}" +
+      ".call-overlay.grp-on #grpMenuBtn.grp-open{background:#16a34a;}" +
+      ".call-overlay.grp-on .self-tile{left:10px !important;top:66px !important;right:auto !important;bottom:auto !important;width:112px !important;height:80px !important;z-index:12 !important;}" +
+      ".call-overlay.grp-on .self-tile #fitBtn{position:absolute !important;right:3px;bottom:3px;width:auto !important;height:auto !important;padding:2px 5px !important;font-size:11px !important;line-height:1;opacity:.6;background:rgba(0,0,0,.5) !important;border:0 !important;border-radius:6px;color:#fff !important;z-index:20;}" +
+      ".call-overlay.grp-on .call-chat{top:56px !important;bottom:0 !important;padding-right:12px !important;}" +
+      "@media(max-width:880px){.call-overlay.grp-on .call-chat{width:100% !important;}}" +
       ".chat-tools{position:relative;}" +
       ".chat-tools .icon-btn.grp-live{color:#ef4444 !important;background:rgba(239,68,68,.20) !important;border-color:rgba(239,68,68,.65) !important;animation:grpBlink .9s infinite !important;}" +
       "@keyframes grpBlink{0%,100%{opacity:1;box-shadow:0 0 0 0 rgba(239,68,68,.65)}50%{opacity:.45;box-shadow:0 0 12px 3px rgba(239,68,68,.55)}}" +
-      "#grpJoinPlus{position:absolute;left:7px;top:calc(100% + 4px);width:24px;height:24px;border-radius:50%;border:0;background:#22c55e;color:#fff;font-size:17px;font-weight:800;line-height:1;display:grid;place-items:center;z-index:9;box-shadow:0 2px 8px rgba(0,0,0,.4);cursor:pointer;padding:0;}" +
+      "#grpJoinPlus{position:absolute;top:100%;left:50%;transform:translateX(-50%);height:24px;padding:0 9px;border-radius:99px;border:0;background:#22c55e;color:#052e16;font-size:11px;font-weight:800;white-space:nowrap;z-index:40;box-shadow:0 4px 12px rgba(0,0,0,.45);cursor:pointer;display:flex;align-items:center;gap:4px;}" +
+      "#grpJoinPlus.hidden{display:none !important;}" +
       "#grpLiveLabel{position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:2px;background:rgba(239,68,68,.92);color:#fff;font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:99px;white-space:nowrap;z-index:30;pointer-events:none;}" +
       ".chat-head{position:relative;}" +
-      "#grpJoinReq{position:fixed;top:60px;right:10px;z-index:100050;display:flex;flex-direction:column;gap:8px;max-width:min(340px,calc(100vw - 20px));}" +
+      "#grpJoinReq{position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:100050;display:flex;flex-direction:column;gap:6px;max-width:calc(100vw - 16px);}" +
       "#grpJoinReq.hidden{display:none;}" +
-      ".grp-req{background:#16283f;color:#eaf2fb;border:1px solid #2c4160;border-radius:14px;padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.55);font-size:13px;line-height:1.35;}" +
-      ".grp-req b{color:#fff;}" +
-      ".grp-req .grp-req-row{display:flex;gap:8px;margin-top:8px;}" +
-      ".grp-req button{flex:1;padding:7px 8px;border-radius:9px;border:0;font-weight:700;font-size:12.5px;cursor:pointer;}" +
+      ".grp-req{display:flex;align-items:center;gap:8px;background:#16283f;color:#eaf2fb;border:1px solid #2c4160;border-radius:14px;padding:8px 10px;box-shadow:0 10px 30px rgba(0,0,0,.55);font-size:13px;line-height:1.3;white-space:nowrap;}" +
+      ".grp-req b{color:#22c55e;animation:grpReqBlink .8s infinite;}" +
+      "@keyframes grpReqBlink{0%,100%{opacity:1;text-shadow:0 0 10px rgba(34,197,94,.85)}50%{opacity:.35;text-shadow:none}}" +
+      ".grp-req button{flex:0 0 auto;width:32px;height:32px;border-radius:50%;border:0;font-weight:800;font-size:15px;cursor:pointer;display:grid;place-items:center;padding:0;}" +
       ".grp-req .ok{background:#22c55e;color:#06220f;}" +
       ".grp-req .no{background:#ef4444;color:#fff;}";
     document.head.appendChild(st);
@@ -820,6 +881,9 @@
         var gs = gruplar(); Object.keys(gs).forEach(function (gid) { canliCh(gid); });
       } catch (e) {}
       try { guncelleIsaret(); } catch (e) {}
+      try {
+        if (G.state === "live" && G.ch && !Object.keys(G.peers).some(function (k) { return G.peers[k] && G.peers[k].pc; })) gonderSig({ t: "join", from: UID, name: adim() });
+      } catch (e) {}
     }, 2000);
   }, 1200);
 
