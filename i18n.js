@@ -77,6 +77,33 @@
       noContacts: "Контактов пока нет", unknown: "Неизвестно", reqFromNick: "От", none: "—"
     },
 
+    de: {
+      profileTitle: "Profil erstellen", nickLabel: "Nickname", save: "Speichern",
+      myCode: "Mein Code / QR", settings: "Einstellungen", copy: "Kopieren", yourId: "ID",
+      connectTitle: "Verbindungsanfrage senden", targetPh: "Benutzer-ID eingeben",
+      send: "Senden", scanQr: "QR-Code scannen", contacts: "Meine Kontakte / Geräte",
+      requests: "Offene Anfragen", selectContact: "Wählen Sie einen Kontakt zum Chatten.",
+      removeContact: "Kontakt löschen", block: "Blockieren", unblock: "Entsperren",
+      dropHint: "Dateien hierher ziehen oder Screenshot mit Strg+V einfügen",
+      msgPh: "Nachricht schreiben...", attachFile: "Datei anhängen", recordAudio: "🎤 Sprachaufnahme",
+      stopRecord: "⏹ Stopp", blockedList: "Blockierte", editNick: "Nickname bearbeiten",
+      close: "Schließen", incomingTitle: "Verbindungsanfrage", accept: "Annehmen", reject: "Ablehnen",
+      online: "Online", offline: "Offline", transferring: "Übertragung", downloadBtn: "Herunterladen",
+      textCopy: "Kopieren", copied: "Kopiert", reqSent: "Verbindungsanfrage gesendet.",
+      reqRecv: "Verbindungsanfrage von:", accepted: "Verbindung angenommen.", rejectedMsg: "Anfrage abgelehnt.",
+      notFound: "Benutzer nicht gefunden.", selfErr: "Sie können sich selbst keine Anfrage senden.",
+      alreadyContact: "Diese Person ist bereits in Ihrer Liste.", blockedErr: "Dieser Benutzer ist blockiert.",
+      blockedByOther: "Daten können nicht an diesen Benutzer gesendet werden (blockiert).",
+      removed: "Kontakt gelöscht.", blocked: "Benutzer blockiert.", unblocked: "Blockierung aufgehoben.",
+      sentOk: "Gesendet.", recvOk: "Datei erhalten:", noPeer: "Kontakt ist offline.",
+      recStart: "Aufnahme gestartet.", recErr: "Mikrofonzugriff verweigert.", camErr: "Kamerazugriff verweigert.",
+      scanOk: "QR gescannt.", scanNone: "Kein QR gefunden.", pasteOk: "Screenshot eingefügt.",
+      err: "Fehler", nickSaved: "Profil gespeichert.", nickErr: "Bitte geben Sie einen Nicknamen ein.",
+      connErr: "Verbindung fehlgeschlagen (Netzwerk/TURN prüfen).", noRequests: "Keine offenen Anfragen",
+      noContacts: "Noch keine Kontakte", unknown: "Unbekannt", reqFromNick: "Von", none: "—",
+      phoneLabel: "Telefonnummer (optional)", phoneHint: "Ihre Nummer wird mit niemandem geteilt.", start: "Loslegen"
+    },
+
     zh: {
       profileTitle: "创建个人资料", nickLabel: "昵称", save: "保存",
       myCode: "我的代码 / 二维码", settings: "设置", copy: "复制", yourId: "ID",
@@ -123,4 +150,87 @@
     document.dispatchEvent(new CustomEvent("langchange", { detail: l }));
   }
   window.I18N = { t, setLang, applyI18n, getLang: () => lang, hasLang: () => !!lang, dict };
+
+  /* ---- DOM çeviri katmanı: seçili dil neyse arayüzdeki Türkçe metinler o dile çevrilir ---- */
+  const UI_MAP = () => (window.P2P_UI || {});
+  const origTxt = new WeakMap();
+  const origAttr = new WeakMap();
+  function uiSay(s) {
+    const cur = lang || "tr";
+    if (cur === "tr") return null;
+    const e = UI_MAP()[s];
+    return e && e[cur] ? e[cur] : null;
+  }
+  function trTextNode(n) {
+    const p = n.parentElement; if (!p) return;
+    const tag = p.tagName;
+    if (tag === "SCRIPT" || tag === "STYLE" || tag === "TEXTAREA") return;
+    let o = origTxt.get(n);
+    const cur = n.nodeValue;
+    if (o === undefined) { o = cur; origTxt.set(n, o); }
+    else if (cur !== o) {
+      const k0 = o.trim(); const v0 = uiSay(k0);
+      const w0 = v0 ? (o.match(/^\s*/)[0] + v0 + o.match(/\s*$/)[0]) : o;
+      if (cur !== w0) { o = cur; origTxt.set(n, o); }
+    }
+    const key = o.trim(); if (!key) return;
+    const v = uiSay(key);
+    const want = v ? (o.match(/^\s*/)[0] + v + o.match(/\s*$/)[0]) : o;
+    if (n.nodeValue !== want) n.nodeValue = want;
+  }
+  function trAttrs(el) {
+    const cur = lang || "tr";
+    ["placeholder", "title", "aria-label"].forEach(function (a) {
+      const v = el.getAttribute && el.getAttribute(a);
+      if (v === null) return;
+      let m = origAttr.get(el); if (!m) { m = {}; origAttr.set(el, m); }
+      if (m[a] === undefined) m[a] = v;
+      else if (m[a] !== v) { const prev = uiSay(m[a].trim()); if (!prev || v !== prev) m[a] = v; }
+      const tr = cur === "tr" ? null : ((UI_MAP()[m[a].trim()] || {})[cur] || null);
+      const want = tr || m[a];
+      if (v !== want) el.setAttribute(a, want);
+    });
+  }
+  function trTree(root) {
+    const r = root || document.body; if (!r) return;
+    if (r.nodeType === 3) { trTextNode(r); return; }
+    if (!r.querySelectorAll) return;
+    if (r.nodeType === 1) trAttrs(r);
+    if (r.nodeType === 1 && r.id && r.id !== "messages") {
+      const w = document.createTreeWalker(r, NodeFilter.SHOW_TEXT, null);
+      let n; while ((n = w.nextNode())) trTextNode(n);
+    }
+    r.querySelectorAll("[placeholder],[title],[aria-label]").forEach(trAttrs);
+  }
+  let trTimer = null, trQueue = [];
+  function trSoon(nodes) {
+    nodes.forEach(function (n) { if (n) trQueue.push(n); });
+    if (trTimer) return;
+    trTimer = setTimeout(function () {
+      trTimer = null; const q = trQueue.splice(0);
+      try { q.forEach(function (n) { if (n.isConnected) trTree(n); }); } catch (e) {}
+    }, 60);
+  }
+  function trAll() { try { trTree(document.body); } catch (e) {} }
+  try {
+    const mo = new MutationObserver(function (muts) {
+      const add = [];
+      muts.forEach(function (m) {
+        if (m.type === "childList") m.addedNodes.forEach(function (n) { if (n.nodeType === 1 || n.nodeType === 3) add.push(n); });
+        else if (m.type === "characterData" && m.target) add.push(m.target);
+        else if (m.type === "attributes" && m.target && m.target.nodeType === 1) add.push(m.target);
+      });
+      if (add.length) trSoon(add);
+    });
+    const basla = function () {
+      mo.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["placeholder", "title", "aria-label"] });
+      trAll();
+    };
+    if (document.body) basla(); else document.addEventListener("DOMContentLoaded", basla);
+  } catch (e) {}
+  const _setLang0 = window.I18N.setLang;
+  window.I18N.setLang = function (l) { _setLang0(l); trAll(); };
+  document.addEventListener("langchange", function () { setTimeout(trAll, 30); });
+  window.I18N.trTree = trTree; window.I18N.trAll = trAll;
+
 })();
