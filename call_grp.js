@@ -107,7 +107,7 @@
 
   /* ---------------- arayuz: ESKI ZOOM EKRANI (#callOverlay) ---------------- */
   var ESKI_FN = null;        // app.js'in dugme isleyicileri (grup aramasi sirasinda geri koymak icin)
-  var SHK = { on: false, prev: undefined };
+  var SHK = { on: false, prev: undefined, prevB: undefined };
 
   function hsakla() {
     if (ESKI_FN) return;
@@ -125,6 +125,7 @@
     if (SHK.on) {
       SHK.on = false;
       try { if (SHK.prev === undefined) { delete window.__p2pCallStream; } else { window.__p2pCallStream = SHK.prev; } } catch (e) {}
+      try { if (SHK.prevB === undefined) { delete window.__p2pBroadcast; } else { window.__p2pBroadcast = SHK.prevB; } } catch (e) {}
     }
   }
   function uiKapat() {
@@ -189,8 +190,14 @@
     ov.classList.remove("hidden");
     bagla();
     try {
-      if (!SHK.on) { SHK.prev = window.__p2pCallStream; SHK.on = true; }
+      if (!SHK.on) { SHK.prev = window.__p2pCallStream; SHK.prevB = window.__p2pBroadcast; SHK.on = true; }
       window.__p2pCallStream = function () { return G.stream || null; };   // ceviri (translate.js) icin
+      window.__p2pBroadcast = function (pkt) {                             // ceviri altyazisi grup kanalindan gider
+        try {
+          if (pkt && pkt.t === "live-cap") gonderSig({ t: "live-cap", from: UID, name: pkt.name || adim(), text: pkt.text || "", src: pkt.src || "" });
+          return true;
+        } catch (e) { return false; }
+      };
     } catch (e) {}
     return ov;
   }
@@ -208,6 +215,8 @@
     set("handBtn", elKaldir);
     set("callChatBtn", function () { var p = el("callChatPanel"); if (p) p.classList.toggle("hidden"); });
     set("callChatSend", sohbetGonder);
+    var ci0 = el("callChatInput");
+    if (ci0 && !ci0.__grpKey) { ci0.__grpKey = true; ci0.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); sohbetGonder(); } }); }
     set("callMinBtn", function () { bildir("Görüşme arka planda devam ediyor"); });
   }
   function durum(t) { try { console.log("[grup arama]", t); } catch (e) {} }
@@ -266,16 +275,27 @@
   /* ---- ekran paylasimi ---- */
   async function ekranPaylas() {
     if (G.screen) { ekranDurdur(); return; }
-    if (G.kind !== "video") return;
+    if (G.kind !== "video") { bildir("Ekran paylaşımı yalnız görüntülü görüşmede"); return; }
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== "function") {
+      bildir("Bu cihaz ekran paylaşımını desteklemiyor"); return;
+    }
     var s;
-    try { s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }); } catch (e) { return; }
+    try { s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }); }
+    catch (e) {
+      if (e && (e.name === "NotAllowedError" || e.name === "AbortError")) bildir("Ekran paylaşımı iptal edildi");
+      else bildir("Ekran paylaşımı başlatılamadı: " + ((e && e.name) || "hata"));
+      return;
+    }
     var t = s.getVideoTracks()[0]; if (!t) return;
     G.screen = s;
     Object.keys(G.peers).forEach(function (k) {
       var P = G.peers[k]; if (!P || !P.pc) return;
-      try { P.pc.getSenders().forEach(function (sd) { if (sd.track && sd.track.kind === "video") sd.replaceTrack(t); }); } catch (e) {}
+      try {
+        var vS = P.pc.getSenders().filter(function (sd) { return sd && ((sd.track && sd.track.kind === "video") || (!sd.track && sd.kind === "video")); });
+        vS.forEach(function (sd) { try { var pr = sd.replaceTrack(t); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {} });
+      } catch (e) {}
     });
-    var sv = el("selfVideo"); if (sv) { try { sv.srcObject = s; sv.play && sv.play().catch(function () {}); } catch (e) {} }
+    var sv = el("selfVideo"); if (sv) { try { sv.srcObject = s; var p1 = sv.play(); if (p1 && p1.catch) p1.catch(function () {}); } catch (e) {} }
     var b = el("shareBtn"); if (b) b.classList.add("on");
     t.onended = function () { ekranDurdur(); };
     bildir("Ekran paylaşımı açık");
@@ -287,7 +307,7 @@
     var vt = G.stream && G.stream.getVideoTracks()[0];
     if (vt) Object.keys(G.peers).forEach(function (k) {
       var P = G.peers[k]; if (!P || !P.pc) return;
-      try { P.pc.getSenders().forEach(function (sd) { if (sd.track && sd.track.kind === "video") sd.replaceTrack(vt); }); } catch (e) {}
+      try { P.pc.getSenders().forEach(function (sd) { if (sd && ((sd.track && sd.track.kind === "video") || (!sd.track && sd.kind === "video"))) { try { var pr = sd.replaceTrack(vt); if (pr && pr.catch) pr.catch(function () {}); } catch (e2) {} } }); } catch (e) {}
     });
     selfBagla();
     var b = el("shareBtn"); if (b) b.classList.remove("on");
@@ -295,19 +315,54 @@
   /* ---- kamera degistir ---- */
   async function flipCamera() {
     if (!G.stream || G.kind !== "video" || G.screen) return;
-    var next = (G.facing === "environment") ? "user" : "environment";
-    var ns;
-    try { ns = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: next } } }); }
-    catch (e) { try { ns = await navigator.mediaDevices.getUserMedia({ video: { facingMode: next } }); } catch (e2) { return bildir("Bu cihazda diğer kamera bulunamadı"); } }
-    var nt = ns.getVideoTracks()[0]; if (!nt) return;
-    G.stream.getVideoTracks().forEach(function (t) { try { G.stream.removeTrack(t); t.stop(); } catch (e) {} });
-    G.stream.addTrack(nt);
-    G.facing = next;
+    var cur = null;
+    try { cur = G.stream.getVideoTracks()[0]; } catch (e) {}
+    var curId = ""; try { curId = (cur && cur.getSettings && cur.getSettings().deviceId) || ""; } catch (e) {}
+    var cams = [];
+    try {
+      var devs = await navigator.mediaDevices.enumerateDevices();
+      cams = devs.filter(function (d) { return d.kind === "videoinput"; });
+    } catch (e) {}
+    var nt = null;
+    if (cams.length > 1) {
+      var ci = -1;
+      for (var i = 0; i < cams.length; i++) { if (cams[i].deviceId && cams[i].deviceId === curId) { ci = i; break; } }
+      var nxt = cams[(ci + 1) % cams.length];
+      if (nxt && nxt.deviceId && nxt.deviceId !== curId) {
+        try {
+          var ns1 = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: nxt.deviceId } }, audio: false });
+          nt = ns1.getVideoTracks()[0];
+        } catch (e) {}
+      }
+    }
+    if (!nt) {
+      var next = (G.facing === "environment") ? "user" : "environment";
+      try {
+        var ns2 = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: next } }, audio: false });
+        nt = ns2.getVideoTracks()[0]; G.facing = next;
+      } catch (e) {}
+    }
+    if (!nt) {
+      if (cams.length <= 1) bildir("Bu cihazda başka kamera yok");
+      else bildir("Kamera değiştirilemedi");
+      return;
+    }
+    try {
+      G.stream.getVideoTracks().forEach(function (t) { try { G.stream.removeTrack(t); t.stop(); } catch (e) {} });
+      G.stream.addTrack(nt);
+    } catch (e) {}
     Object.keys(G.peers).forEach(function (k) {
       var P = G.peers[k]; if (!P || !P.pc) return;
-      try { P.pc.getSenders().forEach(function (sd) { if (sd.track && sd.track.kind === "video") sd.replaceTrack(nt); }); } catch (e) {}
+      try {
+        P.pc.getSenders().forEach(function (sd) {
+          if (sd && ((sd.track && sd.track.kind === "video") || (!sd.track && sd.kind === "video"))) {
+            try { var pr = sd.replaceTrack(nt); if (pr && pr.catch) pr.catch(function () {}); } catch (e2) {}
+          }
+        });
+      } catch (e) {}
     });
     selfBagla();
+    bildir("Kamera değiştirildi");
   }
   /* ---- el kaldir / zoom / sigdir / hoparlor / sohbet ---- */
   function elKaldir() {
@@ -344,7 +399,9 @@
     var v = (i.value || "").trim(); if (!v) return;
     i.value = "";
     sohbetEkle("Siz: " + v, true);
-    gonderSig({ t: "chat", from: UID, name: adim(), text: v });
+    var cpk = { t: "chat", from: UID, name: adim(), text: v };
+    gonderSig(cpk);
+    try { if (G.ch) G.ch.send({ type: "broadcast", event: "chat", payload: cpk }); } catch (e) {}
   }
 
   /* ---------------- medya ---------------- */
@@ -485,6 +542,7 @@
       return;
     }
     if (p.t === "chat") { sohbetEkle((p.name || "Katilimci") + ": " + (p.text || ""), false); return; }
+    if (p.t === "live-cap") { try { if (window.P2PExt) window.P2PExt("live-cap", p.from, { text: p.text || "", src: p.src || "", name: p.name || "" }); } catch (e) {} return; }
     if (p.t === "hand") { bildir((p.name || "Bir uye") + " el kaldırdı ✋"); return; }
     if (p.t === "bye") {
       var hostTaraf = p.end || (G.creator && String(p.from) === String(G.creator));
@@ -508,6 +566,7 @@
     if (G.ch) { try { c.removeChannel(G.ch); } catch (e) {} G.ch = null; }
     G.ch = c.channel("p2pgrp_" + room, { config: { broadcast: { self: false } } });
     G.ch.on("broadcast", { event: "sig" }, function (m) { sigAl(m && m.payload); });
+    G.ch.on("broadcast", { event: "chat" }, function (m) { var cp = m && m.payload; if (!cp || !cp.text || !cp.from || cp.from === UID) return; sohbetEkle((cp.name || "Katilimci") + ": " + cp.text, false); });
     await G.ch.subscribe();
     gonderSig({ t: "join", from: me, name: adim() });
     if (G.joinTimer) clearInterval(G.joinTimer);
