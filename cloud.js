@@ -465,6 +465,22 @@
   }
 
   /* ---------------- durumlar (24 saat) ---------------- */
+  async function uploadChatMedia(path, blob) {
+    const c = client(); if (!c) throw new Error("Bulut yapılandırılmadı");
+    const up = await c.storage.from("chat-media").upload(path, blob, { contentType: blob.type || "application/octet-stream", upsert: true });
+    if (up.error) throw up.error;
+    return path;
+  }
+  async function chatMediaUrl(path) {
+    const c = client(); if (!c) throw new Error("Bulut yapılandırılmadı");
+    const { data, error } = await c.storage.from("chat-media").createSignedUrl(path, 3600);
+    if (error) throw error;
+    return data && data.signedUrl;
+  }
+  async function deleteChatMedia(path) {
+    const c = client(); if (!c) return false;
+    try { const r = await c.storage.from("chat-media").remove([path]); return !r.error; } catch (e) { return false; }
+  }
   async function uploadStatus({ blob, type, durationSec, musicUrl, caption }) {
     const c = client(); if (!c) throw new Error("Bulut yapılandırılmadı");
     const u = await currentUser(); if (!u) throw new Error("Oturum yok");
@@ -679,7 +695,7 @@
     touchPresence, leavePresence, presenceMap,
     deviceRegister, devicePeers, deviceList, deviceUnregister,
     pushMessage, pullQueue, markRead, deleteForAll, pushNotify, pullNotifies, readNotifies,
-    uploadStatus, friendStatuses, signedUrl, markViewed, react, statusInsights,
+    uploadStatus, friendStatuses, signedUrl, uploadChatMedia, chatMediaUrl, deleteChatMedia, markViewed, react, statusInsights,
     subscribe
   };
 })();

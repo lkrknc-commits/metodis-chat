@@ -1,4 +1,12 @@
 
+/* ses kaydı: dusuk bit hizli (Opus ~24 kbps) sıkıştırma; desteklenmezse varsayılan */
+window.__mkRec = window.__mkRec || function (stream) {
+  try {
+    var t = (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) ? "audio/webm;codecs=opus" : "";
+    return t ? new MediaRecorder(stream, { mimeType: t, audioBitsPerSecond: 24000 }) : new MediaRecorder(stream, { audioBitsPerSecond: 24000 });
+  } catch (e) { return new MediaRecorder(stream); }
+};
+
 /* ============================================================
    P2P Smart Chat — PeerJS / WebRTC çok kullanıcılı istemci
    (WhatsApp Web sadeliği + Zoom toplantı odası + akıllı mesajlar)
@@ -333,15 +341,47 @@
     if (rec && rec.blob) { const u = URL.createObjectURL(rec.blob); URLS.set(fid, u); return rec; }
     return null;
   }
+  const TRYDL = new Set();
+  function applyFileUrl(el, url, rec) {
+    if (!el || !url) return;
+    if (el.tagName === "A") { el.href = url; if (rec && rec.name) el.download = rec.name; }
+    else if (el.dataset.slot === "1") el.src = url;
+  }
+  function fileIsGroup(fid) {
+    for (const k in msgs) if (k.indexOf("g:") === 0 && (msgs[k] || []).some(x => x.fileId === fid)) return true;
+    return false;
+  }
+  async function cloudFetchFile(fid, path) {
+    if (!path || TRYDL.has(fid)) return false;
+    if (!(window.P2PCloud && P2PCloud.chatMediaUrl)) return false;
+    TRYDL.add(fid);
+    try {
+      const url = await P2PCloud.chatMediaUrl(path);
+      if (!url) { TRYDL.delete(fid); return false; }
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error("http " + resp.status);
+      const blob = await resp.blob();
+      if (!blob || !blob.size) throw new Error("empty");
+      const rec = { id: fid, name: "", size: blob.size, mime: blob.type || "application/octet-stream", blob: blob, ts: Date.now() };
+      S.recents.push(rec); if (S.recents.length > 40) S.recents.shift();
+      URLS.set(fid, URL.createObjectURL(blob));
+      try { await DB.put(rec); } catch (e) {}
+      try { if (!fileIsGroup(fid) && P2PCloud.deleteChatMedia) P2PCloud.deleteChatMedia(path); } catch (e) {}
+      return true;
+    } catch (e) { TRYDL.delete(fid); return false; }
+  }
   async function hydrate(root) {
     const nodes = $$("[data-fid]", root || document);
     for (const el of nodes) {
       const fid = el.dataset.fid;
       const rec = await fileRec(fid, S.recents.find(r => r.id === fid));
-      if (!rec) continue;
-      const url = URLS.get(fid);
-      if (el.tagName === "A") { el.href = url; el.download = rec.name || "file"; }
-      else if (el.dataset.slot === "1") el.src = url;
+      if (rec) { applyFileUrl(el, URLS.get(fid), rec); continue; }
+      const mp = el.dataset.mp;
+      if (!mp) continue;
+      const ok = await cloudFetchFile(fid, mp);
+      if (!ok) continue;
+      const u = URLS.get(fid);
+      if (u) $$('[data-fid="' + fid + '"]').forEach(e2 => applyFileUrl(e2, u, null));
     }
   }
   async function storeFile(rec) {
@@ -1926,12 +1966,13 @@
     else if (x.type === "text") h += '<div class="txt">' + esc(x.text).replace(/\n/g, "<br>") + "</div>";
     else {
       const mime = x.mime || "";
-      if (mime.indexOf("image/") === 0) h += '<img class="media" data-fid="' + x.fileId + '" data-slot="1" alt="' + esc(x.name) + '">';
-      else if (mime.indexOf("video/") === 0) h += '<video class="media" data-fid="' + x.fileId + '" data-slot="1" controls playsinline></video>';
-      else if (mime.indexOf("audio/") === 0) h += '<audio data-fid="' + x.fileId + '" data-slot="1" controls></audio>';
+      const _mp = x.mediaPath ? ' data-mp="' + esc(x.mediaPath) + '"' : '';
+      if (mime.indexOf("image/") === 0) h += '<img class="media" data-fid="' + x.fileId + '"' + _mp + ' data-slot="1" alt="' + esc(x.name) + '">';
+      else if (mime.indexOf("video/") === 0) h += '<video class="media" data-fid="' + x.fileId + '"' + _mp + ' data-slot="1" controls playsinline></video>';
+      else if (mime.indexOf("audio/") === 0) h += '<audio data-fid="' + x.fileId + '"' + _mp + ' data-slot="1" controls></audio>';
       h += '<div class="file-card"><div class="file-ico">' + fileIco(mime, x.name) + '</div><div class="file-meta"><div class="file-name">' +
         esc(x.name) + '</div><div class="file-size">' + fmtSize(x.size) + '</div></div>' +
-        '<a class="dl-btn" data-fid="' + x.fileId + '" download="' + esc(x.name) + '">⬇ ' + "İndir" + "</a></div>";
+        '<a class="dl-btn" data-fid="' + x.fileId + '"' + _mp + ' download="' + esc(x.name) + '">⬇ ' + "İndir" + "</a></div>";
     }
     if (x.reacts && Object.keys(x.reacts).length) h += reactPillsHTML(x.reacts);
     h += '<div class="meta">' + (x.ttl ? "🔥 " : "") + (x.pinned ? "📌 " : "") +
@@ -2061,7 +2102,7 @@
       if (_cm.me && window.P2PCloud && window.P2PCloud.configured() && cid.indexOf("g:") !== 0) {
         window.P2PCloud.pushMessage({
           recipientId: cid, kind: _cm.type === "file" ? "file" : (_cm.type === "loc" ? "loc" : "text"),
-          body: _cm.text || _cm.name || "", meta: { fileId: _cm.fileId || null, mime: _cm.mime || null, lat: _cm.lat, lng: _cm.lng, addr: _cm.addr, expiresAt: _cm.expiresAt || null },
+          body: _cm.text || _cm.name || "", meta: { fileId: _cm.fileId || null, fileName: _cm.name || "", size: _cm.size || 0, mime: _cm.mime || null, mediaPath: _cm.mediaPath || "", lat: _cm.lat, lng: _cm.lng, addr: _cm.addr, expiresAt: _cm.expiresAt || null },
           clientMsgId: _cm.id
         }).catch(() => {});
       }
@@ -2115,17 +2156,31 @@
     sendTo(rid, { t: "fend", tid });
     return true;
   }
+  async function uploadMediaCloud(fid, file) {
+    try {
+      if (!(window.P2PCloud && window.P2PCloud.configured && P2PCloud.configured() && P2PCloud.uploadChatMedia)) return "";
+      const mime = file.type || "application/octet-stream";
+      const ext = mime.indexOf("audio/") === 0 ? (mime.indexOf("ogg") > -1 ? "ogg" : mime.indexOf("mp4") > -1 ? "m4a" : mime.indexOf("mpeg") > -1 ? "mp3" : "webm") :
+        mime.indexOf("image/") === 0 ? (mime.indexOf("png") > -1 ? "png" : "jpg") :
+        mime.indexOf("video/") === 0 ? "mp4" : "bin";
+      const path = (P.id || "u") + "/" + fid + "." + ext;
+      await P2PCloud.uploadChatMedia(path, file);
+      return path;
+    } catch (e) { try { console.warn("uploadChatMedia", e && e.message); } catch (_) {} return ""; }
+  }
   async function sendFiles(files) {
     const cid = S.activeChat; if (!cid) return;
+    const isGrp = cid.indexOf("g:") === 0;
     for (const file of files) {
       const fid = uid();
       const rec = { id: fid, chatId: cid, name: file.name, size: file.size, mime: file.type || "application/octet-stream", blob: file, ts: Date.now() };
       await storeFile(rec);
+      const mediaPath = isGrp ? "" : await uploadMediaCloud(fid, file);
       const recips = chatRecipients(cid).filter(online);
       let ok = false;
       for (const r of recips) { if (await sendFileTo(r, cid, file, { reply: S.replyTo })) ok = true; }
       pushMsg(cid, { id: uid(), me: true, type: "file", name: file.name, size: file.size, mime: rec.mime,
-        fileId: fid, ts: Date.now(), pending: !ok, reply: S.replyTo ? { who: S.replyTo.who, text: S.replyTo.text } : null });
+        fileId: fid, mediaPath: mediaPath || "", ts: Date.now(), pending: (!ok && !mediaPath), reply: S.replyTo ? { who: S.replyTo.who, text: S.replyTo.text } : null });
     }
     hideReply();
   }
@@ -3866,7 +3921,7 @@
       try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { return toast(T("recDenied") || "Mikrofon izni yok", "err"); }
       _pv.chunks = [];
       let r;
-      try { r = new MediaRecorder(stream); } catch (e) { stream.getTracks().forEach(t => t.stop()); return toast("Kayıt başlatılamadı", "err"); }
+      try { r = window.__mkRec(stream); } catch (e) { stream.getTracks().forEach(t => t.stop()); return toast("Kayıt başlatılamadı", "err"); }
       _pv.rec = r;
       const cid = S.activeChat;
       r.ondataavailable = ev => { if (ev.data && ev.data.size) _pv.chunks.push(ev.data); };
@@ -4058,6 +4113,7 @@
             type: r.kind === "file" ? "file" : (r.kind === "loc" ? "loc" : "text"),
             text: r.body || "", name: (r.meta && r.meta.fileName) || "",
             mime: (r.meta && r.meta.mime) || "", fileId: (r.meta && r.meta.fileId) || null,
+            mediaPath: (r.meta && r.meta.mediaPath) || "", size: (r.meta && r.meta.size) || 0,
             lat: r.meta && r.meta.lat, lng: r.meta && r.meta.lng, addr: r.meta && r.meta.addr,
             ts: new Date(r.created_at).getTime(), read: !!r.read_at });
           added++;
