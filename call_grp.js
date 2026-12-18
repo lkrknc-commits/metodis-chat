@@ -637,6 +637,7 @@
     var gid = cid.slice(2);
     var g = gruplar()[gid];
     if (!g) { bildir("Grup bulunamadi"); return false; }
+    if (!(await topluAramaYetkili(gid))) { yetkiYok(); return false; }
     var c = client(); if (!c) { bildir("Baglanti yok"); return false; }
     var me = await kimlik(); if (!me) { bildir("Oturum yok"); return false; }
     var ben = profil().id;
@@ -1107,6 +1108,37 @@
     }, 600);
   }
 
+  /* ---------------- toplu arama yetkisi (yalnizca yonetici) ---------------- */
+  var APP_ADMIN = null, APP_ADMIN_T = 0;
+  async function appAdminMi() {
+    try {
+      var now = Date.now();
+      if (APP_ADMIN !== null && now - APP_ADMIN_T < 30000) return APP_ADMIN;
+      var cp = null;
+      if (window.P2PCloud && typeof window.P2PCloud.myProfile === "function") cp = await window.P2PCloud.myProfile();
+      APP_ADMIN = !!(cp && cp.role === "admin");
+      APP_ADMIN_T = now;
+      return APP_ADMIN;
+    } catch (e) { return false; }
+  }
+  async function topluAramaYetkili(gid) {
+    try {
+      var g = gruplar()[gid]; if (!g) return false;
+      var me = String(profil().id || "");
+      var uid = String(UID || "");
+      var cr = String(g.creator || "");
+      if (me && (cr === me || String(me) === uid)) return true;
+      if (uid && cr === uid) return true;
+      var adm = g.admins || [];
+      for (var i = 0; i < adm.length; i++) {
+        var x = String(adm[i] || "");
+        if ((me && x === me) || (uid && x === uid)) return true;
+      }
+      return false;
+    } catch (e) { return false; }
+  }
+  function yetkiYok() { bildir("Toplu aramayı yalnızca grup kurucusu veya grup yöneticisi başlatabilir"); }
+
   /* ---------------- dugme (grup sohbeti) ---------------- */
   function tikla(e) {
     var t = e.target; if (!t || !t.closest) return;
@@ -1117,7 +1149,11 @@
     e.preventDefault(); e.stopPropagation();
     if (G.state !== "idle") return;
     try { if (window.P2PCallV2 && typeof window.P2PCallV2.durum === "function" && window.P2PCallV2.durum().state !== "idle") return; } catch (x) {}
-    ara(a ? "audio" : "video");
+    var gidT = cid.slice(2);
+    topluAramaYetkili(gidT).then(function (ok) {
+      if (!ok) { yetkiYok(); return; }
+      ara(a ? "audio" : "video");
+    });
   }
   document.addEventListener("click", tikla, true);
   document.addEventListener("click", function (e) {

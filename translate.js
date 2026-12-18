@@ -1,317 +1,318 @@
 /* ==========================================================
-   Modül: Toplantı içi canlı çeviri (5 dil)
-   - sürekli dinleme (auto-restart)
-   - ara sonuçlar canlı akar
-   - çift yedekli çeviri
-   - TTS kuyruğu + yankı koruması
-   - dil seçimi bilgi kutusu
+   Modül: Görüşme içi canlı çeviri (birebir + grup)
+   - 🌐 düğmesi: kapalı gri, açık yeşil (dil menüsü yok)
+   - Şeffaf, akan çeviri alanı (dokunmayı engellemez)
+   - Dil otomatik algılanır; herkes kendi profil dilinde okur
+   - Aynı dil ise çeviri yapılmaz
    ========================================================== */
 (function () {
   "use strict";
-  const $ = id => document.getElementById(id);
-  const LS = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-               set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-  const LANGS = [
+  var $ = function (id) { return document.getElementById(id); };
+  var NAME = { tr: "Türkçe", en: "English", ru: "Русский", de: "Deutsch", zh: "中文" };
+  var LOC = { tr: "tr-TR", en: "en-US", ru: "ru-RU", de: "de-DE", zh: "zh-CN" };
+  var LANGS = [
     { code: "tr-TR", label: "Türkçe", flag: "🇹🇷" },
     { code: "en-US", label: "English", flag: "🇬🇧" },
     { code: "ru-RU", label: "Русский", flag: "🇷🇺" },
     { code: "de-DE", label: "Deutsch", flag: "🇩🇪" },
     { code: "zh-CN", label: "中文", flag: "🇨🇳" }
   ];
-  const ST = {
-    lang: LS.get("p2p_tr_lang", ""), speak: LS.get("p2p_tr_speak", false),
-    myLang: LS.get("p2p_tr_mylang", (navigator.language || "tr-TR")),
-    listening: false, rec: null, cache: {}, speaking: false, wantListen: false, injecting: false
-  };
+  var ST = { on: false, want: false, rec: null, listening: false, cache: {}, lines: [], speak: false, tmp: "", note: "" };
+  try { ST.on = localStorage.getItem("p2p_call_tr_on") === "1"; } catch (e) {}
+  try { ST.speak = localStorage.getItem("p2p_tr_speak") === "1"; } catch (e) {}
 
-  function profile() { try { return JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); } catch (e) { return {}; } }
-  function myName() { return profile().nick || "Katılımcı"; }
+  function profile() { try { return JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}; } catch (e) { return {}; } }
+  function myName() { var p = profile(); return p.nick || p.fullName || p.full_name || "Katılımcı"; }
+  function myLang() {
+    try { if (window.I18N && typeof window.I18N.getLang === "function") { var l = String(window.I18N.getLang() || "").slice(0, 2).toLowerCase(); if (NAME[l]) return l; } } catch (e) {}
+    try { var p = profile(); var pl = String(p.lang || p.profLang || "").slice(0, 2).toLowerCase(); if (NAME[pl]) return pl; } catch (e) {}
+    var n = String(navigator.language || "tr").slice(0, 2).toLowerCase();
+    return NAME[n] ? n : "tr";
+  }
+  function guessLang(t) {
+    if (/[\u4e00-\u9fff]/.test(t)) return "zh";
+    if (/[\u0400-\u04ff]/.test(t)) return "ru";
+    if (/[ğışçöüĞİŞÇÖÜ]/.test(t)) return "tr";
+    var s = " " + t.toLowerCase() + " ";
+    if (/\b(merhaba|nasıl|neden|bugün|evet|hayır|tamam|için|bir|sen|ben|ne|çok)\b/.test(s)) return "tr";
+    if (/\b(der|die|das|und|ich|du|nicht|heute|hallo|danke|ja|nein|ist|mit)\b/.test(s)) return "de";
+    if (/\b(the|and|you|are|hello|how|what|today|yes|no|thanks|this|with)\b/.test(s)) return "en";
+    return "en";
+  }
 
-  /* ---------- arayüz ---------- */
-  function inject() {
-    const ov = $("callOverlay");
-    if (!ov || $("trBar")) return;
-    const top = ov.querySelector(".call-top-right");
-    if (top) {
-      const box = document.createElement("div");
-      box.className = "tr-ctl";
-      box.innerHTML = '<button class="cbtn sm" id="trToggle" title="🌐 Canlı Çeviri">🌐</button>';
-      top.appendChild(box);
-    }
-    const band = document.createElement("div");
-    band.id = "trBar"; band.className = "tr-bar hidden";
-    band.innerHTML =
-      '<div class="tr-line" id="trLine"></div>' +
-      '<div class="tr-opts">' +
-        '<button class="tr-badge" id="trMyBtn" title="Benim konuştuğum dil">🗣 <span id="trMyLabel">…</span></button>' +
-        '<button class="tr-badge" id="trLangBtn">🌐 <span id="trLangLabel">Dil seçin</span></button>' +
-        '<button class="cbtn sm" id="trMic" title="Dinlemeyi başlat/durdur">🎙️</button>' +
-        '<button class="cbtn sm" id="trSpeak" title="Sesli Çeviri">🔊</button>' +
-        '<button class="icon-btn sm" id="trClose">✕</button>' +
-      '</div>' +
-      '<div class="tr-manual" style="display:flex;gap:6px;padding:6px 8px 8px">' +
-        '<input id="trManual" maxlength="240" placeholder="⌨️ Yazarak çevir ve gönder…" ' +
-          'style="flex:1;min-width:0;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);' +
-          'color:#eaf2fb;border-radius:10px;padding:9px 11px;font-size:13px" ' +
-          'autocomplete="off" enterkeyhint="send">' +
-        '<button class="cbtn sm" id="trManualSend" title="Çevir ve karşı tarafa gönder">➤</button>' +
-      '</div>' +
-      '';
-    ov.appendChild(band);
-
-    ensureLangPopup();
-
-    $("trToggle").onclick = toggleBar;
-    $("trClose").onclick = () => { stopListening(); band.classList.add("hidden"); };
-    $("trMic").onclick = () => { ST.wantListen ? stopListening() : startListening(); };
-    $("trSpeak").onclick = () => {
-      ST.speak = !ST.speak; LS.set("p2p_tr_speak", ST.speak);
-      $("trSpeak").classList.toggle("on", ST.speak);
-    };
-    $("trSpeak").classList.toggle("on", ST.speak);
-    /* ---- yazarak çevir (SpeechRecognition desteklenmese de çalışır) ---- */
-    const manualSend = async () => {
-      const inp = $("trManual"); if (!inp) return;
-      const raw = (inp.value || "").trim(); if (!raw) return;
-      if (!ST.lang) { openLangPopup(); return note("Önce hedef dil seçin."); }
-      inp.value = "";
-      showLine(myName() + ": " + raw, true);
-      let out = raw;
-      try { out = await translate(raw, ST.myLang || ST.srcLang || (navigator.language || 'tr-TR'), ST.lang); } catch (e) { note("Çeviri yapılamadı, metin olduğu gibi gönderildi."); }
-      sendCaption(out || raw, ST.lang);
-      if (ST.speak && out) speak(out);
-    };
-    if ($("trManualSend")) $("trManualSend").onclick = manualSend;
-    if ($("trManual")) $("trManual").addEventListener("keydown", e => {
-      if (e.key === "Enter") { e.preventDefault(); manualSend(); }
+  function trAuto(text, to) {
+    return new Promise(function (resolve) {
+      if (!text) { resolve(null); return; }
+      var key = to + "|" + text;
+      if (ST.cache[key]) { resolve(ST.cache[key]); return; }
+      fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + to + "&dt=t&q=" + encodeURIComponent(text), { cache: "no-store" })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          var out = (Array.isArray(j) && Array.isArray(j[0])) ? j[0].map(function (x) { return x[0]; }).join("") : "";
+          var src = (j && j[2]) ? String(j[2]).slice(0, 2).toLowerCase() : guessLang(text);
+          if (out) { var r1 = { text: out, src: src }; ST.cache[key] = r1; resolve(r1); return true; }
+          return false;
+        }).catch(function () { return false; }).then(function (ok) {
+          if (ok) return;
+          var g = guessLang(text);
+          if (g === to) { var same = { text: text, src: g }; ST.cache[key] = same; resolve(same); return; }
+          fetch("https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text) + "&langpair=" + g + "|" + to, { cache: "no-store" })
+            .then(function (r2) { return r2.json(); })
+            .then(function (j2) {
+              var o2 = (j2 && j2.responseData && j2.responseData.translatedText) || "";
+              if (o2 && !/MYMEMORY WARNING/i.test(o2)) { var r2r = { text: o2, src: g }; ST.cache[key] = r2r; resolve(r2r); return; }
+              resolve(null);
+            }).catch(function () { resolve(null); });
+        });
     });
-    if ($("trMyBtn")) $("trMyBtn").onclick = () => openLangPopup();
-    $("trLangBtn").onclick = () => openLangPopup();
-    paintLang();
   }
-  /* ---------- dil seçimi: opak pop-up ---------- */
-  function ensureLangPopup() {
-    if ($("trLangPop")) return;
-    const st = document.createElement("style");
-    st.id = "trLangPopCss";
+
+  function css() {
+    if ($("trCallCss")) return;
+    var st = document.createElement("style");
+    st.id = "trCallCss";
     st.textContent =
-      ".tr-pop{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(3,7,15,.80)}" +
-      ".tr-pop.hidden{display:none}" +
-      ".tr-pop-card{width:min(430px,100%);max-height:84vh;overflow:auto;background:#101b2d;color:#eaf2fb;border:1px solid #2c4160;border-radius:16px;box-shadow:0 20px 70px rgba(0,0,0,.7);padding:14px 14px 16px}" +
-      ".tr-pop-head{display:flex;align-items:center;gap:8px;margin-bottom:4px}" +
-      ".tr-pop-head h3{flex:1;margin:0;font-size:15.5px}" +
-      ".tr-pop-x{width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:#1a2a44;color:#fff;font-size:17px;cursor:pointer}" +
-      ".tr-pop-sec{margin-top:14px;font-size:13px;font-weight:700;color:#dbe8f8}" +
-      ".tr-pop-sub{font-size:11.5px;color:#9fb1c7;margin-top:2px}" +
-      ".tr-pop-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}" +
-      ".tr-pop-btn{padding:10px 13px;border-radius:10px;border:1px solid #3a5275;background:#1a2942;color:#eaf2fb;font:inherit;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}" +
-      ".tr-pop-btn.on{background:#1c7a4c;border-color:#25d366;color:#fff;font-weight:700}";
+      "#trFlowCall{position:absolute;left:8px;right:8px;bottom:96px;z-index:6;display:none;flex-direction:column;gap:5px;justify-content:flex-end;pointer-events:none;max-height:46%;overflow:hidden;padding:10px 10px 12px;border-radius:12px;" +
+        "background:linear-gradient(to top,rgba(5,8,15,.88) 0%,rgba(5,8,15,.6) 55%,rgba(5,8,15,0) 100%)}" +
+      "#trFlowCall.on{display:flex}" +
+      ".call-overlay.grp-on #trFlowCall{right:76px;bottom:12px;max-height:48%}" +
+      "#trFlowList{display:flex;flex-direction:column;gap:5px;justify-content:flex-end;min-height:0;overflow:hidden}" +
+      ".tr-fl-lbl{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#22c55e;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.28);border-radius:20px;padding:3px 10px;margin-bottom:2px}" +
+      ".tr-fl-line{border-left:2px solid #22c55e;padding:2px 0 2px 9px;animation:trInCall .35s ease-out}" +
+      ".tr-fl-who{font-size:10.5px;color:#22c55e;margin-bottom:1px}" +
+      ".tr-fl-src{font-size:12px;color:#93a7c4;line-height:1.35}" +
+      ".tr-fl-dst{font-size:14px;color:#f4f7fc;line-height:1.38;font-weight:500}" +
+      "@keyframes trInCall{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}" +
+      ".tr-fl-mrow{display:flex;gap:6px;align-items:center;pointer-events:auto;margin-top:2px}" +
+      ".tr-fl-mrow input{flex:1;min-width:0;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:#eaf2fb;border-radius:10px;padding:8px 10px;font-size:13px}" +
+      ".tr-fl-mrow button{width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.2);background:rgba(26,42,68,.85);color:#eaf2fb;font-size:15px;cursor:pointer;flex:none}" +
+      ".tr-ctl .cbtn.tr-on,#trToggle.tr-on{color:#22c55e;background:rgba(34,197,94,.15);border-color:rgba(34,197,94,.55);box-shadow:0 0 0 3px rgba(34,197,94,.12)}";
     document.head.appendChild(st);
-
-    const pop = document.createElement("div");
-    pop.id = "trLangPop"; pop.className = "tr-pop hidden";
-    pop.innerHTML =
-      '<div class="tr-pop-card" role="dialog" aria-modal="true">' +
-        '<div class="tr-pop-head"><h3>🌐 Dil seçimi</h3><button class="tr-pop-x" id="trPopClose" title="Kapat">✕</button></div>' +
-        '<div class="tr-pop-sec">Karşı tarafın konuşmaları hangi dile çevrilsin?</div>' +
-        '<div class="tr-pop-sub">Dinlemek istediğiniz hedef dili seçin.</div>' +
-        '<div class="tr-pop-list" id="trLangs"></div>' +
-        '<div class="tr-pop-sec">🗣 Benim konuştuğum dil</div>' +
-        '<div class="tr-pop-sub">Mikrofon bu dilde dinler.</div>' +
-        '<div class="tr-pop-list" id="trMyLangs"></div>' +
-      '</div>';
-    document.body.appendChild(pop);
-    pop.addEventListener("click", e => { if (e.target === pop) closeLangPopup(); });
-    $("trPopClose").onclick = closeLangPopup;
-    $("trLangs").innerHTML = LANGS.map(l =>
-      '<button class="tr-pop-btn" data-lang="' + l.code + '">' + l.flag + " " + l.label + "</button>").join("");
-    $("trLangs").querySelectorAll("[data-lang]").forEach(b => b.onclick = () => pickLang(b.dataset.lang));
-    $("trMyLangs").innerHTML = LANGS.map(l =>
-      '<button class="tr-pop-btn" data-mylang="' + l.code + '">' + l.flag + " " + l.label + "</button>").join("");
-    $("trMyLangs").querySelectorAll("[data-mylang]").forEach(b => b.onclick = () => pickMyLang(b.dataset.mylang));
-    document.addEventListener("keydown", e => { if (e.key === "Escape") closeLangPopup(); });
-  }
-  function openLangPopup() {
-    ensureLangPopup();
-    const p = $("trLangPop"); if (p) p.classList.remove("hidden");
-    paintLang();
-  }
-  function closeLangPopup() { const p = $("trLangPop"); if (p) p.classList.add("hidden"); }
-
-  function paintLang() {
-    const l = LANGS.find(x => x.code === ST.lang);
-    const lab = $("trLangLabel"); if (lab) lab.textContent = l ? l.flag + " " + l.label : "Dil seçin";
-    try { document.querySelectorAll("#trLangs [data-lang]").forEach(b => b.classList.toggle("on", b.dataset.lang === ST.lang)); } catch (e) {}
-    paintMy();
-  }
-  function paintMy() {
-    const code = ST.myLang || (navigator.language || "tr-TR");
-    const m = LANGS.find(x => x.code === code) ||
-              LANGS.find(x => code.slice(0, 2).toLowerCase() === x.code.slice(0, 2).toLowerCase());
-    const el = $("trMyLabel"); if (el) el.textContent = m ? m.flag + " " + m.label : code;
-    try { const mc = m ? m.code : code; document.querySelectorAll("#trMyLangs [data-mylang]").forEach(b => b.classList.toggle("on", b.dataset.mylang === mc)); } catch (e) {}
-  }
-  function pickMyLang(code) {
-    ST.myLang = code; LS.set("p2p_tr_mylang", code);
-    paintMy();
-    if (ST.listening) { stopListening(); setTimeout(startListening, 150); }
-    note("Benim dilim: " + (LANGS.find(x => x.code === code) || {}).label + " — mikrofon bu dilde dinler.");
-  }
-  function pickLang(code) {
-    ST.lang = code; LS.set("p2p_tr_lang", code);
-    paintLang();
-    closeLangPopup();   // seçim sonrası kaybolur
-    if (ST.listening) { stopListening(); startListening(); }            // yeni dilde dinlemeye devam
-    note("Hedef dil: " + (LANGS.find(x => x.code === code) || {}).label);
-  }
-  function toggleBar() {
-    const b = $("trBar"); if (!b) return;
-    const show = b.classList.contains("hidden");
-    b.classList.toggle("hidden", !show);
-    if (show) {
-      if (!ST.lang) openLangPopup();  // ilk açılışta dil pop-up'ı
-    } else stopListening();
   }
 
-  /* ---------- konuşma tanıma: sürekli ---------- */
-  function trActive() {
-    const ov = $("callOverlay"), bar = $("trBar");
-    return !!(ov && !ov.classList.contains("hidden") && bar && !bar.classList.contains("hidden"));
+  function inject() {
+    var ov = $("callOverlay"); if (!ov) return;
+    css();
+    if (!$("trToggle")) {
+      var top = ov.querySelector(".call-top-right");
+      var btn = document.createElement("button");
+      btn.id = "trToggle"; btn.type = "button"; btn.className = "cbtn sm";
+      btn.title = "Canlı çeviri"; btn.textContent = "🌐";
+      btn.onclick = function (e) { e.preventDefault(); e.stopPropagation(); toggle(); };
+      if (top) top.appendChild(btn); else ov.appendChild(btn);
+    }
+    if (!$("trFlowCall")) {
+      var f = document.createElement("div");
+      f.id = "trFlowCall";
+      f.innerHTML =
+        '<div class="tr-fl-lbl" id="trFlowLbl">Canlı çeviri</div>' +
+        '<div id="trFlowList"></div>' +
+        '<div class="tr-fl-mrow">' +
+          '<input id="trManual" maxlength="240" placeholder="⌨️ Yazarak çevir ve gönder…" autocomplete="off" enterkeyhint="send">' +
+          '<button id="trManualSend" type="button" title="Gönder">➤</button>' +
+          '<button id="trSpeak" type="button" title="Sesli oku">🔊</button>' +
+        '</div>';
+      ov.appendChild(f);
+      $("trManualSend").onclick = manualSend;
+      $("trManual").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); manualSend(); } });
+      $("trSpeak").onclick = function () { ST.speak = !ST.speak; try { localStorage.setItem("p2p_tr_speak", ST.speak ? "1" : "0"); } catch (e) {} paint(); };
+    }
+    paint();
   }
+
+  function place() {
+    var ov = $("callOverlay"), f = $("trFlowCall");
+    if (!ov || !f) return;
+    if (ov.classList.contains("grp-on")) { f.style.bottom = ""; return; }
+    var bar = ov.querySelector(".call-bar");
+    if (!bar) { f.style.bottom = "96px"; return; }
+    var vr = ov.getBoundingClientRect(), br = bar.getBoundingClientRect();
+    var bottom = Math.round(vr.bottom - br.top + 6);
+    if (!(bottom > 0)) bottom = 96;
+    f.style.bottom = bottom + "px";
+  }
+
+  function render() {
+    var list = $("trFlowList"); if (!list) return;
+    var my = myLang();
+    var lastSrc = "";
+    for (var i = ST.lines.length - 1; i >= 0; i--) {
+      if (ST.lines[i].srcLang && ST.lines[i].srcLang !== my) { lastSrc = ST.lines[i].srcLang; break; }
+    }
+    var lbl = $("trFlowLbl");
+    if (lbl) lbl.textContent = "Canlı çeviri · " + (lastSrc ? (NAME[lastSrc] || lastSrc) + " → " : "") + (NAME[my] || my);
+    list.innerHTML = "";
+    if (ST.note) {
+      var nd = document.createElement("div"); nd.className = "tr-fl-src"; nd.textContent = ST.note;
+      list.appendChild(nd);
+    }
+    ST.lines.slice(-6).forEach(function (ln) {
+      var d = document.createElement("div"); d.className = "tr-fl-line";
+      var w = document.createElement("div"); w.className = "tr-fl-who"; w.textContent = ln.who || "";
+      var s = document.createElement("div"); s.className = "tr-fl-src"; s.textContent = ln.srcText || "";
+      d.appendChild(w); d.appendChild(s);
+      if (ln.dstText) { var t = document.createElement("div"); t.className = "tr-fl-dst"; t.textContent = ln.dstText; d.appendChild(t); }
+      list.appendChild(d);
+    });
+    if (ST.tmp) {
+      var td = document.createElement("div"); td.className = "tr-fl-line";
+      var tw = document.createElement("div"); tw.className = "tr-fl-who"; tw.textContent = "Sen · dinleniyor…";
+      var ts = document.createElement("div"); ts.className = "tr-fl-src"; ts.textContent = ST.tmp;
+      td.appendChild(tw); td.appendChild(ts);
+      list.appendChild(td);
+    }
+  }
+
+  function paint() {
+    var b = $("trToggle");
+    if (b) { b.classList.toggle("tr-on", !!ST.on); b.title = ST.on ? "Canlı çeviri açık" : "Canlı çeviri kapalı"; }
+    var sp = $("trSpeak"); if (sp) sp.style.opacity = ST.speak ? "1" : ".55";
+    var f = $("trFlowCall"); if (!f) return;
+    f.classList.toggle("on", !!(ST.on || ST.lines.length || ST.note || ST.tmp));
+    render();
+  }
+
+  function addLine(who, srcText, dstText, srcLang, kind) {
+    if (!srcText) return;
+    ST.lines.push({ who: who, srcText: srcText, dstText: dstText || "", srcLang: srcLang || guessLang(srcText), kind: kind || "voice", ts: Date.now() });
+    if (ST.lines.length > 12) ST.lines = ST.lines.slice(-12);
+    ST.tmp = ""; ST.note = "";
+    paint();
+    place();
+  }
+  function showNote(msg) { ST.note = msg; paint(); place(); }
+
+  function callVisible() { var ov = $("callOverlay"); return !!(ov && !ov.classList.contains("hidden")); }
+
+  function toggle() {
+    ST.on = !ST.on;
+    try { localStorage.setItem("p2p_call_tr_on", ST.on ? "1" : "0"); } catch (e) {}
+    css(); inject();
+    if (ST.on) { startListening(); }
+    else { stopListening(); ST.lines = []; ST.note = ""; ST.tmp = ""; }
+    paint(); place();
+  }
+
   function startListening() {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { note("Bu cihazda konuşma tanıma yok. Aşağıdaki kutuya yazarak çevirip gönderebilirsiniz."); const im = $("trManual"); if (im) im.focus(); return; }
-    if (!trActive()) return note("Canlı çeviri yalnızca görüşme sırasında çalışır.");
-    if (!ST.lang) { openLangPopup(); return note("Önce hedef dil seçin."); }
-    ST.wantListen = true;
+    if (!callVisible()) return;
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      ST.want = false;
+      showNote("Bu cihazda konuşma tanıma yok. Karşı tarafın konuşması yine de alt yazı olarak çevrilir.");
+      return;
+    }
+    ST.want = true;
     if (ST.rec) { try { ST.rec.stop(); } catch (e) {} }
-    const r = new SR();
-    r.lang = ST.myLang || ST.lang || (navigator.language || 'tr-TR'); r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
-    r.onresult = ev => {
-      let interim = "", finalTxt = "";
-      for (let i = ev.resultIndex; i < ev.results.length; i++) {
-        const res = ev.results[i];
-        if (res.isFinal) finalTxt += res[0].transcript;
-        else interim += res[0].transcript;
+    var r = new SR();
+    r.lang = LOC[myLang()] || "tr-TR";
+    r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+    r.onresult = function (ev) {
+      var interim = "", fin = "";
+      for (var i = ev.resultIndex; i < ev.results.length; i++) {
+        var res = ev.results[i];
+        if (res.isFinal) fin += res[0].transcript; else interim += res[0].transcript;
       }
-      if (interim) note(myName() + ": " + interim.trim(), true);          // anlık akış
-      if (finalTxt.trim()) {
-        const txt = finalTxt.trim();
-        showLine(myName() + ": " + txt, true);
-        sendCaption(txt, ST.myLang || ST.lang);
+      if (interim.trim()) { ST.tmp = interim.trim(); paint(); }
+      if (fin.trim()) {
+        var txt = fin.trim();
+        ST.tmp = "";
+        addLine("Sen", txt, "", myLang(), "voice");
+        sendCaption(txt, myLang());
       }
     };
-    r.onerror = e => {
-      if (!ST.wantListen) return;
-      if (e.error === "no-speech" || e.error === "aborted" || e.error === "network") return;  // onend yeniden başlatır
-      if (e.error === "not-allowed" || e.error === "service-not-allowed") { ST.wantListen = false; note("Mikrofon izni verilmedi."); return; }
+    r.onerror = function (e) {
+      if (!ST.want) return;
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") { ST.want = false; showNote("Mikrofon izni verilmedi."); }
     };
-    r.onend = () => {
-      if (!ST.wantListen) return;
-      if (!trActive()) { ST.wantListen = false; ST.listening = false; return; }
-      setTimeout(() => {
-        if (!ST.wantListen || !trActive()) return;
-        try { r.start(); } catch (e) { try { startListening(); } catch (e2) {} }
-      }, 200);   // kesintisiz: 200 ms içinde yeniden başlat
+    r.onend = function () {
+      ST.listening = false;
+      if (!ST.want) return;
+      if (!callVisible()) { ST.want = false; return; }
+      setTimeout(function () {
+        if (!ST.want || !callVisible()) return;
+        try { r.start(); ST.listening = true; } catch (e) { try { startListening(); } catch (e2) {} }
+      }, 250);
     };
-    try { r.start(); ST.rec = r; ST.listening = true; $("trMic") && $("trMic").classList.add("on"); note("Dinleniyor… konuşun."); }
-    catch (e) { ST.listening = false; note("Konuşma tanıma başlatılamadı."); }
+    try { r.start(); ST.rec = r; ST.listening = true; }
+    catch (e) { ST.listening = false; }
   }
+
   function stopListening() {
-    ST.wantListen = false; ST.listening = false;
-    const m = $("trMic"); if (m) m.classList.remove("on");
+    ST.want = false; ST.listening = false; ST.tmp = "";
     try { if (ST.rec) ST.rec.stop(); } catch (e) {}
+    ST.rec = null;
   }
 
-  /* ---------- P2P ---------- */
   function sendCaption(text, src) {
-    const pkt = { t: "live-cap", from: profile().id || "", name: myName(), text: text, src: src, ts: Date.now() };
-    if (window.__p2pBroadcast) window.__p2pBroadcast(pkt);
+    var pkt = { t: "live-cap", from: profile().id || "", name: myName(), text: text, src: src || myLang(), ts: Date.now() };
+    try { if (window.__p2pBroadcast) window.__p2pBroadcast(pkt); } catch (e) {}
   }
 
-  /* ---------- çeviri: çift yedekli ---------- */
-  async function translate(text, from, to) {
-    if (!text) return null;
-    if ((from || "").slice(0, 2) === (to || "").slice(0, 2)) return text;
-    const key = from + ">" + to + "|" + text;
-    if (ST.cache[key]) return ST.cache[key];
-    const f = (from || "tr").slice(0, 2), t = (to || "tr").slice(0, 2);
-    // 1) Google gtx
-    try {
-      const u = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + f + "&tl=" + t + "&dt=t&q=" + encodeURIComponent(text);
-      const r = await fetch(u, { cache: "no-store" });
-      const j = await r.json();
-      const out = Array.isArray(j) && Array.isArray(j[0]) ? j[0].map(x => x[0]).join("") : "";
-      if (out) { ST.cache[key] = out; return out; }
-    } catch (e) {}
-    // 2) MyMemory
-    try {
-      const u2 = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text) + "&langpair=" + f + "|" + t;
-      const r2 = await fetch(u2, { cache: "no-store" });
-      const j2 = await r2.json();
-      const out2 = (j2 && j2.responseData && j2.responseData.translatedText) || "";
-      if (out2 && !/MYMEMORY WARNING/i.test(out2)) { ST.cache[key] = out2; return out2; }
-    } catch (e) {}
-    return null;
+  function manualSend() {
+    var inp = $("trManual"); if (!inp) return;
+    var raw = (inp.value || "").trim(); if (!raw) return;
+    inp.value = "";
+    addLine("Sen", raw, "", myLang(), "text");
+    sendCaption(raw, myLang());
   }
 
-  function showLine(text, local) {
-    const line = $("trLine"); if (!line) return;
-    line.textContent = text;
-    line.classList.toggle("mine", !!local);
-  }
-  function note(msg, local) { showLine(msg, !!local); }
-
-  /* ---------- TTS kuyruğu + yankı koruması ---------- */
-  const TTS = { queue: [], busy: false };
-  function speak(text) {
-    if (!text || !window.speechSynthesis) return;
-    TTS.queue.push(text);
-    if (!TTS.busy) drainTTS();
-  }
-  function drainTTS() {
-    if (!TTS.queue.length) { TTS.busy = false; if (ST.wantListen) startListening(); return; }
-    TTS.busy = true;
-    if (ST.wantListen) stopListening();          // yankı önleme: okurken dinlemeyi duraklat
-    const txt = TTS.queue.shift();
-    try {
-      const u = new SpeechSynthesisUtterance(txt);
-      u.lang = ST.lang || "tr-TR"; u.rate = 1; u.pitch = 1;
-      u.onend = () => drainTTS();
-      u.onerror = () => drainTTS();
-      window.speechSynthesis.speak(u);
-    } catch (e) { drainTTS(); }
-  }
-
-  /* ---------- gelen altyazı ---------- */
-  async function onCaption(rid, d) {
+  function onCaption(rid, d) {
     if (!d || !d.text) return;
-    inject();
-    const band = $("trBar");
-    if (band && band.classList.contains("hidden")) band.classList.remove("hidden");
-    const target = ST.lang || "tr-TR";
-    const tr = await translate(d.text, d.src || "tr-TR", target);
-    const who = d.name || "Katılımcı";
-    showLine(who + ": " + (tr || d.text) + (tr ? "" : "  ·  (çeviri yok)"), false);
-    if (ST.speak) speak(tr || d.text);
+    if (!callVisible()) return;
+    css(); inject();
+    var txt = String(d.text || "").trim(); if (!txt) return;
+    var to = myLang();
+    trAuto(txt, to).then(function (res) {
+      if (!res || !res.text) return;
+      var sr = res.src || guessLang(txt);
+      if (sr === to) return;                     // aynı dil: çeviri yok
+      if (String(res.text).trim() === txt) return;
+      addLine(d.name || "Katılımcı", txt, res.text, sr, "voice");
+      if (ST.speak) speak(res.text, to);
+      place();
+    });
   }
 
-  /* ---------- kanca ---------- */
-  const prev = window.P2PExt;
+  function speak(text, lang2) {
+    if (!text || !window.speechSynthesis) return;
+    try {
+      var u = new SpeechSynthesisUtterance(text);
+      u.lang = LOC[lang2 || myLang()] || "tr-TR"; u.rate = 1; u.pitch = 1;
+      window.speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+
+  var prev = window.P2PExt;
   window.P2PExt = function (t, rid, d) {
     if (typeof prev === "function") { try { prev(t, rid, d); } catch (e) {} }
     if (t === "live-cap") onCaption(rid, d);
   };
-  window.P2PTranslate = { inject, onCaption, translate, speak, LANGS, state: ST, pickLang, pickMyLang,
-    myLang: () => ST.myLang, startListening, stopListening };
 
+  window.P2PTranslate = {
+    inject: inject, onCaption: onCaption, translate: trAuto, speak: speak, LANGS: LANGS, state: ST,
+    pickLang: function () {}, pickMyLang: function () {}, myLang: myLang,
+    startListening: startListening, stopListening: stopListening, toggle: toggle
+  };
+
+  var wasVisible = false;
   function watch() {
-    setInterval(() => {
-      const ov = $("callOverlay");
-      if (ov && !ov.classList.contains("hidden")) { if (!$("trBar")) inject(); }
-      else if (ST.listening || ST.wantListen) stopListening();
-    }, 1000);
+    try {
+      css();
+      var ov = $("callOverlay");
+      var vis = !!(ov && !ov.classList.contains("hidden"));
+      if (vis) {
+        if (!$("trToggle")) inject();
+        if (!wasVisible) { ST.lines = []; ST.note = ""; ST.tmp = ""; }
+        if (ST.on && !ST.want) startListening();
+        if (!ST.on && ST.want) stopListening();
+        paint(); place();
+      } else if (wasVisible) {
+        stopListening(); ST.lines = []; ST.tmp = ""; ST.note = "";
+      }
+      wasVisible = vis;
+    } catch (e) {}
   }
+  setInterval(watch, 700);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watch);
   else watch();
 })();
