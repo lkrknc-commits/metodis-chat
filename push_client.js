@@ -353,6 +353,44 @@
     } catch (e) { return false; }
   };
 
+  /* --- SOHBET EKRANI ACIK (gorunur) ise mesaj push'u GOSTERILMEZ --- */
+  window.__p2pChatScreenOpen = function () {
+    try {
+      if (document.hidden) return false;
+      var cv = document.getElementById("chatView");
+      if (!cv || cv.classList.contains("hidden") || cv.style.display === "none") return false;
+      return !!window.__p2pActiveChat;
+    } catch (e) { return false; }
+  };
+  function _p2pProfLang() {
+    try {
+      var l = "";
+      try { l = localStorage.getItem("p2p_lang") || ""; } catch (e) {}
+      if (!l) { try { l = (window.I18N && window.I18N.lang) || ""; } catch (e) {} }
+      if (!l) { try { var p = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); l = (p && p.lang) || ""; } catch (e) {} }
+      l = String(l || "tr").slice(0, 2).toLowerCase();
+      return l || "tr";
+    } catch (e) { return "tr"; }
+  }
+  /* Push baslik/govdesini kullanicinin profil diline cevirir (gecikirse orijinali gosterir) */
+  window.P2PPushCevir = function (title, body, cb) {
+    var done = false;
+    function fin(t, b) { if (done) return; done = true; try { cb(t, b); } catch (e) {} }
+    var to = _p2pProfLang();
+    var T = window.__P2PTr;
+    if (to === "tr" || !T || typeof T.translate !== "function") { fin(title, body); return; }
+    try { setTimeout(function () { fin(title, body); }, 2800); } catch (e) {}
+    function cev(t) {
+      try { return Promise.resolve(T.translate(String(t == null ? "" : t), to, "auto")).catch(function () { return null; }); }
+      catch (e) { return Promise.resolve(null); }
+    }
+    Promise.all([cev(title), cev(body)]).then(function (r) {
+      var t1 = (r[0] && r[0].text) || title;
+      var b1 = (r[1] && r[1].text) || body;
+      fin(t1, b1);
+    }, function () { fin(title, body); });
+  };
+
   function baglan() {
     if (!isNative()) { durum.izin = "web"; durum.kayit = "native degil"; return Promise.resolve(durum); }
     var pn = PN();
@@ -391,7 +429,16 @@
         yerelBildirim(sembollu((n && n.title) || "Gelen arama", pushSembol(d)), (n && n.body) || d.body || "Sizi ariyor", d);
         return;
       }
-      yerelBildirim(sembollu((n && n.title) || "Metodis Chat", pushSembol(d)), (n && n.body) || d.body || "Yeni mesaj", d);
+      /* Sohbet ekrani acikken mesaj push'u GOSTERILMEZ (sohbet kapaliyken gosterilir) */
+      try {
+        if (window.__p2pChatScreenOpen && window.__p2pChatScreenOpen()) {
+          try { if (window.P2PRefreshBadge) window.P2PRefreshBadge(); } catch (e) {}
+          return;
+        }
+      } catch (e) {}
+      var _pt = (n && n.title) || "Metodis Chat", _pb = (n && n.body) || d.body || "Yeni mesaj";
+      if (window.P2PPushCevir) window.P2PPushCevir(_pt, _pb, function (tt, bb) { yerelBildirim(sembollu(tt || "Metodis Chat", pushSembol(d)), bb || _pb, d); });
+      else yerelBildirim(sembollu(_pt, pushSembol(d)), _pb, d);
     });
     erkenDinle();
 

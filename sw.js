@@ -1,4 +1,4 @@
-const CACHE = "p2p-smart-chat-v24";
+const CACHE = "p2p-smart-chat-v25";
 const CORE = ["./", "./index.html", "./manifest.json", "./style.css"];
 
 self.addEventListener("install", e => {

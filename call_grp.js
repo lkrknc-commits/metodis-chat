@@ -55,6 +55,46 @@
   function esc(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, function (m) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[m]; }); }
   function profil() { try { return JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}; } catch (e) { return {}; } }
   function gruplar() { try { return JSON.parse(localStorage.getItem("p2p_groups") || "{}") || {}; } catch (e) { return {}; } }
+
+  /* --- GRUP ARAMASI YETKISI: yalniz kurucu veya kurucunun admin yaptigi kisiler --- */
+  function _grpMeIds() {
+    var out = [];
+    function add(v) { if (v == null) return; v = String(v).trim(); if (v && out.indexOf(v) < 0) out.push(v); }
+    try { add(window.__p2pProfileId); add(window.__p2pUid); add(window.__p2pMeId); add(window.__p2pMyPeerId); } catch (e) {}
+    try {
+      var ks = [];
+      for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i) || ""; if (/profile|account|session|auth|user|peer/i.test(k) && !/sb-.*auth-token/.test(k)) ks.push(k); }
+      for (var j = 0; j < ks.length; j++) {
+        try { var o = JSON.parse(localStorage.getItem(ks[j]) || "{}"); if (o && typeof o === "object") { add(o.id); add(o.uid); add(o.user_id); add(o.userId); add(o.profileId); add(o.profile_id); add(o.peerId); add(o.peer_id); add(o.pid); } } catch (e) {}
+      }
+    } catch (e) {}
+    try { var p = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}; add(p.id); add(p.uid); add(p.profileId); add(p.peerId); add(p.pid); } catch (e) {}
+    return out;
+  }
+  window.__p2pGrpCallGate = function (gid) {
+    try {
+      gid = String(gid == null ? "" : gid).replace(/^g:/, "").trim();
+      if (!gid) return true;
+      var gs = gruplar(); var g = gs[gid];
+      if (!g) {
+        for (var k in gs) {
+          if (!gs[k]) continue;
+          var kid = String(gs[k].id || k);
+          if (kid === gid || String(gs[k].room || "") === gid || gid.indexOf(kid) >= 0 || kid.indexOf(gid) >= 0) { g = gs[k]; break; }
+        }
+      }
+      if (!g) return true;
+      var me = _grpMeIds(); if (!me.length) return true;
+      var yet = [];
+      function add2(v) { if (v != null && String(v).trim()) yet.push(String(v).trim()); }
+      add2(g.creator); add2(g.creatorId); add2(g.creatorUid); add2(g.owner); add2(g.createdBy); add2(g.admin);
+      var ad = g.admins || g.yoneticiler || g.managers || g.adminIds || [];
+      if (Array.isArray(ad)) for (var i = 0; i < ad.length; i++) { if (ad[i] && typeof ad[i] === "object") { add2(ad[i].id); add2(ad[i].uid); add2(ad[i].profileId); } else add2(ad[i]); }
+      if (!yet.length) return true;
+      for (var j = 0; j < me.length; j++) if (yet.indexOf(me[j]) >= 0) return true;
+      return false;
+    } catch (e) { return true; }
+  };
   function kisiler() { try { return JSON.parse(localStorage.getItem("p2p_contacts") || "{}") || {}; } catch (e) { return {}; } }
   function adim() { var p = profil(); return p.nick || p.name || "Kullanici"; }
   function uidBul(m) {
@@ -637,6 +677,7 @@
     var gid = cid.slice(2);
     var g = gruplar()[gid];
     if (!g) { bildir("Grup bulunamadi"); return false; }
+    try { if (window.__p2pGrpCallGate && !window.__p2pGrpCallGate(gid)) { yetkiYok(); return false; } } catch (e) {}
     if (!(await topluAramaYetkili(gid))) { yetkiYok(); return false; }
     var c = client(); if (!c) { bildir("Baglanti yok"); return false; }
     var me = await kimlik(); if (!me) { bildir("Oturum yok"); return false; }
@@ -674,6 +715,7 @@
     return true;
   }
   async function davetGonder(uid, payload) {
+    try { if (window.__p2pGrpCallGate) { var _pg = (payload && (payload.gid || payload.group_id || payload.groupId)) || ""; if (!window.__p2pGrpCallGate(_pg)) return Promise.resolve(false); } } catch (e) {}
     try {
       var c = client(); if (!c) return;
       var ch = c.channel("p2p_grp_call:" + uid, { config: { broadcast: { self: false } } });

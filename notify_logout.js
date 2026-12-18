@@ -34,6 +34,7 @@
   /* ---------- bildirim ---------- */
   async function notify(title, body, tag) {
     if (!notifyOn()) return false;
+    try { if (tag !== "call" && window.__p2pChatScreenOpen && window.__p2pChatScreenOpen()) return false; } catch (e) {}
     try {
       if (window.NativeBridge && window.NativeBridge.notify) { window.NativeBridge.notify(title, body); return true; }
       if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications) {
@@ -62,9 +63,10 @@
   }
   window.addEventListener("p2p-message", e => {
     const d = e.detail || {};
-    if ((window.__p2pChatMutedPush && window.__p2pChatMutedPush(d)) || (window.__p2pChatOpenFor && window.__p2pChatOpenFor(d))) { refreshBadge(); return; }
-    notify(d.title || "Yeni mesaj", d.body || "", d.tag);
-    refreshBadge();
+    if ((window.__p2pChatMutedPush && window.__p2pChatMutedPush(d)) || (window.__p2pChatOpenFor && window.__p2pChatOpenFor(d)) || (window.__p2pChatScreenOpen && window.__p2pChatScreenOpen())) { refreshBadge(); return; }
+    const _t = d.title || "Yeni mesaj", _b = d.body || "";
+    if (window.P2PPushCevir) window.P2PPushCevir(_t, _b, function (tt, bb) { notify(tt || _t, bb || _b, d.tag); refreshBadge(); });
+    else { notify(_t, _b, d.tag); refreshBadge(); }
   });
   window.addEventListener("p2p-call", e => {
     const d = e.detail || {};
