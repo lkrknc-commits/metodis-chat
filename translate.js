@@ -1,3 +1,80 @@
+
+/* ===== ORTAK ÇEVİRİ ÇEKİRDEĞİ: kalıcı önbellek + zaman aşımı + yeniden deneme ===== */
+(function () {
+  var LSKEY = "p2p_tr_cache_v1", MAX = 800;
+  var mem = {};
+  function load() { try { return JSON.parse(localStorage.getItem(LSKEY) || "{}") || {}; } catch (e) { return {}; } }
+  var disk = load();
+  function save() { try { localStorage.setItem(LSKEY, JSON.stringify(disk)); } catch (e) {} }
+  function prune() {
+    var ks = Object.keys(disk); if (ks.length <= MAX) return;
+    ks.sort(function (a, b) { return (disk[a].at || 0) - (disk[b].at || 0); });
+    for (var i = 0; i < ks.length - MAX; i++) delete disk[ks[i]];
+  }
+  function store(key, val) { val.at = Date.now(); disk[key] = val; mem[key] = val; prune(); save(); }
+  function fetchJSON(url, ms) {
+    return new Promise(function (res) {
+      var done = false, ctl = window.AbortController ? new AbortController() : null;
+      var t = setTimeout(function () { if (done) return; done = true; try { if (ctl) ctl.abort(); } catch (e) {} res(null); }, ms || 6500);
+      var o = { cache: "no-store" }; if (ctl) o.signal = ctl.signal;
+      fetch(url, o).then(function (r) { return r.json(); }).then(function (j) { if (done) return; done = true; clearTimeout(t); res(j); })
+        .catch(function () { if (done) return; done = true; clearTimeout(t); res(null); });
+    });
+  }
+  function scriptLang(t) {
+    if (/[\u4e00-\u9fff]/.test(t)) return "zh";
+    if (/[\u0400-\u04ff]/.test(t)) return "ru";
+    return "";
+  }
+  function guess(t) {
+    var s = scriptLang(t); if (s) return s;
+    if (/[ğışçöüĞİŞÇÖÜ]/.test(t)) return "tr";
+    var x = " " + t.toLowerCase() + " ";
+    if (/\b(der|die|das|und|ich|du|nicht|heute|hallo|danke|ja|nein|ist|mit)\b/.test(x)) return "de";
+    if (/\b(merhaba|nasıl|neden|bugün|evet|hayır|tamam|için|sen|ben|çok)\b/.test(x)) return "tr";
+    if (/\b(the|and|you|are|hello|how|what|today|yes|no|thanks|this|with|i|am|is)\b/.test(x)) return "en";
+    return "en";
+  }
+  var inflight = {};
+  function translate(text, to) {
+    text = String(text || "").trim(); to = String(to || "").slice(0, 2).toLowerCase();
+    if (!text || !to) return Promise.resolve(null);
+    var key = to + "|" + text;
+    if (mem[key]) return Promise.resolve({ text: mem[key].text, src: mem[key].src, cached: true });
+    if (disk[key]) { mem[key] = disk[key]; return Promise.resolve({ text: disk[key].text, src: disk[key].src, cached: true }); }
+    if (inflight[key]) return inflight[key];
+    var g1 = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + to + "&dt=t&q=" + encodeURIComponent(text);
+    var job = fetchJSON(g1, 6500).then(function (j) {
+      var out = (Array.isArray(j) && Array.isArray(j[0])) ? j[0].map(function (x) { return x[0] || ""; }).join("") : "";
+      var src = (j && j[2]) ? String(j[2]).slice(0, 2).toLowerCase() : "";
+      if (out && out.trim()) { var r = { text: out, src: src || guess(text) }; store(key, r); return r; }
+      return null;
+    }).then(function (r) {
+      if (r) return r;
+      return fetchJSON(g1, 5000).then(function (j) {
+        var out = (Array.isArray(j) && Array.isArray(j[0])) ? j[0].map(function (x) { return x[0] || ""; }).join("") : "";
+        var src = (j && j[2]) ? String(j[2]).slice(0, 2).toLowerCase() : "";
+        if (out && out.trim()) { var rr = { text: out, src: src || guess(text) }; store(key, rr); return rr; }
+        return null;
+      });
+    }).then(function (r) {
+      if (r) return r;
+      var g = guess(text);
+      if (g === to) { var same = { text: text, src: g, same: true }; store(key, same); return same; }
+      var u2 = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text) + "&langpair=" + g + "|" + to;
+      return fetchJSON(u2, 6500).then(function (j2) {
+        var o2 = (j2 && j2.responseData && j2.responseData.translatedText) || "";
+        if (o2 && !/MYMEMORY WARNING/i.test(o2)) { var r2 = { text: o2, src: g }; store(key, r2); return r2; }
+        return { text: text, src: g, failed: true };
+      });
+    }).then(function (r) { delete inflight[key]; return r; }, function () { delete inflight[key]; return { text: text, src: guess(text), failed: true }; });
+    inflight[key] = job;
+    return job;
+  }
+  window.__P2PTr = { translate: translate, guess: guess, scriptLang: scriptLang,
+    clear: function () { mem = {}; disk = {}; save(); } };
+})();
+
 /* ==========================================================
    Modül: Görüşme içi canlı çeviri + sohbet içi çeviri (tek dosya)
    - Çağrı: 🌐 düğmesi (gri/yeşil), şeffaf akan alan, otomatik dil algılama
@@ -17,9 +94,9 @@
   function profile() { try { return JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}; } catch (e) { return {}; } }
   function myName() { var p = profile(); return p.nick || p.fullName || p.full_name || "Katılımcı"; }
   function myLang() {
+    try { var s = String(localStorage.getItem("p2p_lang") || "").slice(0, 2).toLowerCase(); if (NAME[s]) return s; } catch (e) {}
     try { if (window.I18N && typeof window.I18N.getLang === "function") { var l = String(window.I18N.getLang() || "").slice(0, 2).toLowerCase(); if (NAME[l]) return l; } } catch (e) {}
     try { var p = profile(); var pl = String(p.lang || p.profLang || "").slice(0, 2).toLowerCase(); if (NAME[pl]) return pl; } catch (e) {}
-    try { var s = String(localStorage.getItem("p2p_lang") || "").slice(0, 2).toLowerCase(); if (NAME[s]) return s; } catch (e) {}
     var n = String(navigator.language || "tr").slice(0, 2).toLowerCase();
     return NAME[n] ? n : "tr";
   }
@@ -38,33 +115,10 @@
     return "en";
   }
 
-  /* sl=auto: dil Google tarafından algılanır; src === hedef ise çeviri yok */
-  function trAuto(text, to) {
-    return new Promise(function (resolve) {
-      if (!text) { resolve(null); return; }
-      var key = to + "|" + text;
-      if (ST.cache[key]) { resolve(ST.cache[key]); return; }
-      fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + to + "&dt=t&q=" + encodeURIComponent(text), { cache: "no-store" })
-        .then(function (r) { return r.json(); })
-        .then(function (j) {
-          var out = (Array.isArray(j) && Array.isArray(j[0])) ? j[0].map(function (x) { return x[0]; }).join("") : "";
-          var src = (j && j[2]) ? String(j[2]).slice(0, 2).toLowerCase() : "";
-          if (out && NAME[src]) { var r1 = { text: out, src: src }; ST.cache[key] = r1; resolve(r1); return true; }
-          return false;
-        }).catch(function () { return false; }).then(function (ok) {
-          if (ok) return;
-          var g = scriptLang(text) || guessLang(text);
-          if (g === to) { resolve({ text: text, src: g }); return; }
-          fetch("https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text) + "&langpair=" + g + "|" + to, { cache: "no-store" })
-            .then(function (r2) { return r2.json(); })
-            .then(function (j2) {
-              var o2 = (j2 && j2.responseData && j2.responseData.translatedText) || "";
-              if (o2 && !/MYMEMORY WARNING/i.test(o2)) { var r2r = { text: o2, src: g }; ST.cache[key] = r2r; resolve(r2r); return; }
-              resolve(null);
-            }).catch(function () { resolve(null); });
-        });
-    });
-  }
+  /* sl=auto: dil algılanır; src === hedef ise çeviri yok (ortak çekirdek) */
+  function trAuto(text, to) { return window.__P2PTr.translate(text, to); }
+  function guessLang(t) { return window.__P2PTr.guess(t); }
+  function scriptLang(t) { return window.__P2PTr.scriptLang(t); }
 
   function css() {
     if ($("trCallCss")) return;
@@ -276,8 +330,8 @@
     var txt = String(d.text || "").trim(); if (!txt) return;
     var to = myLang();
     trAuto(txt, to).then(function (res) {
-      if (res && res.src === to) return;                 // algılanan dil zaten benim profil dilim: çeviri yok
-      var dst = (res && res.text && res.text.trim() !== txt) ? res.text : "";
+      if (res && !res.failed && (res.src === to || res.same)) return;  // aynı dil: çeviri yok
+      var dst = (res && !res.failed && res.text && res.text.trim() !== txt) ? res.text : "";
       if (!res && !dst) {
         var g = scriptLang(txt) || guessLang(txt);
         if (g === to) return;
@@ -373,6 +427,10 @@
 
   function myLang() {
     try {
+      var s0 = String(localStorage.getItem("p2p_lang") || "").slice(0, 2).toLowerCase();
+      if (LANGS.indexOf(s0) > -1) return s0;
+    } catch (e) {}
+    try {
       if (window.I18N && typeof I18N.getLang === "function") {
         var l = String(I18N.getLang() || "").slice(0, 2).toLowerCase();
         if (LANGS.indexOf(l) > -1) return l;
@@ -397,30 +455,8 @@
     return "en";
   }
 
-  function tr(text, to) {
-    return new Promise(function (resolve) {
-      var key = to + "|" + text;
-      if (cache[key]) { resolve(cache[key]); return; }
-      var u = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + to + "&dt=t&q=" + encodeURIComponent(text);
-      fetch(u, { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
-        var out = (Array.isArray(j) && Array.isArray(j[0])) ? j[0].map(function (x) { return x[0]; }).join("") : "";
-        var src = (j && j[2]) ? String(j[2]).slice(0, 2).toLowerCase() : "";
-        if (out) { var res = { text: out, src: src || guessLang(text) }; cache[key] = res; resolve(res); return null; }
-        return null;
-      }).catch(function () { return null; }).then(function (done) {
-        if (done !== null && done !== undefined) return;
-        if (cache[key]) { resolve(cache[key]); return; }
-        var g = guessLang(text);
-        if (g === to) { var same = { text: text, src: g }; cache[key] = same; resolve(same); return; }
-        var u2 = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text) + "&langpair=" + g + "|" + to;
-        fetch(u2, { cache: "no-store" }).then(function (r2) { return r2.json(); }).then(function (j2) {
-          var o2 = (j2 && j2.responseData && j2.responseData.translatedText) || "";
-          if (o2 && !/MYMEMORY WARNING/i.test(o2)) { var res2 = { text: o2, src: g }; cache[key] = res2; resolve(res2); return; }
-          resolve(null);
-        }).catch(function () { resolve(null); });
-      });
-    });
-  }
+  function tr(text, to) { return window.__P2PTr.translate(text, to); }
+  function guessLang(t) { return window.__P2PTr.guess(t); }
 
   /* ---------- stil ---------- */
   function css() {
@@ -505,8 +541,8 @@
   }
 
   function addLine(who, srcText, dstText, srcLang, kind) {
-    if (!srcText || !dstText) return;
-    if (srcText.trim() === dstText.trim()) return;
+    if (!srcText) return;
+    if (dstText && srcText.trim() === dstText.trim()) return;
     lines.push({ who: who, srcText: srcText, dstText: dstText, srcLang: srcLang || guessLang(srcText), kind: kind || "text", ts: Date.now() });
     if (lines.length > 12) lines = lines.slice(-12);
     render();
@@ -546,8 +582,9 @@
     var to = myLang();
     var who = whoOf(row, me);
     tr(txt, to).then(function (res) {
-      if (!res || !res.text) return;
-      if (res.src === to) return;                    // aynı dil: çeviri yok
+      if (!res) { addLine(who, txt, "", guessLang(txt), "text"); return; }
+      if (res.failed || !res.text) { addLine(who, txt, "", res.src || guessLang(txt), "text"); return; }
+      if (res.same || res.src === to) return;        // aynı dil: çeviri yok
       if (res.text.trim() === txt.trim()) return;
       addLine(who, txt, res.text, res.src, "text");
     });
@@ -557,8 +594,9 @@
     var to = myLang();
     var who = whoOf(row, me);
     tr(transcript, to).then(function (res) {
-      if (!res || !res.text) return;
-      if (res.src === to) return;
+      if (!res) { addLine(who + " · 🎙 sesli mesaj", transcript, "", guessLang(transcript), "voice"); return; }
+      if (res.failed || !res.text) { addLine(who + " · 🎙 sesli mesaj", transcript, "", res.src || guessLang(transcript), "voice"); return; }
+      if (res.same || res.src === to) return;
       addLine(who + " · 🎙 sesli mesaj", transcript, res.text, res.src, "voice");
     });
   }
