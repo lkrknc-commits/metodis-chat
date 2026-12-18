@@ -878,6 +878,8 @@
       if (!Array.isArray(ts)) ts = ts ? [ts] : [];
       ts = ts.filter(Boolean);
       if (!ts.length) { try { ts = [PREFIX + id]; } catch (e) { ts = []; } }
+      try { if (typeof devicesFor === "function") { var _dvl = devicesFor(id) || []; for (var _dvi = 0; _dvi < _dvl.length; _dvi++) { var _dvt = _dvl[_dvi]; if (_dvt && ts.indexOf(_dvt) < 0) ts.push(_dvt); } } } catch (e) {}
+      try { var _pfx = PREFIX + id; if (ts.indexOf(_pfx) < 0) ts.push(_pfx); } catch (e) {}
       ts.forEach(function (t) {
         if (sent) return;
         var c = (S.byPeer && S.byPeer[t]) || null;
@@ -2178,7 +2180,7 @@
     if (S.activeChat !== cid && !isChatMuted(cid)) SND.msg(P.sounds && P.sounds.msg);
   }
   function ensureConnForGroup(members) {
-    (members || []).forEach(m => { if (m !== P.id && !online(m)) { try { connectTo(m); } catch (e) {} } });
+    (members || []).forEach(m => { if (m !== P.id && !(S.conns[m] && S.conns[m].open)) { try { connectTo(m); } catch (e) {} } });
   }
 
   /* ---------------- zamanlanmış mesajlar ---------------- */
@@ -2917,6 +2919,7 @@
     const cid = S.activeChat; if (!cid) return;
     const recips = chatRecipients(cid).filter(reachable);
     if (!recips.length) return toast(T("onlineOnly"), "err");
+    try { if (cid.indexOf("g:") === 0) ensureConnForGroup(recips); } catch (e) {}
     if (CALL.on) return;
     const stream = await getMedia(kind);
     if (!stream) return;
