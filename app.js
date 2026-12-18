@@ -2107,6 +2107,23 @@ window.__mkRec = window.__mkRec || function (stream) {
         }).catch(() => {});
       }
     } catch (e) {}
+    // --- grup: her üye için bulut kuyruğu (çevrimdışı üyeler sonradan alır) ---
+    try {
+      const _cg = o || {};
+      if (_cg.me && window.P2PCloud && window.P2PCloud.configured() && cid.indexOf("g:") === 0) {
+        const _grp = groups[cid.slice(2)];
+        if (_grp && _grp.members && _grp.members.length) {
+          _grp.members.filter(m => m && m !== P.id).forEach(m => {
+            window.P2PCloud.pushMessage({
+              recipientId: m, kind: _cg.type === "file" ? "file" : (_cg.type === "loc" ? "loc" : "text"),
+              body: _cg.text || _cg.name || "",
+              meta: { fileId: _cg.fileId || null, fileName: _cg.name || "", size: _cg.size || 0, mime: _cg.mime || null, mediaPath: _cg.mediaPath || "", lat: _cg.lat, lng: _cg.lng, addr: _cg.addr, gid: _grp.id, gname: _grp.name || "", gavatar: _grp.avatar || "", gmembers: _grp.members || [], fromNick: P.nick || "" },
+              clientMsgId: _cg.id
+            }).catch(() => {});
+          });
+        }
+      }
+    } catch (e) {}
 
   }
   function ensureVisible() { const m = $("messages"); if (m) m.scrollTop = m.scrollHeight; }
@@ -2175,11 +2192,12 @@ window.__mkRec = window.__mkRec || function (stream) {
       const fid = uid();
       const rec = { id: fid, chatId: cid, name: file.name, size: file.size, mime: file.type || "application/octet-stream", blob: file, ts: Date.now() };
       await storeFile(rec);
-      const mediaPath = isGrp ? "" : await uploadMediaCloud(fid, file);
+      const mediaPath = await uploadMediaCloud(fid, file);
+      const mid = uid();
       const recips = chatRecipients(cid).filter(online);
       let ok = false;
-      for (const r of recips) { if (await sendFileTo(r, cid, file, { reply: S.replyTo })) ok = true; }
-      pushMsg(cid, { id: uid(), me: true, type: "file", name: file.name, size: file.size, mime: rec.mime,
+      for (const r of recips) { if (await sendFileTo(r, cid, file, { reply: S.replyTo, mediaPath: mediaPath || "", mid: mid })) ok = true; }
+      pushMsg(cid, { id: mid, me: true, type: "file", name: file.name, size: file.size, mime: rec.mime,
         fileId: fid, mediaPath: mediaPath || "", ts: Date.now(), pending: (!ok && !mediaPath), reply: S.replyTo ? { who: S.replyTo.who, text: S.replyTo.text } : null });
     }
     hideReply();
@@ -2206,7 +2224,7 @@ window.__mkRec = window.__mkRec || function (stream) {
     }
     await storeFile({ id: fid, chatId: cid, name: m.name, size: m.size, mime: m.mime, blob, ts: Date.now() });
     delete S.inc[d.tid];
-    pushMsg(cid, { id: uid(), me: false, type: "file", name: m.name, size: m.size, mime: m.mime, fileId: fid,
+    pushMsg(cid, { id: m.mid || uid(), me: false, type: "file", name: m.name, size: m.size, mime: m.mime, fileId: fid, mediaPath: m.mediaPath || "",
       ts: Date.now(), senderName: m.gid ? (contacts[rid] ? contacts[rid].nick : rid) : "", reply: m.reply || null });
     if (!isChatMuted(cid)) SND.msg(P.sounds && P.sounds.msg);
     toast(T("recvFile") + ": " + m.name, "ok");
@@ -4082,9 +4100,18 @@ window.__mkRec = window.__mkRec || function (stream) {
         let added = 0;
         rows.forEach(r => {
           const mine = r.sender_id === me;
+          const _gidQ = r.meta && r.meta.gid;
           let cid = mine ? r.recipient_id : r.sender_id;
-          if (!cid) return;
-          cid = sohbetKeyBul(cid);
+          if (_gidQ) {
+            if (!groups[_gidQ]) {
+              groups[_gidQ] = { id: _gidQ, name: r.meta.gname || "Grup", avatar: r.meta.gavatar || "", members: r.meta.gmembers || [], created: Date.now() };
+              save("p2p_groups", groups);
+            }
+            cid = "g:" + _gidQ;
+          } else {
+            if (!cid) return;
+            cid = sohbetKeyBul(cid);
+          }
           if (!mine && isBlocked(r.sender_id, cid)) return;
           if (suppressed(cid,r.meta?.sc?.ts || r.created_at,r.id,r.client_msg_id) ||
               suppressed(r.sender_id,r.meta?.sc?.ts || r.created_at,r.id,r.client_msg_id) ||
@@ -4109,7 +4136,9 @@ window.__mkRec = window.__mkRec || function (stream) {
             added++;
             return;
           }
-          list.push({ id: r.client_msg_id || r.id, cloudId: r.id, me: mine, senderId: mine ? me : cid,
+          const _grpRow = !!(r.meta && r.meta.gid);
+          list.push({ id: r.client_msg_id || r.id, cloudId: r.id, me: mine, senderId: mine ? me : (_grpRow ? r.sender_id : cid),
+            senderName: (_grpRow && !mine) ? ((contacts[r.sender_id] && contacts[r.sender_id].nick) || (r.meta && r.meta.fromNick) || "") : undefined,
             type: r.kind === "file" ? "file" : (r.kind === "loc" ? "loc" : "text"),
             text: r.body || "", name: (r.meta && r.meta.fileName) || "",
             mime: (r.meta && r.meta.mime) || "", fileId: (r.meta && r.meta.fileId) || null,
