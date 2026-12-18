@@ -2705,11 +2705,24 @@
       li.dataset.uid = r.id || "";
       const nm = r.name || r.username || "Kullanıcı";
       const sub = r.username ? ("@" + r.username) : "";
+      const st = (window.P2PGroupV2 && P2PGroupV2.inviteState) ? P2PGroupV2.inviteState(gid, r.id) : "";
+      let right = "";
+      if (st === "pending") right = '<span class="grp-inv-pending" style="font-size:12px;color:#f59e0b;white-space:nowrap">Cevap bekleniyor</span>';
+      else if (st === "rejected") right = '<div class="grp-inv-rejbox" style="text-align:right"><div class="grp-inv-rej" style="font-size:12px;color:#ef4444">Kişi isteği kabul etmedi</div><div style="font-size:11px;color:#94a3b8;margin-top:2px">Tekrar göndermek ister misiniz?</div><button type="button" class="btn ghost xs grp-inv-retry" style="margin-top:4px">Tekrar gönder</button></div>';
+      else right = '<input type="checkbox" aria-label="Ekle" />';
       li.innerHTML = '<div class="avatar">' + (r.avatar ? '<img src="' + esc(r.avatar) + '">' : '<div class="avatar-fallback">' + esc(String(nm).slice(0, 1).toUpperCase()) + "</div>") + "</div>" +
-        '<div class="nm-wrap" style="flex:1;min-width:0"><span class="nm" style="display:block">' + esc(nm) + '</span><span class="sub">' + esc(sub) + "</span></div>" +
-        '<input type="checkbox" aria-label="Ekle" />';
-      const cb = li.querySelector("input");
-      li.onclick = e => { if (e.target !== cb) cb.checked = !cb.checked; li.classList.toggle("on", cb.checked); };
+        '<div class="nm-wrap" style="flex:1;min-width:0"><span class="nm" style="display:block">' + esc(nm) + '</span><span class="sub">' + esc(sub) + "</span></div>" + right;
+      const cb = li.querySelector("input[type=checkbox]");
+      if (cb) li.onclick = e => { if (e.target !== cb) cb.checked = !cb.checked; li.classList.toggle("on", cb.checked); };
+      const rb = li.querySelector(".grp-inv-retry");
+      if (rb) rb.onclick = e => {
+        e.stopPropagation();
+        const gg = groups[gid]; if (!gg) return;
+        if (window.P2PGroupV2 && P2PGroupV2.invite) P2PGroupV2.invite(gg, r.id, P);
+        const box = li.querySelector(".grp-inv-rejbox");
+        if (box) box.outerHTML = '<span class="grp-inv-pending" style="font-size:12px;color:#f59e0b;white-space:nowrap">Cevap bekleniyor</span>';
+        try { toast("Üyelik isteği tekrar gönderildi", "ok"); } catch (er) {}
+      };
       return li;
     }
     function doSearch() {
