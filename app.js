@@ -499,6 +499,7 @@
         toast("Bu cihaz kimliği kullanımda — sayfayı yenileyin", "err");
       }
       else if (err.type === "peer-unavailable") { /* hedef yok */ }
+      else if (err.type === "network") { /* peerjs bulutu kapali olabilir; mesajlar/bulut aramalari calisir, toast gosterme */ try { console.warn("peerjs ag yok (bulut yedegi aktif)"); } catch (e) {} }
       else toast("Bağlantı hatası: " + (err.type || err), "err");
     });
     pr.on("disconnected", () => { setNet(false); try { pr.reconnect(); } catch (e) {} });
