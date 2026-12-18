@@ -1,7 +1,7 @@
 
 /* ===== ORTAK ÇEVİRİ ÇEKİRDEĞİ: Supabase Edge Function (/tr) → Google → MyMemory yedekli ===== */
 (function () {
-  var LSKEY = "p2p_tr_cache_v1", MAX = 800;
+  var LSKEY = "p2p_tr_cache_v2", MAX = 800;
   var mem = {};
   function load() { try { return JSON.parse(localStorage.getItem(LSKEY) || "{}") || {}; } catch (e) { return {}; } }
   var disk = load();
@@ -87,14 +87,7 @@
       });
     }).then(function (r) {
       if (r) return r;
-      var g = guess(text);
-      if (g === to) { var same = { text: text, src: g, same: true }; store(key, same); return same; }
-      var u2 = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text) + "&langpair=" + g + "|" + to;
-      return fetchJSON(u2, 6500).then(function (j2) {
-        var o2 = (j2 && j2.responseData && j2.responseData.translatedText) || "";
-        if (o2 && !/MYMEMORY WARNING/i.test(o2)) { var r2 = { text: o2, src: g }; store(key, r2); return r2; }
-        return { text: text, src: g, failed: true };
-      });
+      return { text: text, src: guess(text), failed: true };
     }).then(function (r) { delete inflight[key]; return r; }, function () { delete inflight[key]; return { text: text, src: guess(text), failed: true }; });
     inflight[key] = job;
     return job;
@@ -112,10 +105,10 @@
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var NAME = { tr: "Türkçe", en: "English", ru: "Русский", de: "Deutsch", zh: "中文" };
+  var NAME = { tr: "Türkçe", en: "English", ru: "Русский", de: "Deutsch", zh: "中文", fr: "Français", es: "Español", it: "Italiano", pt: "Português", nl: "Nederlands", pl: "Polski", uk: "Українська", ar: "العربية", fa: "فارسی", ja: "日本語", ko: "한국어", hi: "हिन्दी", id: "Indonesia", az: "Azərbaycan", kk: "Қазақша", uz: "Oʻzbek", bg: "Български", ro: "Română", el: "Ελληνικά", he: "עברית", th: "ไทย", vi: "Tiếng Việt", sv: "Svenska", cs: "Čeština", hu: "Magyar", da: "Dansk", fi: "Suomi", no: "Norsk", hr: "Hrvatski", sr: "Српски", sk: "Slovenčina", sl: "Slovenščina" };
   var LOC = { tr: "tr-TR", en: "en-US", ru: "ru-RU", de: "de-DE", zh: "zh-CN" };
   var ROT = ["tr", "en", "de", "ru", "zh"];
-  var ST = { on: false, want: false, rec: null, listening: false, cache: {}, lines: [], speak: false, tmp: "", note: "", backoff: 0, langIdx: -1, lastOk: 0, tok: 0 };
+  var ST = { on: false, want: false, rec: null, listening: false, cache: {}, lines: [], speak: false, tmp: "", note: "", backoff: 0, langIdx: -1, lastOk: 0, tok: 0, buf: "", flushTm: null, sig: "", lastTry: 0 };
   try { ST.on = localStorage.getItem("p2p_call_tr_on") === "1"; } catch (e) {}
   try { ST.speak = localStorage.getItem("p2p_tr_speak") === "1"; } catch (e) {}
 
@@ -154,16 +147,19 @@
     st.id = "trCallCss";
     st.textContent =
       "#trFlowCall{position:absolute;left:8px;right:8px;bottom:96px;z-index:6;display:none;flex-direction:column;gap:5px;justify-content:flex-end;pointer-events:none;max-height:46%;overflow:hidden;padding:10px 10px 12px;border-radius:12px;" +
-        "background:linear-gradient(to top,rgba(5,8,15,.88) 0%,rgba(5,8,15,.6) 55%,rgba(5,8,15,0) 100%)}" +
+        "background:linear-gradient(to top,rgba(5,8,15,.52) 0%,rgba(5,8,15,.24) 55%,rgba(5,8,15,0) 100%);text-shadow:0 1px 2px rgba(0,0,0,.75)}" +
       "#trFlowCall.on{display:flex}" +
-      ".call-overlay.grp-on #trFlowCall{right:76px;bottom:12px;max-height:48%}" +
+      ".call-overlay.grp-on #trFlowCall{right:76px;max-height:48%}" +
+      ".call-overlay.tr-on .call-chat{background:rgba(8,13,24,.97)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;z-index:7}" +
+      ".call-overlay.tr-on .call-chat-list .cm{background:rgba(255,255,255,.11)}" +
+      ".call-overlay.tr-chat-open #trFlowCall{right:328px}" +
+      "@media(max-width:720px){.call-overlay.tr-chat-open #trFlowCall{display:none!important}}" +
       "#trFlowList{display:flex;flex-direction:column;gap:5px;justify-content:flex-end;min-height:0;overflow:hidden}" +
-      ".tr-fl-lbl{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#22c55e;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.28);border-radius:20px;padding:3px 10px;margin-bottom:2px}" +
-      ".tr-fl-line{border-left:2px solid #22c55e;padding:2px 0 2px 9px;animation:trInCall .35s ease-out}" +
-      ".tr-fl-who{font-size:10.5px;color:#22c55e;margin-bottom:1px}" +
-      ".tr-fl-src{font-size:12px;color:#93a7c4;line-height:1.35}" +
-      ".tr-fl-dst{font-size:14px;color:#f4f7fc;line-height:1.38;font-weight:500}" +
-      "@keyframes trInCall{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}" +
+      ".tr-fl-lbl{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#22c55e;background:rgba(34,197,94,.10);border:1px solid rgba(34,197,94,.30);border-radius:20px;padding:3px 10px;margin-bottom:2px}" +
+      ".tr-fl-line{border-left:2px solid #22c55e;padding:2px 0 2px 9px}" +
+      ".tr-fl-who{font-size:10.5px;color:#34d399;margin-bottom:1px}" +
+      ".tr-fl-src{font-size:12px;color:#c3d2e6;line-height:1.35}" +
+      ".tr-fl-dst{font-size:14px;color:#ffffff;line-height:1.38;font-weight:500}" +
       ".tr-fl-mrow{display:flex;gap:6px;align-items:center;pointer-events:auto;margin-top:2px}" +
       ".tr-fl-mrow input{flex:1;min-width:0;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:#eaf2fb;border-radius:10px;padding:8px 10px;font-size:13px}" +
       ".tr-fl-mrow button{width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.2);background:rgba(26,42,68,.85);color:#eaf2fb;font-size:15px;cursor:pointer;flex:none}" +
@@ -204,24 +200,32 @@
   function place() {
     var ov = $("callOverlay"), f = $("trFlowCall");
     if (!ov || !f) return;
-    if (ov.classList.contains("grp-on")) { f.style.bottom = ""; return; }
+    var cp = $("callChatPanel");
+    try { ov.classList.toggle("tr-chat-open", !!(cp && !cp.classList.contains("hidden"))); } catch (e) {}
     var bar = ov.querySelector(".call-bar");
-    if (!bar) { f.style.bottom = "96px"; return; }
-    var vr = ov.getBoundingClientRect(), br = bar.getBoundingClientRect();
-    var bottom = Math.round(vr.bottom - br.top + 6);
-    if (!(bottom > 0)) bottom = 96;
+    var bottom = 96;
+    if (bar) {
+      var vr = ov.getBoundingClientRect(), br = bar.getBoundingClientRect();
+      bottom = Math.round(vr.bottom - br.top + 6);
+      if (!(bottom > 0)) bottom = 96;
+    }
     f.style.bottom = bottom + "px";
   }
 
   function render() {
     var list = $("trFlowList"); if (!list) return;
+    if (!ST.on) { if (ST.sig !== "off") { ST.sig = "off"; list.innerHTML = ""; } return; }
     var my = myLang();
     var lastSrc = "";
     for (var i = ST.lines.length - 1; i >= 0; i--) {
       if (ST.lines[i].srcLang && ST.lines[i].srcLang !== my) { lastSrc = ST.lines[i].srcLang; break; }
     }
+    var lblTxt = "Canlı çeviri · " + (lastSrc ? (NAME[lastSrc] || lastSrc) + " → " : "") + (NAME[my] || my);
+    var sig = my + "|" + lblTxt + "|" + ST.note + "|" + ST.tmp + "|" + ST.lines.map(function (l) { return (l.ts || 0) + ":" + (l.dstText || ""); }).join(",");
+    if (sig === ST.sig) return;
+    ST.sig = sig;
     var lbl = $("trFlowLbl");
-    if (lbl) lbl.textContent = "Canlı çeviri · " + (lastSrc ? (NAME[lastSrc] || lastSrc) + " → " : "") + (NAME[my] || my);
+    if (lbl) lbl.textContent = lblTxt;
     list.innerHTML = "";
     if (ST.note) {
       var nd = document.createElement("div"); nd.className = "tr-fl-src"; nd.textContent = ST.note;
@@ -248,13 +252,15 @@
     var b = $("trToggle");
     if (b) { b.classList.toggle("tr-on", !!ST.on); b.title = ST.on ? "Canlı çeviri açık" : "Canlı çeviri kapalı"; }
     var sp = $("trSpeak"); if (sp) sp.style.opacity = ST.speak ? "1" : ".55";
+    var ov = $("callOverlay"); if (ov) ov.classList.toggle("tr-on", !!ST.on);
     var f = $("trFlowCall"); if (!f) return;
-    f.classList.toggle("on", !!(ST.on || ST.lines.length || ST.note || ST.tmp));
+    f.classList.toggle("on", !!ST.on);
     render();
+    if (ST.on) place();
   }
 
   function addLine(who, srcText, dstText, srcLang, kind) {
-    if (!srcText) return;
+    if (!srcText || !ST.on) return;
     ST.lines.push({ who: who, srcText: srcText, dstText: dstText || "", srcLang: srcLang || guessLang(srcText), kind: kind || "voice", ts: Date.now() });
     if (ST.lines.length > 12) ST.lines = ST.lines.slice(-12);
     ST.tmp = ""; ST.note = "";
@@ -268,27 +274,41 @@
     ST.on = !ST.on;
     try { localStorage.setItem("p2p_call_tr_on", ST.on ? "1" : "0"); } catch (e) {}
     css(); inject();
-    if (ST.on) { ST.langIdx = Math.max(0, ROT.indexOf(myLang())); startListening(); }
-    else { stopListening(); ST.lines = []; ST.note = ""; ST.tmp = ""; }
+    if (ST.on) { ST.sig = ""; ST.lastTry = 0; startListening(); }
+    else { stopListening(); ST.lines = []; ST.note = ""; ST.tmp = ""; ST.buf = ""; ST.sig = ""; try { clearTimeout(ST.flushTm); } catch (e) {} }
     paint(); place();
   }
 
-  /* Konuşma tanıma: dil bilinmiyorsa dil listesi döngüsel denenir (tr→en→de→ru→zh) */
+  /* Konuşma tanıma: kullanıcının kendi dilinde, kesintisiz; dil döndürme yok */
+  function pushFinal(txt) {
+    txt = String(txt || "").trim(); if (!txt) return;
+    ST.buf = (ST.buf ? ST.buf + " " : "") + txt;
+    if (ST.buf.length >= 160) { flushFinal(); return; }
+    try { clearTimeout(ST.flushTm); } catch (e) {}
+    ST.flushTm = setTimeout(flushFinal, 1400);
+  }
+  function flushFinal() {
+    try { clearTimeout(ST.flushTm); } catch (e) {}
+    ST.flushTm = null;
+    var txt = String(ST.buf || "").trim(); ST.buf = "";
+    if (!txt || !ST.on) return;
+    var sl = scriptLang(txt) || guessLang(txt);
+    addLine("Sen", txt, "", sl, "voice");
+    sendCaption(txt);
+  }
   function startListening() {
-    if (!callVisible()) return;
+    if (!callVisible() || !ST.on) return;
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
       ST.want = false;
       showNote("Bu cihazda konuşma tanıma yok. Karşı tarafın konuşması yine de alt yazı olarak çevrilir.");
       return;
     }
-    ST.want = true;
+    ST.want = true; ST.lastTry = Date.now();
     var myTok = (ST.tok = (ST.tok || 0) + 1);
     try { if (ST.rec) { ST.rec.onend = null; ST.rec.onerror = null; ST.rec.onresult = null; ST.rec.stop(); } } catch (e) {}
-    if (ST.langIdx < 0) ST.langIdx = Math.max(0, ROT.indexOf(myLang()));
-    if (!ST.lastOk) ST.lastOk = Date.now();
     var r = new SR();
-    r.lang = LOC[ROT[ST.langIdx % ROT.length]] || "tr-TR";
+    r.lang = LOC[myLang()] || "tr-TR";
     r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
     r.onresult = function (ev) {
       if (myTok !== ST.tok) return;
@@ -298,36 +318,28 @@
         if (res.isFinal) fin += res[0].transcript; else interim += res[0].transcript;
       }
       ST.backoff = 0; ST.lastOk = Date.now();
-      if (interim.trim()) { ST.tmp = interim.trim(); paint(); }
-      if (fin.trim()) {
-        var txt = fin.trim(); ST.tmp = "";
-        addLine("Sen", txt, "", scriptLang(txt) || ROT[ST.langIdx % ROT.length], "voice");
-        sendCaption(txt);
-      }
+      if (interim.trim()) { ST.tmp = (ST.buf ? ST.buf + " " : "") + interim.trim(); paint(); }
+      if (fin.trim()) { ST.tmp = ""; pushFinal(fin.trim()); paint(); }
     };
     r.onerror = function (e) {
       if (myTok !== ST.tok || !ST.want) return;
       if (e.error === "not-allowed" || e.error === "service-not-allowed") { ST.want = false; showNote("Mikrofon izni verilmedi."); return; }
-      if (e.error === "network" || e.error === "audio-capture") ST.backoff = Math.min(6000, (ST.backoff || 500) * 2);
+      if (e.error === "network" || e.error === "audio-capture") ST.backoff = Math.min(4000, (ST.backoff || 400) * 2);
     };
     r.onend = function () {
       if (myTok !== ST.tok) return;
-      ST.listening = false;
-      if (!ST.want) return;
+      ST.listening = false; ST.rec = null;
+      if (!ST.want || !ST.on) return;
       if (!callVisible()) { ST.want = false; return; }
-      if (Date.now() - (ST.lastOk || 0) > 6000) {
-        ST.langIdx = (ST.langIdx + 1) % ROT.length;
-        ST.lastOk = Date.now();
-      }
-      var wait = ST.backoff || 250;
-      ST.backoff = ST.backoff ? Math.min(6000, ST.backoff + 250) : 0;
+      var wait = ST.backoff || 300;
+      ST.backoff = ST.backoff ? Math.min(4000, ST.backoff + 200) : 0;
       setTimeout(function () {
-        if (myTok !== ST.tok || !ST.want || !callVisible()) return;
+        if (myTok !== ST.tok || !ST.want || !ST.on || !callVisible()) return;
         try { startListening(); } catch (e) {}
       }, wait);
     };
     try { r.start(); ST.rec = r; ST.listening = true; }
-    catch (e) { ST.listening = false; }
+    catch (e) { ST.listening = false; ST.rec = null; }
   }
 
   function stopListening() {
@@ -338,8 +350,9 @@
   }
 
   function sendCaption(text) {
+    text = String(text || "").trim(); if (!text) return;
     var pkt = { t: "live-cap", from: profile().id || "", name: myName(), text: text,
-      src: scriptLang(text) || ROT[ST.langIdx % ROT.length] || myLang(), ts: Date.now() };
+      src: scriptLang(text) || myLang(), ts: Date.now() };
     try { if (window.__p2pBroadcast) window.__p2pBroadcast(pkt); } catch (e) {}
     try { RT.publish(pkt); } catch (e) {}
   }
@@ -354,24 +367,28 @@
 
   function onCaption(rid, d) {
     if (!d || !d.text) return;
-    if (!callVisible()) return;
+    if (!callVisible() || !ST.on) return;
     css(); inject();
     var txt = String(d.text || "").trim(); if (!txt) return;
+    var myId = ""; try { myId = (profile() || {}).id || ""; } catch (e) {}
+    if (myId && rid && rid === myId) return;
     var to = myLang();
+    var who = d.name || "Katılımcı";
+    var sl = scriptLang(txt) || d.src || guessLang(txt);
+    if (sl === to) { addLine(who, txt, "", sl, "voice"); return; }
     trAuto(txt, to).then(function (res) {
-      if (res && !res.failed && (res.src === to || res.same)) return;  // aynı dil: çeviri yok
-      var dst = (res && !res.failed && res.text && res.text.trim() !== txt) ? res.text : "";
-      if (!res && !dst) {
-        var g = scriptLang(txt) || guessLang(txt);
-        if (g === to) return;
+      if (!ST.on) return;
+      if (res && !res.failed && (res.same || res.src === to)) {
+        addLine(who, txt, "", res.src || sl, "voice");
+        return;
       }
-      addLine(d.name || "Katılımcı", txt, dst, (res && res.src) || scriptLang(txt) || guessLang(txt), "voice");
+      var dst = (res && !res.failed && res.text && res.text.trim() !== txt) ? res.text : "";
+      addLine(who, txt, dst, (res && res.src) || sl, "voice");
       if (dst && ST.speak) speak(dst, to);
       place();
     }).catch(function () {
-      var g = scriptLang(txt) || guessLang(txt);
-      if (g === to) return;
-      addLine(d.name || "Katılımcı", txt, "", g, "voice");
+      if (!ST.on) return;
+      addLine(who, txt, "", sl, "voice");
       place();
     });
   }
@@ -469,12 +486,13 @@
       var vis = !!(ov && !ov.classList.contains("hidden"));
       if (vis) {
         if (!$("trToggle")) inject();
-        if (!wasVisible) { ST.lines = []; ST.note = ""; ST.tmp = ""; ST.langIdx = Math.max(0, ROT.indexOf(myLang())); ST.lastOk = Date.now(); }
-        if (ST.on && !ST.want) startListening();
-        if (!ST.on && ST.want) stopListening();
+        if (!wasVisible) { ST.lines = []; ST.note = ""; ST.tmp = ""; ST.buf = ""; ST.sig = ""; ST.langIdx = Math.max(0, ROT.indexOf(myLang())); ST.lastOk = Date.now(); ST.lastTry = 0; }
+        if (ST.on) {
+          if (!ST.want || (!ST.listening && !ST.rec && (Date.now() - (ST.lastTry || 0)) > 3000)) startListening();
+        } else if (ST.want) { stopListening(); }
         paint(); place();
       } else if (wasVisible) {
-        stopListening(); ST.lines = []; ST.tmp = ""; ST.note = "";
+        stopListening(); ST.lines = []; ST.tmp = ""; ST.note = ""; ST.buf = ""; ST.sig = ""; try { clearTimeout(ST.flushTm); } catch (e) {}
       }
       wasVisible = vis;
     } catch (e) {}
@@ -549,10 +567,10 @@
     st.textContent =
       "#chatView{position:relative}" +
       "#trFlow{position:absolute;left:0;right:0;bottom:64px;z-index:6;padding:10px 12px 12px;display:none;flex-direction:column;gap:6px;justify-content:flex-end;pointer-events:none;max-height:52%;overflow:hidden;" +
-        "background:linear-gradient(to top,rgba(11,18,32,.94) 0%,rgba(11,18,32,.72) 55%,rgba(11,18,32,0) 100%)}" +
+        "background:linear-gradient(to top,rgba(11,18,32,.78) 0%,rgba(11,18,32,.42) 55%,rgba(11,18,32,0) 100%);text-shadow:0 1px 2px rgba(0,0,0,.7)}" +
       "#trFlow.on{display:flex}" +
       ".tr-fl-lbl{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#22c55e;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.28);border-radius:20px;padding:3px 10px;margin-bottom:2px}" +
-      ".tr-fl-line{border-left:2px solid #22c55e;padding:2px 0 2px 9px;animation:trIn .35s ease-out}" +
+      ".tr-fl-line{border-left:2px solid #22c55e;padding:2px 0 2px 9px}" +
       ".tr-fl-who{font-size:10.5px;color:#22c55e;margin-bottom:1px}" +
       ".tr-fl-src{font-size:12px;color:#93a7c4;line-height:1.35}" +
       ".tr-fl-dst{font-size:14px;color:#f4f7fc;line-height:1.38;font-weight:500}" +
