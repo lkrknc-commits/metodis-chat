@@ -155,16 +155,89 @@
   const UI_MAP = () => (window.P2P_UI || {});
   const origTxt = new WeakMap();
   const origAttr = new WeakMap();
+  const LIVE_LANGS = { en: 1, ru: 1, de: 1, zh: 1 };
+  const CACHE_KEY = "p2p_ui_live_v1";
+  let liveCache = {};
+  try { liveCache = JSON.parse(localStorage.getItem(CACHE_KEY) || "{}") || {}; } catch (e) { liveCache = {}; }
+  let liveSaveT = null;
+  function liveSave() {
+    if (liveSaveT) return;
+    liveSaveT = setTimeout(function () {
+      liveSaveT = null;
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify(liveCache)); } catch (e) {}
+    }, 800);
+  }
+  function cached(lang, s) {
+    const m = liveCache[lang];
+    return m && m[s] !== undefined ? m[s] : null;
+  }
+  const liveQ = [], liveAsked = {};
+  let liveBusy = 0, liveTimer = null, trAllT = null;
+  function liveEligible(s) {
+    if (!s || s.length < 2 || s.length > 110) return false;
+    if (/https?:\/\//i.test(s)) return false;
+    if (!/[\u00C0-\u024F\u0400-\u04FF\u4E00-\u9FFF A-Za-z]/.test(s)) return false;
+    if (/^[\d\s.,:;!?()\[\]%+\-\/|•·]+$/.test(s)) return false;
+    return true;
+  }
+  function liveAsk(cur, s) {
+    if (!LIVE_LANGS[cur] || !liveEligible(s)) return;
+    const k = cur + "\u0001" + s;
+    if (liveAsked[k] || cached(cur, s)) return;
+    liveAsked[k] = 1;
+    liveQ.push({ lang: cur, s: s });
+    if (!liveTimer) liveTimer = setTimeout(livePump, 120);
+  }
+  function livePump() {
+    liveTimer = null;
+    while (liveBusy < 4 && liveQ.length) {
+      const it = liveQ.shift();
+      if (!LIVE_LANGS[it.lang] || cached(it.lang, it.s)) continue;
+      liveBusy++;
+      const u = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=tr&tl=" + it.lang + "&dt=t&q=" + encodeURIComponent(it.s);
+      fetch(u).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+        let out = "";
+        if (Array.isArray(j) && Array.isArray(j[0])) j[0].forEach(function (p) { if (p && p[0]) out += p[0]; });
+        out = (out || "").trim();
+        if (out && out !== it.s) {
+          (liveCache[it.lang] = liveCache[it.lang] || {})[it.s] = out;
+          liveSave();
+          scheduleTrAll();
+        }
+      }).catch(function () {}).then(function () {
+        liveBusy--;
+        if (liveQ.length && !liveTimer) liveTimer = setTimeout(livePump, 80);
+      });
+    }
+  }
+  function scheduleTrAll() {
+    if (trAllT) return;
+    trAllT = setTimeout(function () { trAllT = null; trAll(); }, 300);
+  }
   function uiSay(s) {
     const cur = lang || "tr";
     if (cur === "tr") return null;
     const e = UI_MAP()[s];
-    return e && e[cur] ? e[cur] : null;
+    if (e && e[cur]) return e[cur];
+    const c = cached(cur, s);
+    if (c) return c;
+    liveAsk(cur, s);
+    return null;
+  }
+  const PROTECT_SEL = "#messages,.chat-item,.call-chat-list,.pick-list,#contactMatchList,#groupMemberList,#blockedList,#schedListBody,#infoBody,#chatName,#meName,#meSlogan,#chatSub,#callTitle,#incName,#reqName,#toasts,#trFlow,#trFlowCall,.tr-flow,.tr-flow-call,#grpStage,.video-grid,.call-info";
+  function protectedNode(n) {
+    let el = n && n.nodeType === 1 ? n : (n && n.parentElement);
+    while (el && el.nodeType === 1 && el !== document.documentElement) {
+      if (el.matches && el.matches(PROTECT_SEL)) return true;
+      el = el.parentElement;
+    }
+    return false;
   }
   function trTextNode(n) {
     const p = n.parentElement; if (!p) return;
     const tag = p.tagName;
-    if (tag === "SCRIPT" || tag === "STYLE" || tag === "TEXTAREA") return;
+    if (tag === "SCRIPT" || tag === "STYLE" || tag === "TEXTAREA" || tag === "NOSCRIPT") return;
+    if (protectedNode(p)) return;
     let o = origTxt.get(n);
     const cur = n.nodeValue;
     if (o === undefined) { o = cur; origTxt.set(n, o); }
@@ -179,27 +252,38 @@
     if (n.nodeValue !== want) n.nodeValue = want;
   }
   function trAttrs(el) {
-    const cur = lang || "tr";
+    if (!el || el.nodeType !== 1) return;
+    if (protectedNode(el)) return;
     ["placeholder", "title", "aria-label"].forEach(function (a) {
       const v = el.getAttribute && el.getAttribute(a);
       if (v === null) return;
       let m = origAttr.get(el); if (!m) { m = {}; origAttr.set(el, m); }
       if (m[a] === undefined) m[a] = v;
       else if (m[a] !== v) { const prev = uiSay(m[a].trim()); if (!prev || v !== prev) m[a] = v; }
-      const tr = cur === "tr" ? null : ((UI_MAP()[m[a].trim()] || {})[cur] || null);
+      const cur = lang || "tr";
+      const tr = cur === "tr" ? null : uiSay(m[a].trim());
       const want = tr || m[a];
       if (v !== want) el.setAttribute(a, want);
     });
   }
   function trTree(root) {
     const r = root || document.body; if (!r) return;
-    if (r.nodeType === 3) { trTextNode(r); return; }
+    if (r.nodeType === 3) { if (!protectedNode(r)) trTextNode(r); return; }
     if (!r.querySelectorAll) return;
+    if (protectedNode(r)) return;
     if (r.nodeType === 1) trAttrs(r);
-    if (r.nodeType === 1 && r.id && r.id !== "messages") {
-      const w = document.createTreeWalker(r, NodeFilter.SHOW_TEXT, null);
+    try {
+      const w = document.createTreeWalker(r, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+        acceptNode: function (n) {
+          if (n.nodeType === 1) {
+            if (n.matches && n.matches(PROTECT_SEL)) return NodeFilter.FILTER_REJECT;
+            return NodeFilter.FILTER_SKIP;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
       let n; while ((n = w.nextNode())) trTextNode(n);
-    }
+    } catch (e) {}
     r.querySelectorAll("[placeholder],[title],[aria-label]").forEach(trAttrs);
   }
   let trTimer = null, trQueue = [];
@@ -231,6 +315,6 @@
   const _setLang0 = window.I18N.setLang;
   window.I18N.setLang = function (l) { _setLang0(l); trAll(); };
   document.addEventListener("langchange", function () { setTimeout(trAll, 30); });
-  window.I18N.trTree = trTree; window.I18N.trAll = trAll;
+  window.I18N.trTree = trTree; window.I18N.trAll = trAll; window.I18N.uiSay = uiSay;
 
 })();
