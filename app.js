@@ -226,15 +226,39 @@
   window.__p2pChatMutedPush = function (d) {
     try {
       if (!d) return false;
-      var ks = ["sender_id","senderId","actor_id","from","chatId","cid","peer","gid","groupId","group_id"];
-      for (var i = 0; i < ks.length; i++) {
-        var v = d[ks[i]]; if (v == null) continue; v = String(v).trim(); if (!v) continue;
+      var seen = {};
+      function chk(v) {
+        if (v == null) return false;
+        v = String(v).trim(); if (!v || seen[v]) return false; seen[v] = 1;
         if (isChatMuted(v)) return true;
-        if (v.indexOf("g:") !== 0 && isChatMuted("g:" + v)) return true;
+        if (v.indexOf("g:") === 0) { if (isChatMuted(v.slice(2))) return true; }
+        else if (isChatMuted("g:" + v)) return true;
+        return false;
       }
-      var ck = String(d.client_key || d.clientKey || "");
-      var mm = ck.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/ig);
-      if (mm) for (var j = 0; j < mm.length; j++) if (isChatMuted(mm[j])) return true;
+      function scan(obj, depth) {
+        if (obj == null || depth > 3) return false;
+        if (typeof obj === "string") { try { var pj = JSON.parse(obj); if (pj && typeof pj === "object") return scan(pj, depth + 1); } catch (e) {} return false; }
+        if (typeof obj !== "object") return false;
+        var ks = ["sender_id","senderId","actor_id","actorId","from","chatId","chat_id","cid","peer","gid","groupId","group_id","room"];
+        for (var i = 0; i < ks.length; i++) if (chk(obj[ks[i]])) return true;
+        var kd = String(obj.kind || obj.group_kind || obj.type || "");
+        if (kd) {
+          var pipe = kd.indexOf("|"), head = pipe > 0 ? kd.slice(0, pipe) : kd;
+          if (chk(head)) return true;
+          if (pipe > 0) { try { var em = JSON.parse(decodeURIComponent(kd.slice(pipe + 1))); if (em && typeof em === "object") { if (chk(em.gid || em.group_id || em.id)) return true; } } catch (e) {} }
+        }
+        var ck = String(obj.client_key || obj.clientKey || "");
+        if (ck) {
+          if (chk(ck)) return true;
+          var segs = ck.split(":"); for (var sq = 0; sq < segs.length; sq++) if (chk(segs[sq])) return true;
+          var mm = ck.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/ig);
+          if (mm) for (var j = 0; j < mm.length; j++) if (chk(mm[j])) return true;
+        }
+        var subs = [obj.data, obj.extra, obj.payload];
+        for (var q = 0; q < subs.length; q++) if (subs[q] && subs[q] !== obj && scan(subs[q], depth + 1)) return true;
+        return false;
+      }
+      return scan(d, 0);
     } catch (e) {}
     return false;
   };

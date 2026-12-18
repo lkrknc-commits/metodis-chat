@@ -56,21 +56,10 @@
           'autocomplete="off" enterkeyhint="send">' +
         '<button class="cbtn sm" id="trManualSend" title="Çevir ve karşı tarafa gönder">➤</button>' +
       '</div>' +
-      '<div class="tr-help hidden" id="trHelp">' +
-        '<b>🌐 Karşı tarafın konuşmaları hangi dile çevrilsin?</b>' +
-        '<div class="muted">Lütfen dinlemek istediğiniz hedef dili seçin.</div>' +
-        '<div class="tr-langs" id="trLangs"></div>' +
-        '<div class="muted" style="margin-top:10px">🗣 Benim konuştuğum dil (mikrofon bu dilde dinler)</div>' +
-        '<div id="trMyLangs"></div>' +
-      '</div>';
+      '';
     ov.appendChild(band);
 
-    $("trLangs").innerHTML = LANGS.map(l =>
-      '<button class="tr-lang" data-lang="' + l.code + '">' + l.flag + " " + l.label + "</button>").join("");
-    $("trLangs").querySelectorAll("[data-lang]").forEach(b => b.onclick = () => pickLang(b.dataset.lang));
-    $("trMyLangs").innerHTML = LANGS.map(l =>
-      '<button class="tr-lang" data-mylang="' + l.code + '">' + l.flag + " " + l.label + "</button>").join("");
-    $("trMyLangs").querySelectorAll("[data-mylang]").forEach(b => b.onclick = () => pickMyLang(b.dataset.mylang));
+    ensureLangPopup();
 
     $("trToggle").onclick = toggleBar;
     $("trClose").onclick = () => { stopListening(); band.classList.add("hidden"); };
@@ -84,7 +73,7 @@
     const manualSend = async () => {
       const inp = $("trManual"); if (!inp) return;
       const raw = (inp.value || "").trim(); if (!raw) return;
-      if (!ST.lang) { const h = $("trHelp"); if (h) h.classList.remove("hidden"); return note("Önce hedef dil seçin."); }
+      if (!ST.lang) { openLangPopup(); return note("Önce hedef dil seçin."); }
       inp.value = "";
       showLine(myName() + ": " + raw, true);
       let out = raw;
@@ -96,18 +85,63 @@
     if ($("trManual")) $("trManual").addEventListener("keydown", e => {
       if (e.key === "Enter") { e.preventDefault(); manualSend(); }
     });
-    if ($("trMyBtn")) $("trMyBtn").onclick = () => {
-      const h = $("trHelp"); if (h) h.classList.toggle("hidden");
-    };
-    $("trLangBtn").onclick = () => {
-      const help = $("trHelp");
-      help.classList.toggle("hidden");       // rozete basınca bilgi kutusu yeniden açılır
-    };
+    if ($("trMyBtn")) $("trMyBtn").onclick = () => openLangPopup();
+    $("trLangBtn").onclick = () => openLangPopup();
     paintLang();
   }
+  /* ---------- dil seçimi: opak pop-up ---------- */
+  function ensureLangPopup() {
+    if ($("trLangPop")) return;
+    const st = document.createElement("style");
+    st.id = "trLangPopCss";
+    st.textContent =
+      ".tr-pop{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(3,7,15,.80)}" +
+      ".tr-pop.hidden{display:none}" +
+      ".tr-pop-card{width:min(430px,100%);max-height:84vh;overflow:auto;background:#101b2d;color:#eaf2fb;border:1px solid #2c4160;border-radius:16px;box-shadow:0 20px 70px rgba(0,0,0,.7);padding:14px 14px 16px}" +
+      ".tr-pop-head{display:flex;align-items:center;gap:8px;margin-bottom:4px}" +
+      ".tr-pop-head h3{flex:1;margin:0;font-size:15.5px}" +
+      ".tr-pop-x{width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:#1a2a44;color:#fff;font-size:17px;cursor:pointer}" +
+      ".tr-pop-sec{margin-top:14px;font-size:13px;font-weight:700;color:#dbe8f8}" +
+      ".tr-pop-sub{font-size:11.5px;color:#9fb1c7;margin-top:2px}" +
+      ".tr-pop-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}" +
+      ".tr-pop-btn{padding:10px 13px;border-radius:10px;border:1px solid #3a5275;background:#1a2942;color:#eaf2fb;font:inherit;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}" +
+      ".tr-pop-btn.on{background:#1c7a4c;border-color:#25d366;color:#fff;font-weight:700}";
+    document.head.appendChild(st);
+
+    const pop = document.createElement("div");
+    pop.id = "trLangPop"; pop.className = "tr-pop hidden";
+    pop.innerHTML =
+      '<div class="tr-pop-card" role="dialog" aria-modal="true">' +
+        '<div class="tr-pop-head"><h3>🌐 Dil seçimi</h3><button class="tr-pop-x" id="trPopClose" title="Kapat">✕</button></div>' +
+        '<div class="tr-pop-sec">Karşı tarafın konuşmaları hangi dile çevrilsin?</div>' +
+        '<div class="tr-pop-sub">Dinlemek istediğiniz hedef dili seçin.</div>' +
+        '<div class="tr-pop-list" id="trLangs"></div>' +
+        '<div class="tr-pop-sec">🗣 Benim konuştuğum dil</div>' +
+        '<div class="tr-pop-sub">Mikrofon bu dilde dinler.</div>' +
+        '<div class="tr-pop-list" id="trMyLangs"></div>' +
+      '</div>';
+    document.body.appendChild(pop);
+    pop.addEventListener("click", e => { if (e.target === pop) closeLangPopup(); });
+    $("trPopClose").onclick = closeLangPopup;
+    $("trLangs").innerHTML = LANGS.map(l =>
+      '<button class="tr-pop-btn" data-lang="' + l.code + '">' + l.flag + " " + l.label + "</button>").join("");
+    $("trLangs").querySelectorAll("[data-lang]").forEach(b => b.onclick = () => pickLang(b.dataset.lang));
+    $("trMyLangs").innerHTML = LANGS.map(l =>
+      '<button class="tr-pop-btn" data-mylang="' + l.code + '">' + l.flag + " " + l.label + "</button>").join("");
+    $("trMyLangs").querySelectorAll("[data-mylang]").forEach(b => b.onclick = () => pickMyLang(b.dataset.mylang));
+    document.addEventListener("keydown", e => { if (e.key === "Escape") closeLangPopup(); });
+  }
+  function openLangPopup() {
+    ensureLangPopup();
+    const p = $("trLangPop"); if (p) p.classList.remove("hidden");
+    paintLang();
+  }
+  function closeLangPopup() { const p = $("trLangPop"); if (p) p.classList.add("hidden"); }
+
   function paintLang() {
     const l = LANGS.find(x => x.code === ST.lang);
     const lab = $("trLangLabel"); if (lab) lab.textContent = l ? l.flag + " " + l.label : "Dil seçin";
+    try { document.querySelectorAll("#trLangs [data-lang]").forEach(b => b.classList.toggle("on", b.dataset.lang === ST.lang)); } catch (e) {}
     paintMy();
   }
   function paintMy() {
@@ -115,6 +149,7 @@
     const m = LANGS.find(x => x.code === code) ||
               LANGS.find(x => code.slice(0, 2).toLowerCase() === x.code.slice(0, 2).toLowerCase());
     const el = $("trMyLabel"); if (el) el.textContent = m ? m.flag + " " + m.label : code;
+    try { const mc = m ? m.code : code; document.querySelectorAll("#trMyLangs [data-mylang]").forEach(b => b.classList.toggle("on", b.dataset.mylang === mc)); } catch (e) {}
   }
   function pickMyLang(code) {
     ST.myLang = code; LS.set("p2p_tr_mylang", code);
@@ -125,7 +160,7 @@
   function pickLang(code) {
     ST.lang = code; LS.set("p2p_tr_lang", code);
     paintLang();
-    const help = $("trHelp"); if (help) help.classList.add("hidden");   // seçim sonrası kaybolur
+    closeLangPopup();   // seçim sonrası kaybolur
     if (ST.listening) { stopListening(); startListening(); }            // yeni dilde dinlemeye devam
     note("Hedef dil: " + (LANGS.find(x => x.code === code) || {}).label);
   }
@@ -134,7 +169,7 @@
     const show = b.classList.contains("hidden");
     b.classList.toggle("hidden", !show);
     if (show) {
-      if (!ST.lang) { const h = $("trHelp"); if (h) h.classList.remove("hidden"); }  // ilk açılışta bilgi kutusu
+      if (!ST.lang) openLangPopup();  // ilk açılışta dil pop-up'ı
     } else stopListening();
   }
 
@@ -147,7 +182,7 @@
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) { note("Bu cihazda konuşma tanıma yok. Aşağıdaki kutuya yazarak çevirip gönderebilirsiniz."); const im = $("trManual"); if (im) im.focus(); return; }
     if (!trActive()) return note("Canlı çeviri yalnızca görüşme sırasında çalışır.");
-    if (!ST.lang) { const h = $("trHelp"); if (h) h.classList.remove("hidden"); return note("Önce hedef dil seçin."); }
+    if (!ST.lang) { openLangPopup(); return note("Önce hedef dil seçin."); }
     ST.wantListen = true;
     if (ST.rec) { try { ST.rec.stop(); } catch (e) {} }
     const r = new SR();

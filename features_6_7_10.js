@@ -1749,7 +1749,8 @@ function renderCallsTab() {
     if (k === "group_msg") {
       var _gmOpen = String(window.__p2pActiveChat || "") === ("g:" + d.gid);
       /* Grup sohbeti ekranda ACIKSA: bildirim/toast/ses YOK */
-      if (!_gmOpen) { try { toastMsg((d.gname || "Grup") + " · " + (d.fromNick || "") + ": " + String(d.text || "").slice(0, 60), "ok"); } catch (e) {} }
+      var _gmMuted = false; try { _gmMuted = !!(window.__p2pChatMuted && window.__p2pChatMuted("g:" + d.gid)); } catch (e) {}
+      if (!_gmOpen && !_gmMuted) { try { toastMsg((d.gname || "Grup") + " · " + (d.fromNick || "") + ": " + String(d.text || "").slice(0, 60), "ok"); } catch (e) {} }
       try { if (window.__p2pGroupPushMsg) window.__p2pGroupPushMsg({ gid: d.gid, mid: d.mid || "", text: d.text || "", fromNick: d.fromNick || "", ts: d.ts || Date.now() }); } catch (e) {}
       try { if (!_gmOpen) { refreshBadges(); if (gvCommOpen()) renderCommunitiesTab(); } } catch (e) {}
       return;

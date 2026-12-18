@@ -237,6 +237,15 @@ jobs:
               private static final int ID_CALL = 7002;
               private MediaPlayer player = null;
               private Vibrator vib = null;
+              private final android.os.Handler hideH = new android.os.Handler(android.os.Looper.getMainLooper());
+              private final Runnable hideR = new Runnable() {
+                  public void run() {
+                      try {
+                          NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                          if (nm != null) nm.cancel(ID_KEEP);
+                      } catch (Exception e) {}
+                  }
+              };
           
               @Override
               public IBinder onBind(Intent intent) { return null; }
@@ -252,6 +261,7 @@ jobs:
               public void onDestroy() {
                   stopRing();
                   if (INSTANCE == this) INSTANCE = null;
+                  try { hideH.removeCallbacksAndMessages(null); } catch (Exception e) {}
                   super.onDestroy();
               }
           
@@ -285,7 +295,7 @@ jobs:
                   PendingIntent pi = PendingIntent.getActivity(this, 701, open, piFlags());
                   NotificationCompat.Builder b = new NotificationCompat.Builder(this, CH_KEEP);
                   b.setSmallIcon(android.R.drawable.stat_notify_chat);
-                  b.setContentTitle("Metodis Chat");
+                  b.setContentTitle("");
                   b.setContentText("");
                   b.setOngoing(true);
                   b.setSilent(true);
@@ -298,6 +308,12 @@ jobs:
               private void ensureForeground() {
                   try {
                       startForeground(ID_KEEP, keepNotification());
+                  } catch (Exception e) {}
+                  try {
+                      hideH.removeCallbacks(hideR);
+                      hideH.post(hideR);
+                      hideH.postDelayed(hideR, 400);
+                      hideH.postDelayed(hideR, 1500);
                   } catch (Exception e) {}
               }
           
