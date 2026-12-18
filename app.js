@@ -2179,8 +2179,31 @@
       senderName: contacts[rid] ? contacts[rid].nick : (d.fromNick || rid), reply: d.reply || null });
     if (S.activeChat !== cid && !isChatMuted(cid)) SND.msg(P.sounds && P.sounds.msg);
   }
-  function ensureConnForGroup(members) {
-    (members || []).forEach(m => { if (m !== P.id && !(S.conns[m] && S.conns[m].open)) { try { connectTo(m); } catch (e) {} } });
+  async function ensureConnForGroup(members) {
+    const list = (members || []).filter(m => m && m !== P.id);
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      if (S.conns[m] && S.conns[m].open) continue;
+      let targets = [];
+      try { targets = (await devicesForFresh(m)) || []; } catch (e) { targets = []; }
+      targets = targets.filter(t => t && t !== curPeerId());
+      if (!targets.length) targets = [PREFIX + m];
+      for (let k = 0; k < targets.length; k++) {
+        const t = targets[k];
+        if (S.byPeer[t] && S.byPeer[t].open) continue;
+        try {
+          if (!S.peer || !S.peer.open) continue;
+          const c = S.peer.connect(t, { reliable: true, serialization: "json" });
+          if (c) attachConn(c);
+        } catch (e) {}
+      }
+    }
+    const t0 = Date.now();
+    while (Date.now() - t0 < 2500) {
+      const missing = list.some(m => !(S.conns[m] && S.conns[m].open));
+      if (!missing) break;
+      await new Promise(r => setTimeout(r, 150));
+    }
   }
 
   /* ---------------- zamanlanmış mesajlar ---------------- */
@@ -2919,7 +2942,7 @@
     const cid = S.activeChat; if (!cid) return;
     const recips = chatRecipients(cid).filter(reachable);
     if (!recips.length) return toast(T("onlineOnly"), "err");
-    try { if (cid.indexOf("g:") === 0) ensureConnForGroup(recips); } catch (e) {}
+    try { if (cid.indexOf("g:") === 0) await ensureConnForGroup(recips); } catch (e) {}
     if (CALL.on) return;
     const stream = await getMedia(kind);
     if (!stream) return;
