@@ -510,12 +510,12 @@
     try { paintNetBadge(); } catch (e) {}
   }
   /* peer kimliği = p2ptransfer-v1-<userId>~<deviceKey> */
-  function peerIdFor(uid, dev) { return PREFIX + uid + "~" + (dev || DEVKEY); }
+  function peerIdFor(uid, dev) { return PREFIX + uid + "_" + (dev || DEVKEY); }
   function curPeerId() { return (S.peer && S.peer.id) || peerIdFor(P.id, DEVKEY); }
   function uidOf(key) {
     let k = String(key || "");
     if (k.indexOf(PREFIX) === 0) k = k.slice(PREFIX.length);
-    const i = k.indexOf("~");
+    let i = k.indexOf("_"); if (i < 0) i = k.indexOf("~");
     return i > 0 ? k.slice(0, i) : k;
   }
   const DEVCACHE = {};
