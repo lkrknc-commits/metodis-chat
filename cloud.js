@@ -236,7 +236,36 @@
       if (data) { data.status = "approved"; data.role = "user"; data.__noGate = true; }
     }
     if (data) data.email = (u && u.email) || null;
+    if (data) {
+      try {
+        const rl = await c.from("profiles").select("lang").eq("id", u.id).maybeSingle();
+        const lg = (rl && rl.data && rl.data.lang) ? String(rl.data.lang).slice(0, 2).toLowerCase() : "";
+        if (lg) {
+          data.lang = lg;
+          try {
+            if (window.I18N && typeof window.I18N.setLang === "function" && window.I18N.getLang() !== lg) window.I18N.setLang(lg);
+          } catch (e2) {}
+        }
+      } catch (e1) {}
+    }
     return data || null;
+  }
+  /* Profildeki dil: cihaz degistirse de ayni hesapta ayni dil kullanilsin (profil tablosunda lang sutunu gerekir) */
+  async function getLang() {
+    const c = client(); if (!c) return null;
+    const u = await currentUser(); if (!u) return null;
+    try {
+      const r = await c.from("profiles").select("lang").eq("id", u.id).maybeSingle();
+      return (r && r.data && r.data.lang) ? String(r.data.lang).slice(0, 2).toLowerCase() : null;
+    } catch (e) { return null; }
+  }
+  async function setLang(l) {
+    const c = client(); if (!c) return false;
+    const u = await currentUser(); if (!u) return false;
+    try {
+      const r = await c.from("profiles").update({ lang: String(l || "tr").slice(0, 2).toLowerCase() }).eq("id", u.id);
+      return !(r && r.error);
+    } catch (e) { return false; }
   }
 
   /* ---------------- arama & rehber ---------------- */
@@ -696,6 +725,7 @@
     deviceRegister, devicePeers, deviceList, deviceUnregister,
     pushMessage, pullQueue, markRead, deleteForAll, pushNotify, pullNotifies, readNotifies,
     uploadStatus, friendStatuses, signedUrl, uploadChatMedia, chatMediaUrl, deleteChatMedia, markViewed, react, statusInsights,
+    getLang, setLang,
     subscribe
   };
 })();

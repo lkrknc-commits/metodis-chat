@@ -8,7 +8,7 @@
   try { if (window.supabase && cfg.url && cfg.anonKey) sb = window.supabase.createClient(cfg.url, cfg.anonKey); } catch (e) {}
   if (!sb) return;
   var uid = null, busy = false, last = "";
-  var SKIP = { p2p_device_key: 1, p2p_backup_try: 1 };
+  var SKIP = { p2p_device_key: 1, p2p_backup_try: 1, p2p_tr_cache_v1: 1, p2p_ui_live_v1: 1, p2p_tr_speak: 1, p2p_call_tr_on: 1, p2p_upd_seen: 1 };
   var _set = Storage.prototype.setItem;
   function snap() {
     var o = {};
@@ -29,6 +29,7 @@
     var data = snap();
     var js = JSON.stringify(data);
     if (js === last || js === "{}") return;
+    if (js.length > 600000) return;
     busy = true;
     try {
       sb.from(TABLE).upsert({ user_id: uid, data: data, updated_at: new Date().toISOString() }, { onConflict: "user_id" })

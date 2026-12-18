@@ -1,5 +1,5 @@
 
-/* ===== ORTAK ÇEVİRİ ÇEKİRDEĞİ: kalıcı önbellek + zaman aşımı + yeniden deneme ===== */
+/* ===== ORTAK ÇEVİRİ ÇEKİRDEĞİ: Supabase Edge Function (/tr) → Google → MyMemory yedekli ===== */
 (function () {
   var LSKEY = "p2p_tr_cache_v1", MAX = 800;
   var mem = {};
@@ -9,16 +9,17 @@
   function prune() {
     var ks = Object.keys(disk); if (ks.length <= MAX) return;
     ks.sort(function (a, b) { return (disk[a].at || 0) - (disk[b].at || 0); });
-    for (var i = 0; i < ks.length - MAX; i++) delete disk[ks[i]];
+    for (var idx = 0; idx < ks.length - MAX; idx++) delete disk[ks[idx]];
   }
   function store(key, val) { val.at = Date.now(); disk[key] = val; mem[key] = val; prune(); save(); }
-  function fetchJSON(url, ms) {
+  function fetchJSON(url, ms, opts) {
     return new Promise(function (res) {
       var done = false, ctl = window.AbortController ? new AbortController() : null;
-      var t = setTimeout(function () { if (done) return; done = true; try { if (ctl) ctl.abort(); } catch (e) {} res(null); }, ms || 6500);
-      var o = { cache: "no-store" }; if (ctl) o.signal = ctl.signal;
-      fetch(url, o).then(function (r) { return r.json(); }).then(function (j) { if (done) return; done = true; clearTimeout(t); res(j); })
-        .catch(function () { if (done) return; done = true; clearTimeout(t); res(null); });
+      var tm = setTimeout(function () { if (done) return; done = true; try { if (ctl) ctl.abort(); } catch (e) {} res(null); }, ms || 6500);
+      var o = opts || { cache: "no-store" };
+      if (ctl && !o.signal) o.signal = ctl.signal;
+      fetch(url, o).then(function (r) { return r.json(); }).then(function (j) { if (done) return; done = true; clearTimeout(tm); res(j); })
+        .catch(function () { if (done) return; done = true; clearTimeout(tm); res(null); });
     });
   }
   function scriptLang(t) {
@@ -35,23 +36,50 @@
     if (/\b(the|and|you|are|hello|how|what|today|yes|no|thanks|this|with|i|am|is)\b/.test(x)) return "en";
     return "en";
   }
+  /* Supabase Edge Function "tr": anahtar istemcide olmadan sunucudan Google'a gider; veri saklamaz. */
+  function fnUrl() {
+    try {
+      var c = window.P2P_CONFIG || {};
+      if (c.url && window.__p2pTrFnOk !== false) return String(c.url).replace(/\/+$/, "") + "/functions/v1/tr";
+    } catch (e) {}
+    return "";
+  }
+  function fnKey() { try { var c = window.P2P_CONFIG || {}; return c.anonKey || ""; } catch (e) { return ""; } }
+  function fnTranslate(text, to, from) {
+    var u = fnUrl(); if (!u) return Promise.resolve(null);
+    var key = fnKey();
+    return fetchJSON(u, 7000, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "apikey": key, "Authorization": "Bearer " + key },
+      body: JSON.stringify({ q: text, to: to, from: from || "auto" }),
+      cache: "no-store"
+    }).then(function (j) {
+      if (!j || !j.ok) { if (j === null || j === undefined) { /* ag hatasi: bu oturumda bir daha denemeyelim */ window.__p2pTrFnOk = false; } return null; }
+      var r = j.results && j.results[0];
+      if (!r || !r.text) return null;
+      var src = String(r.src || j.from || "").slice(0, 2).toLowerCase();
+      return { text: r.text, src: src || guess(text), same: r.same === true };
+    }, function () { return null; });
+  }
   var inflight = {};
-  function translate(text, to) {
+  function translate(text, to, from) {
     text = String(text || "").trim(); to = String(to || "").slice(0, 2).toLowerCase();
     if (!text || !to) return Promise.resolve(null);
     var key = to + "|" + text;
     if (mem[key]) return Promise.resolve({ text: mem[key].text, src: mem[key].src, cached: true });
     if (disk[key]) { mem[key] = disk[key]; return Promise.resolve({ text: disk[key].text, src: disk[key].src, cached: true }); }
     if (inflight[key]) return inflight[key];
-    var g1 = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + to + "&dt=t&q=" + encodeURIComponent(text);
-    var job = fetchJSON(g1, 6500).then(function (j) {
-      var out = (Array.isArray(j) && Array.isArray(j[0])) ? j[0].map(function (x) { return x[0] || ""; }).join("") : "";
-      var src = (j && j[2]) ? String(j[2]).slice(0, 2).toLowerCase() : "";
-      if (out && out.trim()) { var r = { text: out, src: src || guess(text) }; store(key, r); return r; }
+    var job = fnTranslate(text, to, from || "auto").then(function (fr) {
+      if (fr && fr.text) {
+        var src = fr.src || guess(text);
+        if (src === to || fr.same) { var s0 = { text: text, src: src, same: true }; store(key, s0); return s0; }
+        var v = { text: fr.text, src: src }; store(key, v); return v;
+      }
       return null;
     }).then(function (r) {
       if (r) return r;
-      return fetchJSON(g1, 5000).then(function (j) {
+      var g1 = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + to + "&dt=t&q=" + encodeURIComponent(text);
+      return fetchJSON(g1, 6500).then(function (j) {
         var out = (Array.isArray(j) && Array.isArray(j[0])) ? j[0].map(function (x) { return x[0] || ""; }).join("") : "";
         var src = (j && j[2]) ? String(j[2]).slice(0, 2).toLowerCase() : "";
         if (out && out.trim()) { var rr = { text: out, src: src || guess(text) }; store(key, rr); return rr; }

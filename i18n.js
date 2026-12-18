@@ -147,6 +147,7 @@
     lang = l; localStorage.setItem("p2p_lang", l);
     applyI18n();
     const sel = document.getElementById("langSelect"); if (sel) sel.value = l;
+    try { if (window.P2PCloud && typeof window.P2PCloud.setLang === "function") window.P2PCloud.setLang(l); } catch (e) {}
     document.dispatchEvent(new CustomEvent("langchange", { detail: l }));
   }
   window.I18N = { t, setLang, applyI18n, getLang: () => lang, hasLang: () => !!lang, dict };
@@ -188,17 +189,38 @@
     liveQ.push({ lang: cur, s: s });
     if (!liveTimer) liveTimer = setTimeout(livePump, 120);
   }
+  function liveGoogle(it) {
+    const u = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=tr&tl=" + it.lang + "&dt=t&q=" + encodeURIComponent(it.s);
+    return fetch(u).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      let out = "";
+      if (Array.isArray(j) && Array.isArray(j[0])) j[0].forEach(function (p) { if (p && p[0]) out += p[0]; });
+      return (out || "").trim();
+    });
+  }
+  function liveFn(it) {
+    const cfg = window.P2P_CONFIG || {};
+    if (!cfg.url || window.__p2pUiFnOk === false) return null;
+    return fetch(String(cfg.url).replace(/\/+$/, "") + "/functions/v1/tr", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "apikey": cfg.anonKey || "", "Authorization": "Bearer " + (cfg.anonKey || "") },
+      body: JSON.stringify({ q: it.s, to: it.lang, from: "tr" })
+    }).then(function (r) { if (!r.ok) throw new Error("fn"); return r.json(); }).then(function (j) {
+      const x = j && j.results && j.results[0];
+      if (x && x.text) return String(x.text).trim();
+      throw new Error("fn");
+    }).catch(function () { window.__p2pUiFnOk = false; return liveGoogle(it); });
+  }
+  function liveOne(it) {
+    const f = liveFn(it);
+    return (f || liveGoogle(it)).catch(function () { return ""; });
+  }
   function livePump() {
     liveTimer = null;
     while (liveBusy < 4 && liveQ.length) {
       const it = liveQ.shift();
       if (!LIVE_LANGS[it.lang] || cached(it.lang, it.s)) continue;
       liveBusy++;
-      const u = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=tr&tl=" + it.lang + "&dt=t&q=" + encodeURIComponent(it.s);
-      fetch(u).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-        let out = "";
-        if (Array.isArray(j) && Array.isArray(j[0])) j[0].forEach(function (p) { if (p && p[0]) out += p[0]; });
-        out = (out || "").trim();
+      liveOne(it).then(function (out) {
         if (out && out !== it.s) {
           (liveCache[it.lang] = liveCache[it.lang] || {})[it.s] = out;
           liveSave();
