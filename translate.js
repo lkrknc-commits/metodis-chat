@@ -313,6 +313,7 @@
     var pkt = { t: "live-cap", from: profile().id || "", name: myName(), text: text,
       src: scriptLang(text) || ROT[ST.langIdx % ROT.length] || myLang(), ts: Date.now() };
     try { if (window.__p2pBroadcast) window.__p2pBroadcast(pkt); } catch (e) {}
+    try { RT.publish(pkt); } catch (e) {}
   }
 
   function manualSend() {
@@ -366,10 +367,64 @@
     } catch (e) {}
   }
 
+  /* ---- Supabase Realtime yedek kanali: canli altyazi P2P kopunca da gitsin ---- */
+  var RT = (function () {
+    var ch = null, sid = "", tx = {}, seen = {};
+    function client() { try { return (window.P2PCloud && window.P2PCloud.client && window.P2PCloud.client()) || null; } catch (e) { return null; } }
+    function myId() { try { return (profile() || {}).id || ""; } catch (e) { return ""; } }
+    function key(p) { p = p || {}; return (p.from || "") + "|" + (p.ts || "") + "|" + (p.text || ""); }
+    function mark(p) { try { var k = key(p); seen[k] = Date.now(); var ks = Object.keys(seen); if (ks.length > 300) { for (var i = 0; i < ks.length; i++) if (Date.now() - seen[ks[i]] > 120000) delete seen[ks[i]]; } } catch (e) {} }
+    function was(p) { var v = seen[key(p)]; return !!(v && (Date.now() - v) < 120000); }
+    function peers() {
+      var out = [];
+      try {
+        var v = window.__p2pCallPeers;
+        if (typeof v === "function") v = v();
+        if (Array.isArray(v)) for (var i = 0; i < v.length; i++) { var x = v[i]; var id = typeof x === "string" ? x : (x && (x.id || x.uid || x.peer || x.peerId)) || ""; if (id) out.push(String(id)); }
+        else if (v && typeof v === "object") out = out.concat(Object.keys(v));
+      } catch (e) {}
+      try { var ac = window.__p2pActiveChat; if (typeof ac === "function") ac = ac(); if (typeof ac === "string" && ac && ac.indexOf("g:") !== 0) out.push(ac); } catch (e) {}
+      var u = []; for (var j = 0; j < out.length; j++) if (out[j] && out[j] !== myId() && u.indexOf(out[j]) < 0) u.push(out[j]);
+      return u;
+    }
+    function ensure() {
+      var c = client(), id = myId(); if (!c || !id) return;
+      if (ch && sid === id) return;
+      try { if (ch) c.removeChannel(ch); } catch (e) {}
+      sid = id;
+      try {
+        ch = c.channel("trcap:" + id, { config: { broadcast: { self: false } } });
+        ch.on("broadcast", { event: "cap" }, function (msg) {
+          var p = (msg && msg.payload) || {}; if (!p.text) return;
+          if (p.from && p.from === myId()) return;
+          if (was(p)) return;
+          mark(p);
+          try { onCaption(p.from || "", p); } catch (e) {}
+        });
+        ch.subscribe();
+      } catch (e) { ch = null; }
+    }
+    function sendTo(c, pid, pkt) {
+      var e = tx[pid];
+      if (!e) { e = tx[pid] = { ch: null, on: false }; }
+      if (e.ch && e.on) { try { e.ch.send({ type: "broadcast", event: "cap", payload: pkt }); } catch (err) {} return; }
+      if (!e.ch) { try { e.ch = c.channel("trcap:" + pid, { config: { broadcast: { self: false } } }); } catch (err) { return; } }
+      if (e.ch) { try { e.ch.subscribe(function (st) { if (st === "SUBSCRIBED") { e.on = true; try { e.ch.send({ type: "broadcast", event: "cap", payload: pkt }); } catch (err) {} } else if (st === "CHANNEL_ERROR" || st === "TIMED_OUT" || st === "CLOSED") { e.on = false; } }); } catch (err) {} }
+    }
+    function publish(pkt) {
+      if (!pkt || !pkt.text) return;
+      ensure();
+      var c = client(); if (!c) return;
+      var ps = peers(); for (var i = 0; i < ps.length; i++) sendTo(c, ps[i], pkt);
+    }
+    try { setInterval(ensure, 4000); } catch (e) {}
+    return { ensure: ensure, publish: publish, mark: mark, was: was, peers: peers };
+  })();
+
   var prev = window.P2PExt;
   window.P2PExt = function (t, rid, d) {
     if (typeof prev === "function") { try { prev(t, rid, d); } catch (e) {} }
-    if (t === "live-cap") onCaption(rid, d);
+    if (t === "live-cap") { try { RT.mark(d); } catch (e) {} onCaption(rid, d); }
   };
 
   window.P2PTranslate = {
