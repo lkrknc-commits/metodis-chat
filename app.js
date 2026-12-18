@@ -2329,8 +2329,7 @@
       '<button class="tab" data-mt="doc">📄 ' + T("files") + '</button><button class="tab" data-mt="audio">🎤 ' + T("audioT") + "</button></div>" +
       '<div id="mediaArea" class="media-grid"></div>';
     if (!m.isGroup) h += '<div class="label-mini">Sohbet</div><button class="btn danger block" id="blockFromInfo">Engelle</button>';
-    else h += '<div class="label-mini">Grup</div><button class="btn danger block" id="leaveGroup">' + T("leave") + "</button>" +
-      '<button class="btn ghost block" id="addMemberBtn" style="margin-top:8px">' + T("addMember") + "</button>";
+    else h += '<div class="label-mini">Grup</div><button class="btn danger block" id="leaveGroup">' + T("leave") + "</button>";
     body.innerHTML = h;
 
     $$("#infoBody [data-mt]").forEach(b => b.onclick = () => {
@@ -2343,7 +2342,6 @@
     const bl = $("blockFromInfo"); if (bl) bl.onclick = () => { blockChat(cid); closeModal("infoModal"); };
     const lv = $("leaveGroup"); if (lv) lv.onclick = () => { leaveGroup(cid); closeModal("infoModal"); };
     const gm = $("openGroupMgr"); if (gm) gm.onclick = () => { closeModal("infoModal"); renderGroupMgr(cid); };
-    const am = $("addMemberBtn"); if (am) am.onclick = () => { closeModal("infoModal"); openGroupModal(cid); };
     openModal("infoModal");
   }
   async function renderMediaArea(cid, kind) {
@@ -2673,6 +2671,80 @@
     });
     $("groupCount").textContent = "(0 seçili)";
     openModal("newGroupModal");
+  }
+  /* ---------------- grup: sohbet menüsünden üye ekle (arama + davet) ---------------- */
+  function openGroupAddMember(gid) {
+    const g = groups[gid]; if (!g) return;
+    let md = document.getElementById("grpAddMemberModal");
+    if (!md) {
+      md = document.createElement("div");
+      md.className = "modal hidden"; md.id = "grpAddMemberModal";
+      md.innerHTML = '<div class="sheet glass"><header class="sheet-head"><h2>Gruba Üye Ekle</h2>' +
+        '<button class="icon-btn" id="grpAddClose">✕</button></header><div class="sheet-body">' +
+        '<div class="hint" id="grpAddTitle" style="margin-bottom:8px"></div>' +
+        '<label class="field"><span>Ad, telefon numarası veya e-posta ile ara</span>' +
+        '<input id="grpAddQuery" maxlength="80" autocomplete="off" placeholder="Örn. Ahmet, +90 5xx…, ad@mail.com" /></label>' +
+        '<button class="btn primary block" id="grpAddSearch">Ara</button>' +
+        '<ul class="pick-list" id="grpAddList" style="margin-top:10px"></ul>' +
+        '<button class="btn primary block" id="grpAddSend" style="margin-top:10px">Seçilenleri Ekle</button>' +
+        '<p class="hint" id="grpAddHint" style="margin-top:8px"></p>' +
+        '</div></div>';
+      document.body.appendChild(md);
+      document.getElementById("grpAddClose").onclick = () => md.classList.add("hidden");
+    }
+    const title = document.getElementById("grpAddTitle");
+    const q = document.getElementById("grpAddQuery");
+    const list = document.getElementById("grpAddList");
+    const hint = document.getElementById("grpAddHint");
+    title.textContent = (g.name || "Grup") + " · yeni üye arayın";
+    q.value = ""; list.innerHTML = ""; hint.textContent = "";
+    md.classList.remove("hidden");
+    setTimeout(() => { try { q.focus(); } catch (e) {} }, 60);
+    function rowFor(r) {
+      const li = document.createElement("li");
+      li.dataset.uid = r.id || "";
+      const nm = r.name || r.username || "Kullanıcı";
+      const sub = r.username ? ("@" + r.username) : "";
+      li.innerHTML = '<div class="avatar">' + (r.avatar ? '<img src="' + esc(r.avatar) + '">' : '<div class="avatar-fallback">' + esc(String(nm).slice(0, 1).toUpperCase()) + "</div>") + "</div>" +
+        '<div class="nm-wrap" style="flex:1;min-width:0"><span class="nm" style="display:block">' + esc(nm) + '</span><span class="sub">' + esc(sub) + "</span></div>" +
+        '<input type="checkbox" aria-label="Ekle" />';
+      const cb = li.querySelector("input");
+      li.onclick = e => { if (e.target !== cb) cb.checked = !cb.checked; li.classList.toggle("on", cb.checked); };
+      return li;
+    }
+    function doSearch() {
+      const v = String(q.value || "").trim();
+      if (v.length < 2) { list.innerHTML = '<li class="empty-list">En az 2 karakter yazın</li>'; return; }
+      list.innerHTML = '<li class="empty-list">Aranıyor…</li>';
+      Promise.resolve((window.P2PCloud && window.P2PCloud.search) ? window.P2PCloud.search(v) : []).then(rows => {
+        rows = rows || [];
+        const have = (g.members || []).map(String), seen = {};
+        const out = rows.filter(r => { const id = String(r.id || ""); if (!id || seen[id] || have.indexOf(id) >= 0 || id === P.id) return false; seen[id] = 1; return true; });
+        if (!out.length) { list.innerHTML = '<li class="empty-list">Uygun kişi bulunamadı</li>'; return; }
+        list.innerHTML = "";
+        out.forEach(r => list.appendChild(rowFor(r)));
+      }).catch(() => { list.innerHTML = '<li class="empty-list">Arama yapılamadı</li>'; });
+    }
+    document.getElementById("grpAddSearch").onclick = doSearch;
+    q.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); doSearch(); } };
+    document.getElementById("grpAddSend").onclick = () => {
+      const pick = [].slice.call(document.querySelectorAll("#grpAddList li[data-uid]")).filter(li => li.querySelector("input") && li.querySelector("input").checked);
+      if (!pick.length) { hint.textContent = "En az bir kişi seçin"; return; }
+      const gg = groups[gid]; if (!gg) return;
+      gg.invites = Array.isArray(gg.invites) ? gg.invites : [];
+      let n = 0;
+      pick.forEach(li => {
+        const uidTo = li.dataset.uid; if (!uidTo) return;
+        if (gg.invites.indexOf(uidTo) < 0) gg.invites.push(uidTo);
+        if (window.P2PGroupV2 && P2PGroupV2.invite) P2PGroupV2.invite(gg, uidTo, P);
+        else sendTo(uidTo, { t: "ginv", gid: gg.id, name: gg.name, avatar: gg.avatar, members: gg.members, ts: gg.created, creator: gg.creator || P.id });
+        n++;
+      });
+      save("p2p_groups", groups);
+      hint.textContent = n + " kişiye eklendi. Kişi Gruplar sekmesinden onay verince üye olur.";
+      list.innerHTML = ""; q.value = "";
+      try { toast("Üyelik isteği gönderildi", "ok"); } catch (e) {}
+    };
   }
   function createGroup() {
     const gid = $("createGroupBtn").dataset.gid;
@@ -3676,14 +3748,22 @@
     try { if ($("chatName")) { $("chatName").style.cursor = "pointer"; } } catch (e) {}
     $("chatMenuBtn").onclick = e => {
       e.stopPropagation();
-      openMenu($("chatMenuBtn"), [
+      const _mcItems = [
         { label: "🔍 Sohbette ara", fn: () => { try { openChatSearch(); } catch (e) {} } },
         { label: (isChatMuted(S.activeChat) ? "🔔 Bildirimlerin sesini aç" : "🔕 Bildirimleri sessize al"), fn: () => { const _mc = S.activeChat; if (!_mc) return; const _mon = toggleChatMuted(_mc); toast(_mon ? "Bu sohbetin bildirimleri sessize alındı" : "Bu sohbetin bildirimleri açıldı", "ok"); } },
         { label: "🧹 Sohbeti temizle", fn: () => { const c = S.activeChat; if (c) { forgetEvents(c, msgs[c], true); msgs[c] = []; try{ markChatCleared(c); unread[c]=0; save('p2p_unread', unread); }catch(e){} saveAll(); renderMessages(); renderChatList(); toast(T("cleared"), "ok"); } } },
         { label: "🔒 Ekranı kilitle", fn: lockScreen },
         { label: "🗑 Sohbeti sil", cls: "danger", fn: () => openDeleteContact(S.activeChat) },
         { label: "🚫 Engelle", cls: "danger", fn: () => blockChat(S.activeChat) }
-      ]);
+      ];
+      try {
+        const _mcg = String(S.activeChat || "");
+        if (_mcg.indexOf("g:") === 0) {
+          const _mg = groups[_mcg.slice(2)];
+          if (_mg && myGroupRole(_mg) !== "member") _mcItems.unshift({ label: "👤 Üye ekle", fn: () => { try { openGroupAddMember(_mg.id); } catch (err) {} } });
+        }
+      } catch (err) {}
+      openMenu($("chatMenuBtn"), _mcItems);
     };
 
     if ($("locPinBtn")) $("locPinBtn").onclick = () => openLocationDuration();

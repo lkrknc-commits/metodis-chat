@@ -1606,7 +1606,7 @@ function renderCallsTab() {
     var inv = { gid: g.id, name: g.name, avatar: g.avatar || "", creator: (g.creator || (P && P.id) || ""), creatorNick: (P && P.nick) || "", members: (g.members || []).slice(), ts: Date.now(), creatorUid: gvMyUid() };
     var uid = gvUidOf(peer);
     try { if (window.__p2pSendTo) window.__p2pSendTo(peer, { t: "ginv", gid: g.id, name: g.name, avatar: g.avatar || "", members: inv.members, ts: inv.ts, creator: inv.creator, creatorUid: inv.creatorUid, creatorNick: inv.creatorNick }); } catch (e) {}
-    return gvNotify(uid, "group_invite", "Grup daveti", (inv.creatorNick || "Bir kullanıcı") + ' sizi "' + g.name + '" grubuna davet etti', inv, "ginv:" + g.id + ":" + (uid || peer));
+    return gvNotify(uid, "group_invite", "Grup daveti", (inv.creatorNick || "Bir kullanıcı") + ' sizi "' + g.name + '" grubuna üye olarak eklemek istiyor', inv, "ginv:" + g.id + ":" + (uid || peer));
   }
   function gvOnInvite(d, rid) { try { gvOnNotify({ kind: "group_invite", actor_id: "", data: Object.assign({}, d, { gid: d.gid || d.id, creator: d.creator || rid }) }); } catch (e) {} }
   function gvAccept(gid) {
@@ -1788,7 +1788,7 @@ function renderCallsTab() {
       invs.forEach(function (iv) {
         h += '<div class="call-row comm-inv" data-igid="' + esc(iv.gid) + '">' +
           '<div class="call-info"><div class="call-name">' + esc(iv.name || "Grup") + '</div>' +
-          '<div class="call-status">' + esc((iv.creatorNick || "Kurucu")) + ' davet etti</div></div>' +
+          '<div class="call-status">' + esc((iv.creatorNick || "Kurucu")) + ' sizi grubuna üye olarak eklemek istiyor</div></div>' +
           '<button class="btn primary xs" data-acc="' + esc(iv.gid) + '">Kabul</button> ' +
           '<button class="btn danger xs" data-rej="' + esc(iv.gid) + '">Reddet</button></div>';
       });
