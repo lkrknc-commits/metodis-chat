@@ -1,7 +1,7 @@
 // Metodis P2P - verify_scan
 // action:"issue"  -> web sayfasi icin imzali, tek kullanimlik, 120 sn gecerli QR token uretir
 // action:"verify" -> uygulamanin QR'dan okudugu tokeni dogrular ve tek kullanimlik isaretler
-import { createClient } from "@supabase/supabase-js";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
