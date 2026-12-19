@@ -133,7 +133,7 @@
   async function jwt() { try { var c = window.P2PCloud.client(); var r = await c.auth.getSession(); return (r && r.data && r.data.session && r.data.session.access_token) || ""; } catch (e) { return ""; } }
   function normPh(x) { var s = String(x || "").replace(/[\s\-().]/g, ""); if (!s) return ""; if (s.charAt(0) === "+") return "+" + s.slice(1).replace(/\D/g, ""); s = s.replace(/\D/g, ""); if (s.indexOf("00") === 0) return "+" + s.slice(2); if (s.charAt(0) === "0") return "+90" + s.slice(1); if (s.length === 10 && s.charAt(0) === "5") return "+90" + s; if (s.indexOf("90") === 0 && s.length === 12) return "+" + s; return "+" + s; }
   function kvGetP(k) { return new Promise(function (r) { try { var q = indexedDB.open("p2p_phone_db", 1); q.onupgradeneeded = function (e) { var x = e.target.result; if (!x.objectStoreNames.contains("kv")) x.createObjectStore("kv"); }; q.onsuccess = function () { try { var g = q.result.transaction("kv", "readonly").objectStore("kv").get(k); g.onsuccess = function () { r(g.result || null); }; g.onerror = function () { r(null); }; } catch (e) { r(null); } }; q.onerror = function () { r(null); }; } catch (e) { r(null); } }); }
-  async function phone() { try { var v = await kvGetP("verified"); if (v && v.phone) return normPh(v.phone); var b = await kvGetP("backup_phone"); if (b) return normPh(b); } catch (e) {} try { var p = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); return normPh(p.phone || ""); } catch (e) { return ""; } }
+  async function phone() { try { var v = await kvGetP("verified"); if (v && v.phone) return normPh(v.phone); } catch (e) {} try { var b = await kvGet("backup_phone"); if (b) return normPh(b); } catch (e) {} try { var b2 = await kvGetP("backup_phone"); if (b2) return normPh(b2); } catch (e) {} try { var p = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); return normPh(p.phone || ""); } catch (e) { return ""; } }
   async function wreq(method, path, body, ctype) {
     var tk = await jwt(), ph = await phone();
     if (!worker()) throw new Error("WORKER_URL");
@@ -203,7 +203,7 @@
     modal = mk("div", "position:fixed;inset:0;z-index:99980;background:rgba(3,7,18,.72);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto");
     modal.id = "p2pCloudModal";
     var box = mk("div", "max-width:420px;width:100%;background:#131c2e;border:1px solid #233149;border-radius:14px;padding:18px;color:#e6edf7;font-family:system-ui,sans-serif");
-    box.innerHTML = '<h2 style="margin:0 0 4px;font-size:18px">Bulut Yedekleme</h2>' +
+    box.innerHTML = '<style>input[type=password]::-ms-reveal,input[type=password]::-ms-clear{display:none!important}</style>' + '<h2 style="margin:0 0 4px;font-size:18px">Bulut Yedekleme</h2>' +
       '<p style="margin:0 0 12px;font-size:13px;color:#9aa9c2">UcTAN uca sifreli. Sifre cihazdan cikmaz.</p>' +
       '<label style="display:block;font-size:13px;margin:8px 0 4px">Bilgilerimi buluta kaydet</label>' +
       '<select id="cbPeriod" style="width:100%;padding:10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff"><option value="hourly">Her saat</option><option value="daily">Her gun</option><option value="weekly">Her hafta</option><option value="yearly">Yilda bir</option></select>' +
