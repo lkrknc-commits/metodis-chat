@@ -1,7 +1,7 @@
 // Metodis P2P - bind_phone
 // Numara normalize edilir, HMAC-SHA256(pepper, numara) ile phone_claims'e baglanir.
 // Ayni numara baska cihazda (farkli pubkey) ise: oturum sahibi ayni + QR taze ise yenilenir; degilse 409.
-import { createClient } from "@supabase/supabase-js";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
