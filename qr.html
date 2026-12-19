@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Metodis Chat — QR</title>
+<style>
+  :root{color-scheme:dark}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0b1220;color:#e6edf7;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
+  .card{width:100%;max-width:420px;background:#131c2e;border:1px solid #233149;border-radius:16px;padding:20px;box-sizing:border-box}
+  h1{margin:0 0 6px;font-size:20px}
+  .sub{margin:0 0 16px;color:#8fa3bf;font-size:13px;line-height:1.5}
+  label{display:block;font-size:12px;color:#8fa3bf;margin:10px 0 4px;text-transform:uppercase;letter-spacing:.05em}
+  input{width:100%;box-sizing:border-box;padding:11px;border-radius:10px;border:1px solid #2b3b57;background:#0e1626;color:#e6edf7;font-size:15px}
+  button{width:100%;margin-top:12px;padding:12px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-size:15px;font-weight:600;cursor:pointer}
+  button:disabled{opacity:.55;cursor:default}
+  button.ghost{background:#334155}
+  .err{color:#f87171;font-size:13px;min-height:18px;margin:8px 0 0}
+  .ok{color:#4ade80;font-size:13px;margin:8px 0 0}
+  #qr{display:flex;justify-content:center;margin:14px 0;background:#fff;border-radius:12px;padding:10px}
+  #qr img,#qr canvas{display:block}
+  #ttl{text-align:center;font-size:14px;color:#fbbf24;margin:6px 0 0}
+  .hint{color:#8fa3bf;font-size:12px;line-height:1.5;margin:12px 0 0}
+  .who{font-size:13px;color:#cbd5e1;text-align:center;margin:0}
+  .row{display:flex;gap:8px}
+  .row button{margin-top:8px}
+  .langs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+  .langs button{width:auto;flex:1 1 auto;margin:0;padding:7px 10px;font-size:13px;font-weight:500;background:#1e293b;border:1px solid #334155;color:#cbd5e1}
+  .langs button.on{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:600}
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="langs" id="langs" role="group" aria-label="Dil">
+    <button type="button" data-l="tr">Türkçe</button>
+    <button type="button" data-l="en">English</button>
+    <button type="button" data-l="ru">Русский</button>
+    <button type="button" data-l="de">Deutsch</button>
+    <button type="button" data-l="zh">中文</button>
+  </div>
+
+  <h1 data-t="h1">QR Doğrulama</h1>
+  <p class="sub" data-t="sub">Metodis Chat uygulamasında telefon doğrulaması için QR kodu üretir. Kod 120 saniye geçerlidir ve yalnızca bir kez kullanılabilir.</p>
+
+  <section id="loginBox">
+    <label for="em" data-t="email">E-posta</label>
+    <input id="em" type="email" autocomplete="username" placeholder="ornek@mail.com" spellcheck="false">
+    <label for="pw" data-t="pw">Şifre</label>
+    <input id="pw" type="password" autocomplete="current-password" placeholder="••••••••">
+    <button id="go" data-t="go">Giriş yap</button>
+    <p id="err" class="err"></p>
+    <p class="hint" data-t="hintLogin">Telefondaki uygulamada hangi hesapla giriş yaptıysanız burada da aynı hesapla giriş yapın. Farklı hesapta QR kabul edilmez.</p>
+  </section>
+
+  <section id="qrBox" hidden>
+    <p class="who" id="who"></p>
+    <div id="qr"></div>
+    <p id="ttl"></p>
+    <div class="row">
+      <button id="again" data-t="again">Yeni QR üret</button>
+      <button id="out" class="ghost" data-t="out">Çıkış</button>
+    </div>
+    <p class="hint" data-t="hintQr">Telefonda Metodis Chat’i açın → QR Kodu Okut → bu kodu tarayın. QR okunduktan sonra uygulama numarayı ister (eklenti yoksa elle girin) ve ana ekran açılır.</p>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script src="config.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  /* ---------- DİL ---------- */
+  var T = {
+    tr: {
+      title: "Metodis Chat — QR Doğrulama",
+      h1: "QR Doğrulama",
+      sub: "Metodis Chat uygulamasında telefon doğrulaması için QR kodu üretir. Kod 120 saniye geçerlidir ve yalnızca bir kez kullanılabilir.",
+      email: "E-posta", pw: "Şifre", go: "Giriş yap", going: "Giriş yapılıyor…",
+      hintLogin: "Telefondaki uygulamada hangi hesapla giriş yaptıysanız burada da aynı hesapla giriş yapın. Farklı hesapta QR kabul edilmez.",
+      again: "Yeni QR üret", out: "Çıkış",
+      hintQr: "Telefonda Metodis Chat’i açın → QR Kodu Okut → bu kodu tarayın. QR okunduktan sonra uygulama numarayı ister (eklenti yoksa elle girin) ve ana ekran açılır.",
+      noCfg: "config.js bulunamadı ya da Supabase yüklenemedi.",
+      left: "Kalan süre: {n} sn",
+      expired: "QR kodun süresi doldu. Yeni QR üretin.",
+      account: "Hesap: {v}",
+      making: "QR üretiliyor…",
+      sessEnd: "Oturum süresi doldu, tekrar giriş yapın.",
+      qrFail: "QR üretilemedi: {v}",
+      netErr: "Bağlantı hatası: {v}",
+      badMail: "Geçerli bir e-posta adresi girin.",
+      shortPw: "Şifre en az 6 karakter olmalı.",
+      loginFail: "Giriş yapılamadı: {v}",
+      drawFail: "QR çizilemedi: {v}"
+    },
+    en: {
+      title: "Metodis Chat — QR Verification",
+      h1: "QR Verification",
+      sub: "Generates a QR code for phone verification in the Metodis Chat app. The code is valid for 120 seconds and can be used only once.",
+      email: "Email", pw: "Password", go: "Sign in", going: "Signing in…",
+      hintLogin: "Sign in here with the same account you use in the app on your phone. A QR code is not accepted for a different account.",
+      again: "Generate new QR", out: "Sign out",
+      hintQr: "Open Metodis Chat on your phone → Scan QR Code → scan this code. After the QR is read, the app asks for your number (enter it manually if no plugin) and the main screen opens.",
+      noCfg: "config.js not found or Supabase could not be loaded.",
+      left: "Time left: {n} s",
+      expired: "The QR code has expired. Generate a new QR.",
+      account: "Account: {v}",
+      making: "Generating QR…",
+      sessEnd: "Session expired, please sign in again.",
+      qrFail: "Could not generate QR: {v}",
+      netErr: "Connection error: {v}",
+      badMail: "Enter a valid email address.",
+      shortPw: "Password must be at least 6 characters.",
+      loginFail: "Sign-in failed: {v}",
+      drawFail: "Could not draw QR: {v}"
+    },
+    ru: {
+      title: "Metodis Chat — Проверка QR",
+      h1: "Проверка QR",
+      sub: "Создаёт QR-код для подтверждения телефона в приложении Metodis Chat. Код действует 120 секунд и может быть использован только один раз.",
+      email: "Эл. почта", pw: "Пароль", go: "Войти", going: "Вход…",
+      hintLogin: "Войдите здесь с тем же аккаунтом, что и в приложении на телефоне. QR-код не принимается для другого аккаунта.",
+      again: "Новый QR", out: "Выйти",
+      hintQr: "Откройте Metodis Chat на телефоне → «Сканировать QR-код» → отсканируйте этот код. После считывания приложение запросит номер (введите вручную, если нет плагина) и откроется главный экран.",
+      noCfg: "config.js не найден или Supabase не загружен.",
+      left: "Осталось: {n} с",
+      expired: "Срок действия QR-кода истёк. Создайте новый QR.",
+      account: "Аккаунт: {v}",
+      making: "Создание QR…",
+      sessEnd: "Сессия истекла, войдите снова.",
+      qrFail: "Не удалось создать QR: {v}",
+      netErr: "Ошибка соединения: {v}",
+      badMail: "Введите корректный адрес эл. почты.",
+      shortPw: "Пароль должен быть не короче 6 символов.",
+      loginFail: "Не удалось войти: {v}",
+      drawFail: "Не удалось нарисовать QR: {v}"
+    },
+    de: {
+      title: "Metodis Chat — QR-Prüfung",
+      h1: "QR-Prüfung",
+      sub: "Erzeugt einen QR-Code für die Telefonprüfung in der Metodis-Chat-App. Der Code ist 120 Sekunden gültig und nur einmal verwendbar.",
+      email: "E-Mail", pw: "Passwort", go: "Anmelden", going: "Anmeldung…",
+      hintLogin: "Melden Sie sich hier mit demselben Konto an, das Sie in der App auf dem Telefon nutzen. Für ein anderes Konto wird der QR-Code nicht akzeptiert.",
+      again: "Neuen QR erzeugen", out: "Abmelden",
+      hintQr: "Metodis Chat auf dem Telefon öffnen → QR-Code scannen → diesen Code scannen. Nach dem Lesen fragt die App nach der Nummer (ohne Plugin manuell eingeben), danach öffnet sich der Hauptbildschirm.",
+      noCfg: "config.js nicht gefunden oder Supabase konnte nicht geladen werden.",
+      left: "Verbleibend: {n} s",
+      expired: "Der QR-Code ist abgelaufen. Erzeugen Sie einen neuen QR-Code.",
+      account: "Konto: {v}",
+      making: "QR wird erzeugt…",
+      sessEnd: "Sitzung abgelaufen, bitte erneut anmelden.",
+      qrFail: "QR konnte nicht erzeugt werden: {v}",
+      netErr: "Verbindungsfehler: {v}",
+      badMail: "Geben Sie eine gültige E-Mail-Adresse ein.",
+      shortPw: "Das Passwort muss mindestens 6 Zeichen lang sein.",
+      loginFail: "Anmeldung fehlgeschlagen: {v}",
+      drawFail: "QR konnte nicht gezeichnet werden: {v}"
+    },
+    zh: {
+      title: "Metodis Chat — 二维码验证",
+      h1: "二维码验证",
+      sub: "为 Metodis Chat 应用生成用于手机验证的二维码。代码有效期 120 秒，且只能使用一次。",
+      email: "邮箱", pw: "密码", go: "登录", going: "正在登录…",
+      hintLogin: "请在此使用与手机应用中相同的账号登录。不同账号的二维码不会被接受。",
+      again: "生成新二维码", out: "退出",
+      hintQr: "在手机上打开 Metodis Chat → 扫描二维码 → 扫描此代码。读取后应用会要求输入号码（无插件时手动输入），随后进入主界面。",
+      noCfg: "未找到 config.js 或 Supabase 加载失败。",
+      left: "剩余时间：{n} 秒",
+      expired: "二维码已过期，请生成新的二维码。",
+      account: "账号：{v}",
+      making: "正在生成二维码…",
+      sessEnd: "会话已过期，请重新登录。",
+      qrFail: "无法生成二维码：{v}",
+      netErr: "连接错误：{v}",
+      badMail: "请输入有效的邮箱地址。",
+      shortPw: "密码至少需要 6 个字符。",
+      loginFail: "登录失败：{v}",
+      drawFail: "无法绘制二维码：{v}"
+    }
+  };
+  var lang = "tr";
+  function t(k, v) {
+    var s = (T[lang] && T[lang][k]) || T.tr[k] || k;
+    if (v !== undefined) s = s.replace(/\{v\}/g, v);
+    if (k === "left") s = s.replace(/\{n\}/g, v);
+    return s;
+  }
+  function applyLang(l) {
+    if (!T[l]) l = "tr";
+    lang = l;
+    try { localStorage.setItem("p2p_lang", l); } catch (e) {}
+    document.documentElement.lang = l;
+    document.title = t("title");
+    var els = document.querySelectorAll("[data-t]");
+    for (var i = 0; i < els.length; i++) els[i].textContent = t(els[i].getAttribute("data-t"));
+    var bs = document.querySelectorAll("#langs button");
+    for (var j = 0; j < bs.length; j++) bs[j].className = (bs[j].getAttribute("data-l") === l ? "on" : "");
+    document.getElementById("go").textContent = t("go");
+    if (typeof redraw === "function") redraw();
+  }
+  var langsEl = document.getElementById("langs");
+  langsEl.addEventListener("click", function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest("button[data-l]") : null;
+    if (b) applyLang(b.getAttribute("data-l"));
+  });
+
+  var saved = null;
+  try { saved = localStorage.getItem("p2p_lang"); } catch (e) {}
+  if (!saved) saved = "tr";
+  applyLang(saved);
+
+  /* ---------- UYGULAMA ---------- */
+  var C = window.P2P_CONFIG || {};
+  var SB = String(C.url || "").replace(/\/$/, "");
+  var errEl = document.getElementById("err");
+  var loginBox = document.getElementById("loginBox");
+  var qrBox = document.getElementById("qrBox");
+  var qrEl = document.getElementById("qr");
+  var ttlEl = document.getElementById("ttl");
+  var whoEl = document.getElementById("who");
+  var timer = null, left = 0, busy = false, lastLeft = -1, lastToken = null;
+
+  function err(s) { errEl.textContent = s || ""; }
+  function showLogin() { loginBox.hidden = false; qrBox.hidden = true; if (timer) { clearInterval(timer); timer = null; } }
+
+  if (!SB || !C.anonKey || !window.supabase) {
+    err(t("noCfg"));
+    return;
+  }
+  var sb = window.supabase.createClient(SB, C.anonKey);
+
+  function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
+
+  function drawCountdown() {
+    ttlEl.textContent = left > 0 ? t("left", left) : t("expired");
+  }
+  function startCountdown(sec) {
+    stopTimer();
+    left = sec;
+    lastLeft = sec;
+    drawCountdown();
+    timer = setInterval(function () { left--; lastLeft = left; drawCountdown(); if (left <= 0) stopTimer(); }, 1000);
+  }
+
+  function renderQr(token) {
+    lastToken = token;
+    qrEl.innerHTML = "";
+    try {
+      new window.QRCode(qrEl, { text: JSON.stringify(token), width: 280, height: 280, correctLevel: window.QRCode.CorrectLevel.M });
+    } catch (e) {
+      err(t("drawFail", e && e.message ? e.message : e));
+    }
+  }
+  /* dil değişince sayıyı/başlığı tazele */
+  function redraw() {
+    if (qrBox && !qrBox.hidden) drawCountdown();
+    if (whoEl && whoEl.getAttribute("data-acc")) whoEl.textContent = t("account", whoEl.getAttribute("data-acc"));
+  }
+
+  async function issue() {
+    if (busy) return;
+    busy = true;
+    err("");
+    try {
+      var s = await sb.auth.getSession();
+      var ses = s && s.data && s.data.session;
+      if (!ses || !ses.access_token) { showLogin(); return; }
+      var acc = (ses.user && ses.user.email) || (ses.user && ses.user.id) || "";
+      whoEl.setAttribute("data-acc", acc);
+      whoEl.textContent = t("account", acc);
+      qrEl.innerHTML = "";
+      ttlEl.textContent = t("making");
+      var r = await fetch(SB + "/functions/v1/verify_scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "apikey": C.anonKey, "Authorization": "Bearer " + ses.access_token },
+        body: JSON.stringify({ action: "issue" })
+      });
+      var d = null; try { d = await r.json(); } catch (e) { d = null; }
+      if (!d || !d.ok || !d.token) {
+        var m = (d && d.error) || ("HTTP " + r.status);
+        if (m === "no_session") { await sb.auth.signOut(); showLogin(); err(t("sessEnd")); return; }
+        err(t("qrFail", m));
+        ttlEl.textContent = "";
+        return;
+      }
+      loginBox.hidden = true;
+      qrBox.hidden = false;
+      renderQr(d.token);
+      startCountdown(Number(d.ttl) || 120);
+    } catch (e) {
+      err(t("netErr", e && e.message ? e.message : e));
+    } finally { busy = false; }
+  }
+
+  document.getElementById("go").onclick = async function () {
+    err("");
+    var em = (document.getElementById("em").value || "").trim();
+    var pw = document.getElementById("pw").value || "";
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { err(t("badMail")); return; }
+    if (pw.length < 6) { err(t("shortPw")); return; }
+    var b = document.getElementById("go"); b.disabled = true; b.textContent = t("going");
+    try {
+      var r = await sb.auth.signInWithPassword({ email: em, password: pw });
+      if (r.error) throw r.error;
+      await issue();
+    } catch (e) {
+      err(t("loginFail", e && e.message ? e.message : e));
+    } finally { b.disabled = false; b.textContent = t("go"); }
+  };
+
+  document.getElementById("again").onclick = function () { issue(); };
+  document.getElementById("out").onclick = async function () { try { await sb.auth.signOut(); } catch (e) {} showLogin(); err(""); };
+
+  (async function () {
+    try {
+      var s = await sb.auth.getSession();
+      if (s && s.data && s.data.session) await issue();
+      else showLogin();
+    } catch (e) { showLogin(); }
+  })();
+})();
+</script>
+</body>
+</html>
