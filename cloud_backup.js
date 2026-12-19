@@ -131,7 +131,9 @@
   /* ---------- Worker ---------- */
   function worker() { var w = CFG.backupWorker || localStorage.getItem("p2p_backup_worker") || ""; return String(w).replace(/\/$/, ""); }
   async function jwt() { try { var c = window.P2PCloud.client(); var r = await c.auth.getSession(); return (r && r.data && r.data.session && r.data.session.access_token) || ""; } catch (e) { return ""; } }
-  async function phone() { try { var v = await new Promise(function (r) { var q = indexedDB.open("p2p_phone_db", 1); q.onupgradeneeded = function (e) { var x = e.target.result; if (!x.objectStoreNames.contains("kv")) x.createObjectStore("kv"); }; q.onsuccess = function () { var g = q.result.transaction("kv", "readonly").objectStore("kv").get("verified"); g.onsuccess = function () { r(g.result || null); }; g.onerror = function () { r(null); }; }; q.onerror = function () { r(null); }; }); if (v && v.phone) return v.phone; } catch (e) {} try { var p = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); return p.phone || ""; } catch (e) { return ""; } }
+  function normPh(x) { var s = String(x || "").replace(/[\s\-().]/g, ""); if (!s) return ""; if (s.charAt(0) === "+") return "+" + s.slice(1).replace(/\D/g, ""); s = s.replace(/\D/g, ""); if (s.indexOf("00") === 0) return "+" + s.slice(2); if (s.charAt(0) === "0") return "+90" + s.slice(1); if (s.length === 10 && s.charAt(0) === "5") return "+90" + s; if (s.indexOf("90") === 0 && s.length === 12) return "+" + s; return "+" + s; }
+  function kvGetP(k) { return new Promise(function (r) { try { var q = indexedDB.open("p2p_phone_db", 1); q.onupgradeneeded = function (e) { var x = e.target.result; if (!x.objectStoreNames.contains("kv")) x.createObjectStore("kv"); }; q.onsuccess = function () { try { var g = q.result.transaction("kv", "readonly").objectStore("kv").get(k); g.onsuccess = function () { r(g.result || null); }; g.onerror = function () { r(null); }; } catch (e) { r(null); } }; q.onerror = function () { r(null); }; } catch (e) { r(null); } }); }
+  async function phone() { try { var v = await kvGetP("verified"); if (v && v.phone) return normPh(v.phone); var b = await kvGetP("backup_phone"); if (b) return normPh(b); } catch (e) {} try { var p = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); return normPh(p.phone || ""); } catch (e) { return ""; } }
   async function wreq(method, path, body, ctype) {
     var tk = await jwt(), ph = await phone();
     if (!worker()) throw new Error("WORKER_URL");
@@ -208,6 +210,8 @@
       '<input type="password" id="cbPw1" placeholder="En az 8 karakter" style="width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff">' +
       '<input type="password" id="cbPw2" placeholder="Sifre tekrar" style="width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff;margin-top:6px">' +
       '<p style="font-size:12px;color:#9aa9c2;margin:6px 0 0">Giris parolanizdan ayridir. Unutulan yedek sifresi geri alinamaz.</p>' +
+      '<label style="display:block;font-size:13px;margin:10px 0 4px">Telefon numarasi (yedek kimligi icin)</label>' +
+      '<input type="tel" id="cbPhone" placeholder="+90 5xx xxx xx xx" style="width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff">' +
       '<button id="cbSave" style="margin-top:12px;width:100%;padding:11px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-weight:600">Kaydet</button>' +
       '<button id="cbCancel" style="margin-top:8px;width:100%;padding:11px;border:0;border-radius:10px;background:#334155;color:#fff">Vazgec</button>' +
       '<hr style="border-color:#233149;margin:14px 0">' +
@@ -221,6 +225,7 @@
     box.querySelector("#cbRestore").onclick = restoreUi;
     kvGet("cfg").then(function (c) { if (c) { box.querySelector("#cbPeriod").value = c.period || "daily"; box.querySelector("#cbEnable").checked = !!c.enabled; } });
     paintState();
+    phone().then(function (ph) { var e = box.querySelector("#cbPhone"); if (e && ph) e.value = ph; });
   }
   async function paintState() {
     var st = document.getElementById("cbState"); if (!st) return;
@@ -233,6 +238,10 @@
     var st = box.querySelector("#cbState");
     if (p1.length < 8) { st.textContent = "Sifre en az 8 karakter olmali."; return; }
     if (p1 !== p2) { st.textContent = "Sifreler eslesmiyor."; return; }
+    var phEl = box.querySelector("#cbPhone");
+    var ph = normPh((phEl && phEl.value) || "");
+    if (!/^\+[1-9]\d{7,14}$/.test(ph)) { st.textContent = "Telefon numarasi gerekli (or. +90 5xx xxx xx xx)."; return; }
+    try { await kvSet("backup_phone", ph); } catch (e) {}
     try {
       st.textContent = "Anahtar uretiliyor (PBKDF2 600.000)...";
       var salt = crypto.getRandomValues(new Uint8Array(16));
@@ -244,11 +253,12 @@
       var r = await doBackup(p1, key, function (p, t) { st.textContent = t + " (" + p + "%)"; });
       box.querySelector("#cbPw1").value = ""; box.querySelector("#cbPw2").value = "";
       st.textContent = r && r.ok ? "Yedek tamamlandi." : "Yedek durumu: " + JSON.stringify(r);
-    } catch (e) { st.textContent = "Hata: " + ((e && e.message) || e); }
+    } catch (e) { var m0 = String((e && e.message) || e); st.textContent = m0 === "HTTP_400" ? "Hata: telefon numarasi eksik/gecersiz (400)." : "Hata: " + m0; }
   }
   async function restoreUi() {
     var pw = prompt("Yedek sifrenizi girin:");
     if (!pw) return;
+    if (!(await phone())) { modal.querySelector("#cbState").textContent = "Once telefon numarasini girip Kaydet'e basin."; return; }
     var st = modal.querySelector("#cbState");
     var hasData = false; try { hasData = !!(localStorage.getItem("p2p_contacts") || localStorage.getItem("p2p_groups")); } catch (e) {}
     var mode = "overwrite";
