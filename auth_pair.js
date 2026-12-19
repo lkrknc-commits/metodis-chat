@@ -528,7 +528,7 @@
         }
         return;
       }
-      if (cp && cp.status && cp.status !== "approved") {
+      if (cp && cp.role !== "admin" && typeof window.__p2pNeedsApproval === "function" && window.__p2pNeedsApproval(cp) && cp.status && cp.status !== "approved") {
         buildCloudOverlay();
         ["providerPane", "emailPane", "tgPane", "pwdPane", "forgotPane", "completePane", "newPassPane"].forEach(x => {
           const el = $(x); if (el) el.classList.add("hidden");
@@ -830,7 +830,7 @@
         if (!u) { showOverlay(); return; }
         const cp = await window.P2PCloud.myProfile();
         if (window.P2PCloud.needsProfile(cp)) { buildCloudOverlay(); $("providerPane").classList.add("hidden"); $("completePane").classList.remove("hidden"); return; }
-        if (cp && cp.status && cp.status !== "approved") {
+        if (cp && cp.role !== "admin" && typeof window.__p2pNeedsApproval === "function" && window.__p2pNeedsApproval(cp) && cp.status && cp.status !== "approved") {
           buildCloudOverlay();
           ["providerPane", "emailPane", "tgPane", "pwdPane", "forgotPane", "completePane", "newPassPane"].forEach(function (x) { var el = $(x); if (el) el.classList.add("hidden"); });
           if (window.p2pShowPending) { window.p2pShowPending(cp); return; }
