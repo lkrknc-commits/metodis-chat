@@ -194,6 +194,8 @@
   }
 
   /* ---------- Arayuz ---------- */
+  var EYE_ON = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>';
+  var EYE_OFF = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.31-.78l3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01z"/></svg>';
   var modal = null;
   function mk(tag, css, txt) { var e = document.createElement(tag); if (css) e.style.cssText = css; if (txt !== undefined) e.textContent = txt; return e; }
   function openModal() {
@@ -207,8 +209,10 @@
       '<select id="cbPeriod" style="width:100%;padding:10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff"><option value="hourly">Her saat</option><option value="daily">Her gun</option><option value="weekly">Her hafta</option><option value="yearly">Yilda bir</option></select>' +
       '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:10px 0"><input type="checkbox" id="cbEnable"> <span>Zaman araligi yedeklemesi acik</span></label>' +
       '<label style="display:block;font-size:13px;margin:8px 0 4px">Yedek sifresi</label>' +
-      '<input type="password" id="cbPw1" placeholder="En az 8 karakter" style="width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff">' +
-      '<input type="password" id="cbPw2" placeholder="Sifre tekrar" style="width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff;margin-top:6px">' +
+      '<div style="position:relative"><input type="password" id="cbPw1" placeholder="En az 8 karakter" style="width:100%;box-sizing:border-box;padding:10px 48px 10px 10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff">' +
+      '<button type="button" class="cb-eye" data-eye="cbPw1" title="Sifreyi goster" aria-label="Sifreyi goster" aria-pressed="false" style="position:absolute;right:2px;top:50%;transform:translateY(-50%);width:40px;height:40px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:8px;color:#9aa9c2;cursor:pointer;padding:0">' + EYE_ON + '</button></div>' +
+      '<div style="position:relative;margin-top:6px"><input type="password" id="cbPw2" placeholder="Sifre tekrar" style="width:100%;box-sizing:border-box;padding:10px 48px 10px 10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff">' +
+      '<button type="button" class="cb-eye" data-eye="cbPw2" title="Sifreyi goster" aria-label="Sifreyi goster" aria-pressed="false" style="position:absolute;right:2px;top:50%;transform:translateY(-50%);width:40px;height:40px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:8px;color:#9aa9c2;cursor:pointer;padding:0">' + EYE_ON + '</button></div>' +
       '<p style="font-size:12px;color:#9aa9c2;margin:6px 0 0">Giris parolanizdan ayridir. Unutulan yedek sifresi geri alinamaz.</p>' +
       '<label style="display:block;font-size:13px;margin:10px 0 4px">Telefon numarasi (yedek kimligi icin)</label>' +
       '<input type="tel" id="cbPhone" placeholder="+90 5xx xxx xx xx" style="width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff">' +
@@ -223,6 +227,18 @@
     box.querySelector("#cbCancel").onclick = function () { modal.style.display = "none"; };
     box.querySelector("#cbSave").onclick = saveSettings;
     box.querySelector("#cbRestore").onclick = restoreUi;
+    box.querySelectorAll("button[data-eye]").forEach(function (b) {
+      b.onclick = function () {
+        var inp = box.querySelector("#" + b.getAttribute("data-eye")); if (!inp) return;
+        var show = inp.type === "password";
+        inp.type = show ? "text" : "password";
+        b.style.color = show ? "#60a5fa" : "#9aa9c2";
+        b.title = show ? "Sifreyi gizle" : "Sifreyi goster";
+        b.setAttribute("aria-label", b.title);
+        b.setAttribute("aria-pressed", show ? "true" : "false");
+        b.innerHTML = show ? EYE_OFF : EYE_ON;
+      };
+    });
     kvGet("cfg").then(function (c) { if (c) { box.querySelector("#cbPeriod").value = c.period || "daily"; box.querySelector("#cbEnable").checked = !!c.enabled; } });
     paintState();
     phone().then(function (ph) { var e = box.querySelector("#cbPhone"); if (e && ph) e.value = ph; });
@@ -251,7 +267,7 @@
       await kvSet("last", null);
       st.textContent = "Ilk yedek aliniyor...";
       var r = await doBackup(p1, key, function (p, t) { st.textContent = t + " (" + p + "%)"; });
-      box.querySelector("#cbPw1").value = ""; box.querySelector("#cbPw2").value = "";
+      box.querySelector("#cbPw1").value = ""; box.querySelector("#cbPw2").value = ""; box.querySelectorAll("button[data-eye]").forEach(function (b) { var inp = box.querySelector("#" + b.getAttribute("data-eye")); if (inp) inp.type = "password"; b.innerHTML = EYE_ON; b.style.color = "#9aa9c2"; });
       st.textContent = r && r.ok ? "Yedek tamamlandi." : "Yedek durumu: " + JSON.stringify(r);
     } catch (e) { var m0 = String((e && e.message) || e); st.textContent = m0 === "HTTP_400" ? "Hata: telefon numarasi eksik/gecersiz (400)." : "Hata: " + m0; }
   }
