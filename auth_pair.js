@@ -938,6 +938,18 @@
           } catch (e) {}
         };
         foot.appendChild(qb);
+        if (!document.getElementById("authQrPageLink")) {
+          var qv = document.createElement("a");
+          qv.id = "authQrPageLink";
+          qv.className = "btn ghost xs";
+          qv.href = "qr.html";
+          qv.target = "_blank";
+          qv.rel = "noopener";
+          qv.textContent = "📱 Telefon Doğrulama QR Sayfası";
+          qv.style.marginTop = "6px";
+          qv.style.display = "inline-block";
+          foot.appendChild(qv);
+        }
       }
     }
   }

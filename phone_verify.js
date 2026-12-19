@@ -106,7 +106,7 @@
     ov.style.cssText = "position:fixed;inset:0;z-index:99990;background:#0b1220;color:#e6edf7;display:flex;align-items:center;justify-content:center;padding:18px;overflow:auto";
     ov.innerHTML = '<div style="max-width:420px;width:100%;background:#131c2e;border:1px solid #233149;border-radius:14px;padding:18px">' +
       '<h2 style="margin:0 0 6px;font-size:18px">Telefon dogrulama</h2>' +
-      '<p id="pvMsg" style="margin:0 0 12px;font-size:14px;line-height:1.5">Telefon dogrulamasi icin QR kod gerekli. Bilgisayarda (veya baska bir cihazda) sitedeki <b>qr.html</b> sayfasini ayni hesapla acin, ekrandaki QR kodu asagidaki dugmeyle okutun.</p>' +
+      '<p id="pvMsg" style="margin:0 0 12px;font-size:14px;line-height:1.5">Telefon dogrulamasi icin QR kod gerekli. Bilgisayarda (veya baska bir cihazda) <b>qr.html</b> sayfasini acin (giris gerekmez), ekrandaki QR kodu asagidaki dugmeyle okutun.</p>' +
       '<div id="pvStep1"><button id="pvScanBtn" style="width:100%;padding:12px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-weight:600;font-size:15px">QR Kodu Okut</button></div>' +
       '<div id="pvCam" style="display:none;margin-top:10px"><video id="pvVideo" playsinline muted style="width:100%;border-radius:10px;background:#000"></video><button id="pvRetry" style="margin-top:8px;width:100%;padding:10px;border:0;border-radius:10px;background:#334155;color:#fff">Tekrar Dene</button></div>' +
       '<div id="pvSim" style="display:none;margin-top:10px"></div>' +
@@ -221,7 +221,7 @@
       if (cp && cp.role === "admin") { try { if (window.toast) toast("Admin hesabi dogrulamadan muaf", "ok"); } catch (e) {} return; }
       var o = overlay(); o.style.display = "flex";
       show("#pvStep1", true); show("#pvCam", false); show("#pvManual", false); show("#pvSim", false); err("");
-      msg("Telefon dogrulamasi icin QR kod gerekli. Bilgisayarda (veya baska bir cihazda) sitedeki qr.html sayfasini ayni hesapla acin, ekrandaki QR kodu asagidaki dugmeyle okutun.");
+      msg("Telefon dogrulamasi icin QR kod gerekli. Bilgisayarda (veya baska bir cihazda) qr.html sayfasini acin (giris gerekmez), ekrandaki QR kodu asagidaki dugmeyle okutun.");
     } catch (e) {}
   }
   function addQrButton() {
