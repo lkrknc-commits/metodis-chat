@@ -142,7 +142,7 @@
     if (r.status === 401) throw new Error("UNAUTHORIZED");
     if (r.status === 413) throw new Error("TOO_LARGE");
     if (r.status === 404) return null;
-    if (!r.ok) throw new Error("HTTP_" + r.status);
+    if (!r.ok) { var em = ""; try { var jt = await r.text(); var jj = null; try { jj = JSON.parse(jt); } catch (e0) {} em = (jj && (jj.error || jj.message)) || String(jt || "").slice(0, 200); } catch (e0) {} throw new Error("HTTP_" + r.status + (em ? ": " + em : "")); }
     return r;
   }
 
@@ -204,14 +204,14 @@
     modal.id = "p2pCloudModal";
     var box = mk("div", "max-width:420px;width:100%;background:#131c2e;border:1px solid #233149;border-radius:14px;padding:18px;color:#e6edf7;font-family:system-ui,sans-serif");
     box.innerHTML = '<style>input[type=password]::-ms-reveal,input[type=password]::-ms-clear{display:none!important}</style>' + '<h2 style="margin:0 0 4px;font-size:18px">Bulut Yedekleme</h2>' +
-      '<p style="margin:0 0 12px;font-size:13px;color:#9aa9c2">UcTAN uca sifreli. Sifre cihazdan cikmaz.</p>' +
+      '<p style="margin:0 0 12px;font-size:13px;color:#9aa9c2">Uçtan uca şifreli. Şifre cihazdan çıkmaz.</p>' +
       '<label style="display:block;font-size:13px;margin:8px 0 4px">Bilgilerimi buluta kaydet</label>' +
       '<select id="cbPeriod" style="width:100%;padding:10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff"><option value="hourly">Her saat</option><option value="daily">Her gun</option><option value="weekly">Her hafta</option><option value="yearly">Yilda bir</option></select>' +
       '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:10px 0"><input type="checkbox" id="cbEnable"> <span>Zaman araligi yedeklemesi acik</span></label>' +
       '<label style="display:block;font-size:13px;margin:8px 0 4px">Yedek sifresi</label>' +
-      '<div style="position:relative"><input type="password" id="cbPw1" placeholder="En az 8 karakter" style="width:100%;box-sizing:border-box;padding:10px 48px 10px 10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff">' +
+      '<div style="position:relative"><input type="text" id="cbPw1" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="En az 8 karakter" style="width:100%;box-sizing:border-box;padding:10px 48px 10px 10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff;-webkit-text-security:disc;text-security:disc">' +
       '<button type="button" class="cb-eye" data-eye="cbPw1" title="Sifreyi goster" aria-label="Sifreyi goster" aria-pressed="false" style="position:absolute;right:2px;top:50%;transform:translateY(-50%);width:40px;height:40px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:8px;color:#9aa9c2;cursor:pointer;padding:0">' + EYE_ON + '</button></div>' +
-      '<div style="position:relative;margin-top:6px"><input type="password" id="cbPw2" placeholder="Sifre tekrar" style="width:100%;box-sizing:border-box;padding:10px 48px 10px 10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff">' +
+      '<div style="position:relative;margin-top:6px"><input type="text" id="cbPw2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Sifre tekrar" style="width:100%;box-sizing:border-box;padding:10px 48px 10px 10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff;-webkit-text-security:disc;text-security:disc">' +
       '<button type="button" class="cb-eye" data-eye="cbPw2" title="Sifreyi goster" aria-label="Sifreyi goster" aria-pressed="false" style="position:absolute;right:2px;top:50%;transform:translateY(-50%);width:40px;height:40px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:8px;color:#9aa9c2;cursor:pointer;padding:0">' + EYE_ON + '</button></div>' +
       '<p style="font-size:12px;color:#9aa9c2;margin:6px 0 0">Giris parolanizdan ayridir. Unutulan yedek sifresi geri alinamaz.</p>' +
       '<label style="display:block;font-size:13px;margin:10px 0 4px">Telefon numarasi (yedek kimligi icin)</label>' +
@@ -221,6 +221,7 @@
       '<hr style="border-color:#233149;margin:14px 0">' +
       '<button id="cbRestore" style="width:100%;padding:11px;border:0;border-radius:10px;background:#0f7b4f;color:#fff;font-weight:600">Buluttan bilgilerimi indir</button>' +
       '<p id="cbState" style="font-size:12px;color:#9aa9c2;margin:10px 0 0"></p>';
+    try { if (!(window.CSS && CSS.supports && CSS.supports("-webkit-text-security", "disc"))) { box.querySelector("#cbPw1").type = "password"; box.querySelector("#cbPw2").type = "password"; } } catch (e) {}
     modal.appendChild(box);
     modal.addEventListener("click", function (e) { if (e.target === modal) modal.style.display = "none"; });
     document.body.appendChild(modal);
@@ -230,8 +231,8 @@
     box.querySelectorAll("button[data-eye]").forEach(function (b) {
       b.onclick = function () {
         var inp = box.querySelector("#" + b.getAttribute("data-eye")); if (!inp) return;
-        var show = inp.type === "password";
-        inp.type = show ? "text" : "password";
+        var show = b.getAttribute("aria-pressed") !== "true";
+        if (inp.type === "password") { inp.type = show ? "text" : "password"; } else { inp.style.webkitTextSecurity = show ? "none" : "disc"; inp.style.textSecurity = show ? "none" : "disc"; }
         b.style.color = show ? "#60a5fa" : "#9aa9c2";
         b.title = show ? "Sifreyi gizle" : "Sifreyi goster";
         b.setAttribute("aria-label", b.title);
@@ -269,7 +270,7 @@
       var r = await doBackup(p1, key, function (p, t) { st.textContent = t + " (" + p + "%)"; });
       box.querySelector("#cbPw1").value = ""; box.querySelector("#cbPw2").value = ""; box.querySelectorAll("button[data-eye]").forEach(function (b) { var inp = box.querySelector("#" + b.getAttribute("data-eye")); if (inp) inp.type = "password"; b.innerHTML = EYE_ON; b.style.color = "#9aa9c2"; });
       st.textContent = r && r.ok ? "Yedek tamamlandi." : "Yedek durumu: " + JSON.stringify(r);
-    } catch (e) { var m0 = String((e && e.message) || e); st.textContent = m0 === "HTTP_400" ? "Hata: telefon numarasi eksik/gecersiz (400)." : "Hata: " + m0; }
+    } catch (e) { var m0 = String((e && e.message) || e); st.textContent = m0.indexOf("HTTP_400") === 0 ? "Hata: telefon numarasi eksik/gecersiz (400)." : "Hata: " + m0; }
   }
   async function restoreUi() {
     var pw = prompt("Yedek sifrenizi girin:");

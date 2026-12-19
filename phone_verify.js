@@ -106,7 +106,7 @@
     ov.style.cssText = "position:fixed;inset:0;z-index:99990;background:#0b1220;color:#e6edf7;display:flex;align-items:center;justify-content:center;padding:18px;overflow:auto";
     ov.innerHTML = '<div style="max-width:420px;width:100%;background:#131c2e;border:1px solid #233149;border-radius:14px;padding:18px">' +
       '<h2 style="margin:0 0 6px;font-size:18px">Telefon dogrulama</h2>' +
-      '<p id="pvMsg" style="margin:0 0 12px;font-size:14px;line-height:1.5">Lutfen web sitesinden QR kodu okutun.</p>' +
+      '<p id="pvMsg" style="margin:0 0 12px;font-size:14px;line-height:1.5">Telefon dogrulamasi icin QR kod gerekli. Bilgisayarda (veya baska bir cihazda) sitedeki <b>qr.html</b> sayfasini ayni hesapla acin, ekrandaki QR kodu asagidaki dugmeyle okutun.</p>' +
       '<div id="pvStep1"><button id="pvScanBtn" style="width:100%;padding:12px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-weight:600;font-size:15px">QR Kodu Okut</button></div>' +
       '<div id="pvCam" style="display:none;margin-top:10px"><video id="pvVideo" playsinline muted style="width:100%;border-radius:10px;background:#000"></video><button id="pvRetry" style="margin-top:8px;width:100%;padding:10px;border:0;border-radius:10px;background:#334155;color:#fff">Tekrar Dene</button></div>' +
       '<div id="pvSim" style="display:none;margin-top:10px"></div>' +
@@ -211,7 +211,32 @@
     document.addEventListener("DOMContentLoaded", function () { try { mo.observe(document.body, { childList: true, subtree: true }); } catch (e) {} });
   } catch (e) {}
 
-  window.P2PPhone = { normPhone: normPhone, deviceKey: deviceKey, boot: boot, overlay: overlay, verified: function () { return kvGet("verified"); }, bind: bind, _fn: fn };
+  /* ---------- Ana sayfa: "QR ile dogrula" dugmesi ---------- */
+  var QR_ICO = '<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="currentColor"><path d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm8-2h2v2h-2v-2zm2 2h2v2h-2v-2zm2-2h2v2h-2v-2zm-1 2h2v2h-2v-2zm1 2h2v2h-2v-2zm-4 2h2v2h-2v-2zm4 0h2v2h-2v-2z"/></svg>';
+  async function openVerify() {
+    try {
+      var v = await kvGet("verified");
+      if (v && v.phone) { try { if (window.toast) toast("Telefon zaten dogrulandi", "ok"); } catch (e) {} return; }
+      var cp = await profile();
+      if (cp && cp.role === "admin") { try { if (window.toast) toast("Admin hesabi dogrulamadan muaf", "ok"); } catch (e) {} return; }
+      var o = overlay(); o.style.display = "flex";
+      show("#pvStep1", true); show("#pvCam", false); show("#pvManual", false); show("#pvSim", false); err("");
+      msg("Telefon dogrulamasi icin QR kod gerekli. Bilgisayarda (veya baska bir cihazda) sitedeki qr.html sayfasini ayni hesapla acin, ekrandaki QR kodu asagidaki dugmeyle okutun.");
+    } catch (e) {}
+  }
+  function addQrButton() {
+    if (document.getElementById("pvQrBtn")) return;
+    var host = document.querySelector(".side-head .side-actions") || document.querySelector(".side-head");
+    if (!host) return;
+    var b = document.createElement("button");
+    b.id = "pvQrBtn"; b.className = "icon-btn"; b.title = "QR ile dogrula"; b.setAttribute("aria-label", "QR ile dogrula");
+    b.innerHTML = QR_ICO; b.style.cssText = "display:inline-flex;align-items:center;justify-content:center";
+    b.onclick = openVerify;
+    host.appendChild(b);
+  }
+  try { setInterval(addQrButton, 2000); document.addEventListener("DOMContentLoaded", addQrButton); } catch (e) {}
+
+  window.P2PPhone = { openVerify: openVerify, normPhone: normPhone, deviceKey: deviceKey, boot: boot, overlay: overlay, verified: function () { return kvGet("verified"); }, bind: bind, _fn: fn };
   var __pvTrying = false;
   setInterval(function () {
     if (__pvTrying || window.__pvBooted) return;
