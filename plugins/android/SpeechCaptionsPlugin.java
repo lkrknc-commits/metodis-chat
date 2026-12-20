@@ -12,6 +12,7 @@ import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.speech.RecognitionListener;
 import android.speech.RecognitionSupport;
+import android.speech.RecognitionSupportCallback;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.util.Log;
@@ -166,7 +167,10 @@ public class SpeechCaptionsPlugin extends Plugin {
             }
         };
         try {
-            recognizer.checkRecognitionSupport(recIntent, new SpeechRecognizer.RecognitionSupportCallback() {
+            java.util.concurrent.Executor ex = new java.util.concurrent.Executor() {
+                @Override public void execute(Runnable r) { handler.post(r); }
+            };
+            recognizer.checkRecognitionSupport(recIntent, ex, new RecognitionSupportCallback() {
                 @Override public void onSupportResult(RecognitionSupport support) {
                     boolean have = false;
                     try {
