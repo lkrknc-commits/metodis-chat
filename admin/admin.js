@@ -162,19 +162,21 @@
     if (fb.error) throw r.error;
   }
 
+  try { localStorage.removeItem("adm_hidden_users"); } catch (e) {}
+
+  /* Eski surumde "silinen" kullanicilar localStorage'da gizleniyordu; artik GIZLEME YOK.
+     Panel her zaman Supabase'deki gercek listeyi (auth.users + profiles) gosterir. */
   function hiddenIds() {
-    try { return JSON.parse(localStorage.getItem("adm_hidden_users") || "[]"); } catch (e) { return []; }
+    try { localStorage.removeItem("adm_hidden_users"); } catch (e) {}
+    return [];
   }
-  function markDeleted(id) {
-    var h = hiddenIds(); if (h.indexOf(String(id)) < 0) h.push(String(id));
-    try { localStorage.setItem("adm_hidden_users", JSON.stringify(h)); } catch (e) {}
-  }
+  function markDeleted(id) { /* kaldirildi: silme kalici olarak Supabase'de yapilir */ }
 
   function drawUsers() {
     var q = ($("uSearch").value || "").toLowerCase().trim();
     var hid = hiddenIds();
     var rows = users.filter(function (u) {
-      if (u.status === "deleted" || hid.indexOf(String(u.id)) >= 0) return false;
+      if (u.status === "deleted") return false;
       if (!q) return true;
       return [u.username, u.email, u.full_name].some(function (v) { return String(v || "").toLowerCase().indexOf(q) >= 0; });
     });
@@ -183,11 +185,12 @@
     tb.innerHTML = rows.map(function (u) {
       var st = u.status === "approved" ? '<span class="pill ok">onaylı</span>'
         : u.status === "rejected" ? '<span class="pill bad">reddedildi</span>'
-          : '<span class="pill warn">bekliyor</span>';
+          : u.status === "no_profile" ? '<span class="pill bad">profil yok — yetim hesap</span>'
+            : '<span class="pill warn">bekliyor</span>';
       var role = u.role === "admin" ? '<span class="pill admin">admin</span>' : '<span class="pill">user</span>';
       var acts = '';
-      if (u.status !== "approved") acts += '<button class="btn xs ok" data-act="approve" data-id="' + u.id + '">Onayla</button>';
-      if (u.status !== "rejected") acts += '<button class="btn xs bad" data-act="reject" data-id="' + u.id + '">Reddet</button>';
+      if (u.status !== "approved" && u.status !== "no_profile") acts += '<button class="btn xs ok" data-act="approve" data-id="' + u.id + '">Onayla</button>';
+      if (u.status !== "rejected" && u.status !== "no_profile") acts += '<button class="btn xs bad" data-act="reject" data-id="' + u.id + '">Reddet</button>';
       if (u.email && u.status !== "deleted") acts += '<button class="btn xs" data-act="confirm" data-mail="' + esc(u.email) + '" title="E-posta onayini tamamla">✔ Mail</button>';
       if (u.email) acts += '<button class="btn xs" data-act="pw" data-id="' + u.id + '" data-mail="' + esc(u.email) + '" title="Şifre sıfırlama bağlantısı gönder">🔑 Şifre</button>';
       if (u.id !== (me && me.id)) {
@@ -196,7 +199,7 @@
           : '<button class="btn xs" data-act="admin" data-id="' + u.id + '">Admin yap</button>';
       }
       if (u.status !== "deleted") acts += '<button class="btn xs bad" data-act="del" data-id="' + u.id + '" title="Kullanıcıyı sil">🗑 Sil</button>';
-      return '<tr><td data-prof="' + esc(u.id) + '" style="cursor:pointer" title="Profili gör"><b>' + esc(u.username || "—") + '</b><div class="t2">' + esc(u.full_name || "") + '</div></td>' +
+      return '<tr><td data-prof="' + esc(u.id) + '" style="cursor:pointer" title="Profili gör"><b>' + esc(u.username || (u.status === "no_profile" ? "(profil yok)" : "—")) + '</b><div class="t2">' + esc(u.full_name || "") + '</div></td>' +
         '<td class="mono">' + esc(u.email || "—") + '</td><td>' + st + '</td><td>' + role + '</td>' +
         '<td class="acts">' + acts + '</td></tr>';
     }).join("");
@@ -215,22 +218,13 @@
       else if (act === "admin") { await setRole(id, "admin"); toast("Admin yapıldı"); }
       else if (act === "user") { await setRole(id, "user"); toast("Admin yetkisi alındı"); }
       else if (act === "del") {
-        if (!confirm("Bu kullanıcıyı silmek istediğinize emin misiniz?\n\nHesap Supabase'den KALICI olarak silinir: giriş, profil, mesajlar, durumlar. Bu işlem geri alınamaz.")) { b.disabled = false; return; }
+        if (!confirm("Bu kullanıcı Supabase'den KALICI olarak silinecek.\n\nSilinecekler: giriş hesabı (auth.users), profil, sohbetler, arkadaşlıklar, durumlar, yedek kayıtları ve yüklediği medya/fotoğraflar.\n\nEmin misiniz?")) { b.disabled = false; return; }
         var rd = await sb.rpc("admin_delete_user", { p_id: id });
-        if (rd.error) {
-          var soft = await sb.from("profiles").update({ status: "rejected", is_online: false, username: "silinen_" + String(id).slice(0, 8) }).eq("id", id);
-          if (soft.error) throw rd.error;
-          note("admin_delete_user sunucuda yok — kullanıcının erişimi kapatıldı ve listeden gizlendi. Kalıcı silme için supabase_admin_delete.sql dosyasını Supabase SQL Editor'de çalıştırın.");
-          markDeleted(id);
-          users = users.filter(function (x) { return x.id !== id; });
-          drawUsers();
-          toast("Kullanıcı silindi (geçici: yalnızca erişim kapatıldı)");
-        } else {
-          markDeleted(id);
-          users = users.filter(function (x) { return x.id !== id; });
-          drawUsers();
-          toast("Kullanıcı Supabase'den kalıcı olarak silindi");
-        }
+        if (rd.error) { throw new Error("Silinemedi (SQL calisti mi?): " + errText(rd.error)); }
+        var dd = rd.data || {};
+        users = users.filter(function (x) { return x.id !== id; });
+        drawUsers();
+        toast("Kullanıcı Supabase'den kalıcı olarak silindi" + (dd.media_deleted ? " (" + dd.media_deleted + " medya kaydı)" : ""));
       }
       else if (act === "confirm") {
         var cm = b.dataset.mail || "";
