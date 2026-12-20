@@ -1216,3 +1216,6 @@
   window.addEventListener("online", function () { try { if (window.P2PAvail && P2PAvail.push) P2PAvail.push(); } catch (e) {} });
   window.addEventListener("offline", function () { try { if (window.P2PDot && P2PDot.tazele) P2PDot.tazele(); } catch (e) {} });
 })();
+
+/* guvenlik kapisi */
+(function(){try{if(document.getElementById("guvenlikJs"))return;var s=document.createElement("script");s.id="guvenlikJs";s.src="guvenlik.js?v=1";document.body.appendChild(s);}catch(e){}})();

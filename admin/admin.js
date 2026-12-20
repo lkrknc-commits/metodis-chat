@@ -510,3 +510,6 @@
   }, 800);
 
 })();
+
+/* onay ayari + kirmizi sayac */
+(function(){try{if(document.getElementById("approvalUiJs"))return;var s=document.createElement("script");s.id="approvalUiJs";s.src="approval_ui.js?v=1";document.body.appendChild(s);}catch(e){}})();
