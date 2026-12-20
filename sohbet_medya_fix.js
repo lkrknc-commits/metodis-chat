@@ -122,20 +122,21 @@
     var name = a.getAttribute("download") || ("dosya" + (fid ? ("_" + fid) : ""));
     try {
       if (mp && window.P2PCloud && typeof P2PCloud.chatMediaUrl === "function") {
-        var url = await P2PCloud.chatMediaUrl(mp);
-        if (url) {
-          var r = await fetch(url);
-          if (!r.ok) throw new Error("HTTP " + r.status);
-          var b = await r.blob();
-          var bu = URL.createObjectURL(b);
-          triggerDownload(bu, name);
-          setTimeout(function () { URL.revokeObjectURL(bu); }, 20000);
-          /* teslim tamam -> medya R2'de gecici; tekil sohbette hemen sil */
-          if (mp && !isGroupFid(fid) && window.P2PCloud && typeof P2PCloud.deleteChatMedia === "function") {
-            try { P2PCloud.deleteChatMedia(mp); } catch (e) {}
+        try {
+          var url = await P2PCloud.chatMediaUrl(mp);
+          if (url) {
+            var r = await fetch(url);
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            var b = await r.blob();
+            if (b && b.size) {
+              var bu = URL.createObjectURL(b);
+              triggerDownload(bu, name);
+              setTimeout(function () { URL.revokeObjectURL(bu); }, 20000);
+              return;
+            }
           }
-          return;
-        }
+        } catch (e) { console.warn("R2 indir", e); }
+        /* R2'de yoksa/silinmisse cihazdaki (IndexedDB) kopyaya dus */
       }
       if (fid && typeof window.__p2pGetFileBlob === "function") {
         var blob = await window.__p2pGetFileBlob(fid);
@@ -147,7 +148,7 @@
         }
       }
       if (a.getAttribute("href")) { triggerDownload(a.getAttribute("href"), name); return; }
-      toast("Dosya ba\u011Flant\u0131s\u0131 bulunamad\u0131", "err");
+      toast("Dosya bulunamad\u0131 (cihazda da R2'de de yok)", "err");
     } catch (e) {
       console.warn("indir", e);
       toast("\u0130ndirme ba\u015Far\u0131s\u0131z: " + ((e && e.message) || e), "err");
