@@ -73,13 +73,17 @@
     var s = document.createElement("style");
     s.id = "qrLoginCss";
     s.textContent = [
-      "#qrDesk{position:fixed;right:16px;bottom:16px;z-index:9991;width:262px;background:#121b2b;border:1px solid rgba(120,150,200,.3);border-radius:16px;padding:14px;color:#e9eef7;box-shadow:0 18px 50px rgba(0,0,0,.55);font:13px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}",
-      "#qrDesk .qrd-t{font-weight:700;font-size:14px;margin-bottom:2px}",
-      "#qrDesk .qrd-sub{color:#93a4bd;font-size:11.5px;margin-bottom:9px}",
-      "#qrDesk .qrd-box{background:#fff;border-radius:10px;padding:8px;display:flex;align-items:center;justify-content:center;min-height:120px}",
+      "#qrDesk{position:fixed;inset:0;z-index:9992;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(3,7,15,.84);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);font:13px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}",
+      "#qrDesk .qrd-card{width:100%;max-width:400px;max-height:calc(100% - 16px);overflow:auto;background:#121b2b;border:1px solid rgba(120,150,200,.32);border-radius:22px;padding:24px 22px 18px;color:#e9eef7;text-align:center;box-shadow:0 28px 80px rgba(0,0,0,.65)}",
+      "#qrDesk .qrd-ic{font-size:30px;line-height:1;margin-bottom:10px}",
+      "#qrDesk .qrd-t{font-weight:800;font-size:18px;line-height:1.3;margin-bottom:8px}",
+      "#qrDesk .qrd-sub{color:#93a4bd;font-size:13px;margin-bottom:16px}",
+      "#qrDesk .qrd-box{background:#fff;border-radius:14px;padding:12px;display:flex;align-items:center;justify-content:center;margin:0 auto;width:264px;max-width:100%;min-height:200px}",
       "#qrDesk .qrd-box img,#qrDesk .qrd-box canvas{display:block;max-width:100%}",
-      "#qrDesk .qrd-st{color:#bcd8f7;font-size:11.5px;margin-top:8px;min-height:16px;text-align:center}",
-      "#qrDesk .qrd-btn{width:100%;margin-top:8px;padding:8px;border-radius:10px;border:1px solid rgba(120,150,200,.35);background:#1a2536;color:#e9eef7;font:600 12px system-ui,sans-serif;cursor:pointer}",
+      "#qrDesk .qrd-st{color:#bcd8f7;font-size:12.5px;margin-top:12px;min-height:18px}",
+      "#qrDesk .qrd-btn{width:100%;margin-top:12px;padding:11px;border-radius:12px;border:1px solid rgba(120,150,200,.35);background:#1a2536;color:#e9eef7;font:600 13px system-ui,sans-serif;cursor:pointer}",
+      "#qrDesk .qrd-link{display:block;width:100%;margin-top:10px;padding:8px;background:transparent;border:0;color:#8fb4e8;font:600 12.5px system-ui,sans-serif;cursor:pointer;text-decoration:underline}",
+      "#qrMini{position:fixed;right:16px;bottom:16px;z-index:9991;padding:10px 14px;border-radius:999px;border:1px solid rgba(120,150,200,.35);background:#162234;color:#dbe7f7;font:700 12.5px system-ui,sans-serif;cursor:pointer;box-shadow:0 10px 30px rgba(0,0,0,.45)}",
       "#qrScanWrap{position:fixed;inset:0;z-index:10050;background:#05080f;display:flex;flex-direction:column;color:#e9eef7;font:14px/1.45 system-ui,sans-serif}",
       "#qrScanWrap .qrs-head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;background:#0d1522;border-bottom:1px solid rgba(120,150,200,.2)}",
       "#qrScanWrap .qrs-head b{font-size:15px}",
@@ -154,27 +158,40 @@
     if (!p) {
       p = document.createElement("div");
       p.id = "qrDesk";
-      p.innerHTML = '<div class="qrd-t">\uD83D\uDCF1 Telefonla giris</div>' +
-        '<div class="qrd-sub">Telefonda ustteki <b>QR</b> simgesine basip bu kodu okutun. Hesabiniz bu ekranda acilir.</div>' +
+      p.innerHTML = '<div class="qrd-card">' +
+        '<div class="qrd-ic">\uD83D\uDCF1</div>' +
+        '<div class="qrd-t">Uygulamanızı telefondan QR kodunu okutarak açın</div>' +
+        '<div class="qrd-sub">Telefondaki uygulamada üstteki <b>QR</b> simgesine basıp bu kodu okutun. Hesabınız bu ekranda açılır.</div>' +
         '<div id="qrDeskBox" class="qrd-box"></div>' +
         '<div id="qrDeskSt" class="qrd-st">QR bekleniyor...</div>' +
-        '<button type="button" id="qrDeskRef" class="qrd-btn">Yeni kod</button>';
+        '<button type="button" id="qrDeskRef" class="qrd-btn">Yeni kod</button>' +
+        '<button type="button" id="qrDeskMail" class="qrd-link">E-posta / şifre ile giriş yap</button>' +
+        '</div>';
       document.body.appendChild(p);
-      document.getElementById("qrDeskRef").onclick = function () { startDesk(); };
+      var rf = document.getElementById("qrDeskRef"); if (rf) rf.onclick = function () { startDesk(); };
+      var ml = document.getElementById("qrDeskMail"); if (ml) ml.onclick = function () { hideDesk(); showMini(); };
     }
     curCode = code8();
     var box = document.getElementById("qrDeskBox");
     if (box) {
       box.innerHTML = "";
       try {
-        if (window.QRCode) new window.QRCode(box, { text: PFX + curCode, width: 200, height: 200, correctLevel: window.QRCode.CorrectLevel.M });
+        if (window.QRCode) new window.QRCode(box, { text: PFX + curCode, width: 240, height: 240, correctLevel: window.QRCode.CorrectLevel.M });
         else box.textContent = PFX + curCode;
       } catch (e) { box.textContent = PFX + curCode; }
     }
     listenDesk();
     scheduleDesk();
   }
-  function hideDesk() { stopDesk(); var p = document.getElementById("qrDesk"); if (p) p.remove(); }
+  function hideDesk() { stopDesk(); var p = document.getElementById("qrDesk"); if (p) p.remove(); var m = document.getElementById("qrMini"); if (m) m.remove(); }
+  function showMini() {
+    if (document.getElementById("qrMini")) return;
+    var b = document.createElement("button");
+    b.type = "button"; b.id = "qrMini";
+    b.textContent = "\uD83D\uDCF1 QR ile giriş";
+    b.onclick = function () { var m = document.getElementById("qrMini"); if (m) m.remove(); startDesk(); };
+    document.body.appendChild(b);
+  }
 
   /* ---------- bilgisayar tarafi: açık oturum ajanı (kalp atışı + uzaktan kapatma) ---------- */
   var compCh = null, compCtl = null, compTimer = null, compSid = "";
@@ -244,8 +261,8 @@
     var ua = navigator.userAgent || "";
     var wide = (Math.max(window.innerWidth || 0, (window.screen && screen.width) || 0) >= 760) && !/Android|iPhone|iPad|iPod|Mobile/i.test(ua);
     var need = wide && !hasSession();
-    if (need && !document.getElementById("qrDesk")) startDesk();
-    if (!need && document.getElementById("qrDesk")) hideDesk();
+    if (need && !document.getElementById("qrDesk") && !document.getElementById("qrMini")) startDesk();
+    if (!need && (document.getElementById("qrDesk") || document.getElementById("qrMini"))) hideDesk();
   }
 
   /* ---------- telefon tarafi: acik bilgisayar oturumlari ---------- */

@@ -6,6 +6,8 @@
 <title>Metodis B2B Chat — İndir</title>
 <link rel="icon" href="../icons/icon-192.png">
 <link rel="apple-touch-icon" href="../icons/icon-192.png">
+<link rel="manifest" href="../manifest.json">
+<meta name="theme-color" content="#0b1220">
 <style>
 :root{--bg:#0b1018;--card:#141d2b;--line:rgba(120,150,200,.18);--tx:#e9eef7;--tx2:#93a4bd;--accent:#5ab0ff;--ok:#34d399;--warn:#fbbf24}
 *{box-sizing:border-box}html,body{margin:0}
@@ -40,6 +42,10 @@ ol li{margin:5px 0}
 .meta{color:var(--tx2);font-size:12px;margin-top:10px;line-height:1.5}
 .hidden{display:none!important}
 details summary{cursor:pointer;color:var(--tx2);font-size:12.5px;margin-top:10px;outline:none}
+/* bilgisayar karti yalnizca masaustunde gorunur */
+@media (hover:none) and (pointer:coarse){#desktop{display:none!important}}
+html.is-mobile #desktop{display:none!important}
+.done{background:rgba(52,211,153,.12);border:1px solid rgba(52,211,153,.35);color:#8ff0cc}
 </style>
 </head>
 <body>
@@ -81,11 +87,13 @@ details summary{cursor:pointer;color:var(--tx2);font-size:12.5px;margin-top:10px
       <div class="ic">💻</div>
       <div><h2>Bilgisayar</h2><div class="sm">Windows · macOS · Linux</div></div>
     </div>
-    <button class="big" id="pcBtn" type="button">Nasıl kurulur?</button>
+    <button class="big" id="pcBtn" type="button">Bilgisayara kur</button>
+    <div id="pcDone" class="note done hidden"></div>
     <ol id="pcSteps" class="hidden">
       <li>Siteyi <b>Chrome</b> veya <b>Edge</b> ile açın.</li>
-      <li>Adres çubuğunun sağındaki <b>⊕</b> (“Yükle” / “Install”) simgesine basın.</li>
-      <li>Kısayol masaüstüne eklenir; uygulama kendi penceresinde açılır.</li>
+      <li>Adres çubuğunun sağındaki <b>⊕</b> (“Yükle” / “Install”) simgesine basın ya da menüden <b>“Uygulamayı yükle”</b> seçin.</li>
+      <li>Açılan pencerede <b>“Masaüstü kısayolu oluştur”</b> işaretli olsun → <b>Kur</b>.</li>
+      <li>Masaüstünde <b>Metodis B2B Chat</b> simgesi oluşur; tıklayınca uygulama kendi penceresinde (tarayıcı çerçevesi olmadan) açılır.</li>
     </ol>
     <div class="note hidden" id="pcNote">macOS'ta Safari kullanıyorsanız: <b>Dosya → Dock'a Ekle</b>.</div>
     <div class="meta">Ayrı kurulum dosyası gerekmez — site güncellenince kısayolunuz da güncellenir.</div>
@@ -137,8 +145,47 @@ details summary{cursor:pointer;color:var(--tx2);font-size:12.5px;margin-top:10px
   }
 
   /* --- adım aç/kapa --- */
-  if ($("pcBtn")) $("pcBtn").onclick = function () { show("pcSteps"); show("pcNote"); };
   if ($("iosBtn")) $("iosBtn").onclick = function () { show("iosSteps"); };
+
+  /* --- masaustu: telefonlarda bilgisayar kartini gizle --- */
+  var mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") ||
+    (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent || "")) ||
+    ((window.matchMedia && matchMedia("(hover:none) and (pointer:coarse)").matches) && !(window.matchMedia && matchMedia("(any-pointer:fine)").matches));
+  if (mobile) { try { document.documentElement.classList.add("is-mobile"); } catch (e) {} }
+
+  /* --- masaustu: PWA kurulumu (masaustunde simge + kendi penceresinde uygulama) --- */
+  var deferredPrompt = null;
+  if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
+    try { navigator.serviceWorker.register("../sw.js", { scope: "../" }).catch(function () {}); } catch (e) {}
+  }
+  window.addEventListener("beforeinstallprompt", function (e) {
+    try { e.preventDefault(); } catch (er) {}
+    deferredPrompt = e;
+    var b = $("pcBtn"); if (b) b.textContent = "Bilgisayara kur — masaüstü simgesi";
+  });
+  window.addEventListener("appinstalled", function () {
+    deferredPrompt = null;
+    var b = $("pcBtn"); if (b) b.textContent = "Uygulama kuruldu";
+    var d = $("pcDone");
+    if (d) { d.textContent = "Uygulama kuruldu. Masaüstündeki \u201cMetodis B2B Chat\u201d simgesine tıklayarak açabilirsiniz."; d.classList.remove("hidden"); }
+  });
+  if ($("pcBtn")) $("pcBtn").onclick = function () {
+    var d = $("pcDone"); if (d) d.classList.add("hidden");
+    if (deferredPrompt) {
+      var p = deferredPrompt; deferredPrompt = null;
+      try {
+        p.prompt();
+        Promise.resolve(p.userChoice).then(function (c) {
+          if (c && c.outcome === "accepted") {
+            var b = $("pcBtn"); if (b) b.textContent = "Uygulama kuruldu";
+            if (d) { d.textContent = "Uygulama kuruluyor. Masaüstündeki \u201cMetodis B2B Chat\u201d simgesine tıklayarak açabilirsiniz."; d.classList.remove("hidden"); }
+          } else { show("pcSteps"); show("pcNote"); }
+        }).catch(function () { show("pcSteps"); show("pcNote"); });
+      } catch (e) { show("pcSteps"); show("pcNote"); }
+      return;
+    }
+    show("pcSteps"); show("pcNote");
+  };
 
   /* --- surum: once is_current, olmazsa en son yayinlanan --- */
   var APK_FIXED = "https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/app-release.apk";
