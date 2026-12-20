@@ -113,15 +113,23 @@
     var srvErr = r.error ? errText(r.error) : "";
     users = (!r.error && r.data && r.data.length) ? r.data : [];
     if (r.error || (!users.length && (d.total || 0) > 0)) {
-      var fb = await sb.from("profiles")
-        .select("id,username,full_name,status,role,is_online,last_seen,created_at")
-        .order("created_at", { ascending: false }).limit(500);
-      if (!fb.error && fb.data && fb.data.length) {
-        users = fb.data;
-        note("YEDEK YOL: liste profiles tablosundan okundu, e-posta bos. Sunucu hatasi -> " + (srvErr || "bos sonuc dondu"));
+      var vw = await sb.from("admin_users_view")
+        .select("id,email,username,full_name,status,role,is_online,last_seen,created_at")
+        .order("created_at", { ascending: false }).limit(1000);
+      if (!vw.error && vw.data && vw.data.length) {
+        users = vw.data;
+        note("YEDEK YOL: liste admin_users_view gorunumunden okundu (e-posta dahil). RPC hatasi -> " + (srvErr || "bos sonuc dondu"));
       } else {
-        note("Kullanıcı listesi alınamadı. RPC hatasi -> " + (srvErr || "yok") + " || tablo hatasi -> " + errText(fb.error));
-        users = [];
+        var fb = await sb.from("profiles")
+          .select("id,username,full_name,status,role,is_online,last_seen,created_at")
+          .order("created_at", { ascending: false }).limit(500);
+        if (!fb.error && fb.data && fb.data.length) {
+          users = fb.data;
+          note("YEDEK YOL: liste profiles tablosundan okundu, e-posta bos. RPC hatasi -> " + (srvErr || "bos sonuc dondu") + " || gorunum hatasi -> " + errText(vw.error));
+        } else {
+          note("Kullanıcı listesi alınamadı. RPC hatasi -> " + (srvErr || "yok") + " || gorunum hatasi -> " + errText(vw.error) + " || tablo hatasi -> " + errText(fb.error));
+          users = [];
+        }
       }
     } else { note(""); }
     drawUsers();
