@@ -203,7 +203,7 @@
     modal = mk("div", "position:fixed;inset:0;z-index:99980;background:rgba(3,7,18,.72);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto");
     modal.id = "p2pCloudModal";
     var box = mk("div", "max-width:420px;width:100%;background:#131c2e;border:1px solid #233149;border-radius:14px;padding:18px;color:#e6edf7;font-family:system-ui,sans-serif");
-    box.innerHTML = '<style>input[type=password]::-ms-reveal,input[type=password]::-ms-clear{display:none!important}</style>' + '<h2 style="margin:0 0 4px;font-size:18px">Bulut Yedekleme</h2>' +
+    box.innerHTML = '<style>input[type=password]::-ms-reveal,input[type=password]::-ms-clear{display:none!important}</style>' + '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px"><h2 style="margin:0 0 4px;font-size:18px">Bulut Yedekleme</h2><button type="button" id="cbX" aria-label="Kapat" title="Kapat" style="flex:0 0 auto;width:36px;height:36px;border:1px solid #2b3b57;border-radius:8px;background:#0e1626;color:#e6edf7;font-size:18px;line-height:1;cursor:pointer;padding:0">✕</button></div>' +
       '<p style="margin:0 0 12px;font-size:13px;color:#9aa9c2">Uçtan uca şifreli. Şifre cihazdan çıkmaz.</p>' +
       '<label style="display:block;font-size:13px;margin:8px 0 4px">Bilgilerimi buluta kaydet</label>' +
       '<select id="cbPeriod" style="width:100%;padding:10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff"><option value="hourly">Her saat</option><option value="daily">Her gun</option><option value="weekly">Her hafta</option><option value="yearly">Yilda bir</option></select>' +
@@ -223,6 +223,7 @@
       '<p id="cbState" style="font-size:12px;color:#9aa9c2;margin:10px 0 0"></p>';
     try { if (!(window.CSS && CSS.supports && CSS.supports("-webkit-text-security", "disc"))) { box.querySelector("#cbPw1").type = "password"; box.querySelector("#cbPw2").type = "password"; } } catch (e) {}
     modal.appendChild(box);
+    try { var _x = box.querySelector("#cbX"); if (_x) _x.onclick = function(){ try { modal.style.display = "none"; } catch(e){} }; } catch (e) {}
     modal.addEventListener("click", function (e) { if (e.target === modal) modal.style.display = "none"; });
     document.body.appendChild(modal);
     box.querySelector("#cbCancel").onclick = function () { modal.style.display = "none"; };

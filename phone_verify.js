@@ -69,10 +69,19 @@
     } catch (e) { return null; }
   }
 
+  function withTimeout(pr, ms) {
+    return new Promise(function (res) {
+      var done = false;
+      var t = setTimeout(function () { if (!done) { done = true; res(null); } }, ms || 6000);
+      try { Promise.resolve(pr).then(function (v) { if (!done) { done = true; clearTimeout(t); res(v); } }, function () { if (!done) { done = true; clearTimeout(t); res(null); } }); }
+      catch (e) { if (!done) { done = true; clearTimeout(t); res(null); } }
+    });
+  }
   async function readSim() {
     var p = capPlugin(); if (!p || !p.getSimNumbers) return { numbers: [], note: "native_yok" };
     try {
-      var r = await p.getSimNumbers();
+      var r = await withTimeout(p.getSimNumbers(), 8000);
+      if (!r) return { numbers: [], note: "timeout" };
       var arr = (r && r.numbers) || [];
       var out = []; arr.forEach(function (x) { var n = normPhone(typeof x === "string" ? x : (x && x.number) || ""); if (n && n.length > 6 && out.indexOf(n) < 0) out.push(n); });
       return { numbers: out };
@@ -80,21 +89,22 @@
   }
   async function readHint() {
     var p = capPlugin(); if (!p || !p.getPhoneNumberHint) return "";
-    try { var r = await p.getPhoneNumberHint(); var n = normPhone((r && r.number) || ""); return n.length > 6 ? n : ""; } catch (e) { return ""; }
+    try {
+      var r = await withTimeout(p.getPhoneNumberHint(), 45000);
+      var n = normPhone((r && r.number) || "");
+      return n.length > 6 ? n : "";
+    } catch (e) { return ""; }
   }
 
-  function lockFields(phone) {
-    ["profPhone", "onboardPhone"].forEach(function (id) {
-      var el = document.getElementById(id); if (!el) return;
-      el.readOnly = true; el.setAttribute("readonly", "readonly"); el.setAttribute("disabled", "disabled");
-      if (phone) el.value = phone;
-      el.title = "Telefon numarasi dogrulandi ve kilitlendi";
-    });
-  }
-
-  function setProfilePhone(phone) {
-    try { var p = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); p.phone = phone; localStorage.setItem("p2p_profile_v2", JSON.stringify(p)); } catch (e) {}
-    lockFields(phone);
+  async function readSms() {
+    var p = capPlugin(); if (!p || !p.getSmsNumbers) return { numbers: [], note: "native_yok" };
+    try {
+      var r = await withTimeout(p.getSmsNumbers(), 12000);
+      if (!r) return { numbers: [], note: "timeout" };
+      var arr = (r && r.numbers) || [];
+      var out = []; arr.forEach(function (x) { var n = normPhone(typeof x === "string" ? x : (x && x.number) || ""); if (n && /^\+[1-9]\d{7,14}$/.test(n) && out.indexOf(n) < 0) out.push(n); });
+      return { numbers: out };
+    } catch (e) { return { numbers: [], note: String((e && e.message) || e) }; }
   }
 
   /* ---------- Arayuz: QR yok; numara cihazdan okunur veya bir kez elle girilir ---------- */
@@ -106,15 +116,22 @@
     ov.style.cssText = "position:fixed;inset:0;z-index:99990;background:#0b1220;color:#e6edf7;display:flex;align-items:center;justify-content:center;padding:18px;overflow:auto";
     ov.innerHTML = '<div style="max-width:420px;width:100%;background:#131c2e;border:1px solid #233149;border-radius:14px;padding:18px">' +
       '<h2 style="margin:0 0 6px;font-size:18px">Telefon numarasi</h2>' +
-      '<p id="pvMsg" style="margin:0 0 12px;font-size:14px;line-height:1.5">Telefon numaraniz hesabiniza kaydediliyor.</p>' +
+      '<p id="pvMsg" style="margin:0 0 12px;font-size:14px;line-height:1.5">Telefon numaraniz hesabiniza kaydediliyor. Numara cihazdan (SIM / Google / SMS) okunur; olmazsa elle girin.</p>' +
       '<input id="pvIn" inputmode="tel" placeholder="+90 5xx xxx xx xx" style="width:100%;padding:11px;border-radius:10px;border:1px solid #2b3b57;background:#0e1626;color:#fff;box-sizing:border-box;font-size:16px">' +
       '<button id="pvSave" style="margin-top:10px;width:100%;padding:12px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-weight:600;font-size:15px">Kaydet</button>' +
+      '<button id="pvAuto" style="margin-top:8px;width:100%;padding:11px;border:1px solid #2b3b57;border-radius:10px;background:#0e1626;color:#e6edf7;font-size:14px">Numarayi cihazdan oku</button>' +
       '<p id="pvErr" style="color:#f87171;font-size:13px;margin:10px 0 0"></p></div>';
     document.body.appendChild(ov);
     ov.querySelector("#pvSave").onclick = function () {
       var v = normPhone(ov.querySelector("#pvIn").value);
       if (!/^\+[1-9]\d{7,14}$/.test(v)) { err("Gecerli bir numara girin (or. +90 5xx xxx xx xx)."); return; }
       bind(v, "manual");
+    };
+    ov.querySelector("#pvAuto").onclick = async function () {
+      err(""); msg("Telefon numarasi cihazdan okunuyor...");
+      var a = await autoPhone();
+      if (a && a.phone) { ov.querySelector("#pvIn").value = a.phone; msg("Numara cihazdan okundu. Kaydediliyor..."); bind(a.phone, a.source); }
+      else { msg("Numara cihazdan okunamadi (SIM + SMS). Elle girin."); err("Cihazdan okunamadi. Elle girin."); }
     };
     return ov;
   }
@@ -166,6 +183,8 @@
     if (h) return { phone: h, source: "hint" };
     var sim = await readSim();
     if (sim && sim.numbers && sim.numbers.length) return { phone: sim.numbers[0], source: "sim" };
+    var sms = await readSms();
+    if (sms && sms.numbers && sms.numbers.length) return { phone: sms.numbers[0], source: "sms" };
     return null;
   }
 
