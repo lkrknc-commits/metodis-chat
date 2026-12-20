@@ -1,6 +1,8 @@
-/* QR ile bilgisayara giris (t6)
+/* QR ile bilgisayara giris (t7)
    - Bilgisayar (giris ekrani): QR gosterir -> P2PWEB:<kod>
-   - Telefon: ana ekrandaki QR dugmesi kamerayi acar, kodu okur, oturumu gonderir
+   - Telefon: ana ekrandaki QR dugmesi kamerayi acar, kodu okur, oturumu + telefonu gonderir
+   - Bilgisayar oturumu acik kaldigi sure boyunca telefonda QR dugmesinde kirmizi sayac gorunur;
+     dokununca bagli bilgisayar bilgisi + "oturumu kapat" sorusu acilir.
 */
 (function () {
   "use strict";
@@ -18,16 +20,30 @@
     if (!acCl) acCl = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: false, detectSessionInUrl: false } });
     return acCl;
   }
-  function hasSession() {
+  function lsGet(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function sessObj() {
     try {
       for (var k in localStorage) {
         if (/^sb-.*-auth-token$/.test(k)) {
-          var v = localStorage.getItem(k) || "";
-          if (v.indexOf("access_token") >= 0) return true;
+          var v = JSON.parse(localStorage.getItem(k) || "null");
+          if (v && v.access_token) return v;
         }
       }
     } catch (e) {}
-    return false;
+    return null;
+  }
+  function hasSession() { var s = sessObj(); return !!(s && s.access_token); }
+  function b64d(s) {
+    try {
+      s = String(s || "").replace(/-/g, "+").replace(/_/g, "/");
+      while (s.length % 4) s += "=";
+      return decodeURIComponent(escape(atob(s)));
+    } catch (e) { return ""; }
+  }
+  function uid() {
+    var s = sessObj(); if (!s || !s.access_token) return "";
+    try { var p = JSON.parse(b64d(s.access_token.split(".")[1])); return (p && p.sub) || ""; } catch (e) { return ""; }
   }
   function code8() {
     var a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", s = "";
@@ -35,6 +51,20 @@
     try { r = (window.crypto && crypto.getRandomValues) ? crypto.getRandomValues(new Uint8Array(8)) : null; } catch (e) {}
     for (var i = 0; i < 8; i++) s += a[(r ? r[i] : Math.floor(Math.random() * 256)) % a.length];
     return s;
+  }
+  function esc(t) { return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function deviceName() {
+    var ua = navigator.userAgent || "";
+    var os = /Windows/.test(ua) ? "Windows" : /Mac OS X|Macintosh/.test(ua) ? "Mac" : /Android/.test(ua) ? "Android" : /iPhone|iPad|iPod/.test(ua) ? "iPhone" : "Bilgisayar";
+    var br = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Tarayici";
+    return br + " \u00b7 " + os;
+  }
+  function timeAgo(t) {
+    var d = Math.max(0, Math.round((Date.now() - (t || Date.now())) / 1000));
+    if (d < 60) return "az once";
+    var m = Math.round(d / 60); if (m < 60) return m + " dk once";
+    var h = Math.round(m / 60); if (h < 24) return h + " sa once";
+    return Math.round(h / 24) + " gun once";
   }
 
   /* ---------- stil ---------- */
@@ -56,12 +86,25 @@
       "#qrScanWrap #qrScanX{width:38px;height:38px;border-radius:12px;border:1px solid rgba(120,150,200,.3);background:#1a2536;color:#e9eef7;font-size:16px;cursor:pointer}",
       "#qrScanWrap .qrs-view{flex:1;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#000}",
       "#qrScanWrap video{width:100%;height:100%;object-fit:cover}",
-      "#qrScanWrap .qrs-st{padding:12px 16px;text-align:center;color:#bcd8f7;font-size:13px;background:#0d1522;border-top:1px solid rgba(120,150,200,.2)}"
+      "#qrScanWrap .qrs-st{padding:12px 16px;text-align:center;color:#bcd8f7;font-size:13px;background:#0d1522;border-top:1px solid rgba(120,150,200,.2)}",
+      "#myQrBtn{position:relative!important;overflow:visible!important}",
+      "#qrDeskBadge{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 4px;border-radius:999px;background:#ef4444;color:#fff;font:700 11px/18px system-ui,-apple-system,sans-serif;text-align:center;box-shadow:0 0 0 2px #0b1220;pointer-events:none;z-index:6}",
+      "#qrSessPop{position:fixed;inset:0;z-index:10060;background:rgba(3,7,15,.72);display:flex;align-items:center;justify-content:center;padding:18px;font:14px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}",
+      "#qrSessPop .qsp-card{width:100%;max-width:380px;background:#131c2e;border:1px solid #2a3a55;border-radius:16px;padding:18px;color:#e9eef7;box-shadow:0 22px 60px rgba(0,0,0,.6)}",
+      "#qrSessPop h3{margin:0 0 12px;font-size:17px}",
+      "#qrSessPop .qsp-row{background:#0e1626;border:1px solid #233149;border-radius:12px;padding:11px 12px;margin-bottom:10px}",
+      "#qrSessPop .qsp-dev{font-weight:700;font-size:14px;color:#dbe7f7}",
+      "#qrSessPop .qsp-meta{font-size:12px;color:#93a4bd;margin-top:3px}",
+      "#qrSessPop .qsp-q{margin:12px 0 14px;font-size:14px;color:#e9eef7}",
+      "#qrSessPop .qsp-btns{display:flex;gap:10px}",
+      "#qrSessPop button{flex:1;padding:12px;border-radius:10px;border:0;font:700 14px system-ui,sans-serif;cursor:pointer}",
+      "#qrSessPop .qsp-yes{background:#dc2626;color:#fff}",
+      "#qrSessPop .qsp-no{background:#1a2536;color:#e9eef7;border:1px solid #33476a}"
     ].join("");
     document.head.appendChild(s);
   }
 
-  /* ---------- bilgisayar tarafi ---------- */
+  /* ---------- bilgisayar tarafi: QR kart ---------- */
   var curCode = "", ch = null, timer = null;
   function setSt(t) { var e = document.getElementById("qrDeskSt"); if (e) e.textContent = t; }
   function stopDesk() {
@@ -76,12 +119,17 @@
       var p = (m && m.payload) || {};
       if (p.code !== curCode || !p.access_token) return;
       setSt("Oturum alindi, aciliyor...");
-      applySession(p.access_token, p.refresh_token);
+      applySession(p);
     });
     try { ch.subscribe(function (st) { if (st === "SUBSCRIBED" && document.getElementById("qrDesk") && !/alindi|aciliyor/.test((document.getElementById("qrDeskSt") || {}).textContent || "")) setSt("QR bekleniyor..."); }); } catch (e) {}
   }
-  function applySession(at, rtok) {
-    authClient().auth.setSession({ access_token: at, refresh_token: rtok || at }).then(function (r) {
+  function applySession(p) {
+    /* Telefondan gelen oturum + telefon numarasi + oturum kimligi */
+    try {
+      if (p.phone) localStorage.setItem("p2p_qr_phone", String(p.phone));
+      lsSet("p2p_qr_comp", { sid: p.sid || ("S" + code8()), at: Date.now(), name: deviceName() });
+    } catch (e) {}
+    authClient().auth.setSession({ access_token: p.access_token, refresh_token: p.refresh_token || p.access_token }).then(function (r) {
       if (r && r.error) { setSt("Oturum alinamadi: " + r.error.message); return; }
       setSt("Giris yapildi, yukleniyor...");
       setTimeout(function () { location.reload(); }, 500);
@@ -127,6 +175,70 @@
     scheduleDesk();
   }
   function hideDesk() { stopDesk(); var p = document.getElementById("qrDesk"); if (p) p.remove(); }
+
+  /* ---------- bilgisayar tarafi: açık oturum ajanı (kalp atışı + uzaktan kapatma) ---------- */
+  var compCh = null, compCtl = null, compTimer = null, compSid = "";
+  function compInfo() { return lsGet("p2p_qr_comp", null); }
+  function compAlive() {
+    var cs = compInfo(); if (!cs || !cs.sid || !compCh) return;
+    try { compCh.send({ type: "broadcast", event: "alive", payload: { sid: cs.sid, at: cs.at || Date.now(), name: cs.name || deviceName(), uid: uid() } }); } catch (e) {}
+  }
+  function compBye() {
+    var cs = compInfo(); if (!cs || !cs.sid || !compCh) return;
+    try { compCh.send({ type: "broadcast", event: "bye", payload: { sid: cs.sid } }); } catch (e) {}
+  }
+  function stopCompAgent() {
+    if (compTimer) { clearInterval(compTimer); compTimer = null; }
+    try { if (compCh) rtc().removeChannel(compCh); } catch (e) {}
+    try { if (compCtl) rtc().removeChannel(compCtl); } catch (e) {}
+    compCh = null; compCtl = null; compSid = "";
+  }
+  function compLogout() {
+    var cs = compInfo();
+    try { if (cs && cs.sid && compCh) compBye(); } catch (e) {}
+    stopCompAgent();
+    try { localStorage.removeItem("p2p_qr_comp"); localStorage.removeItem("p2p_qr_phone"); } catch (e) {}
+    var fin = false;
+    function finish() {
+      if (fin) return; fin = true;
+      try {
+        for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k) localStorage.removeItem(k); }
+      } catch (e) {}
+      try { sessionStorage.clear(); } catch (e) {}
+      try { if (window.caches && caches.keys) caches.keys().then(function (ks) { (ks || []).forEach(function (k) { try { caches.delete(k); } catch (e) {} }); }); } catch (e) {}
+      try { if (window.indexedDB && indexedDB.databases) indexedDB.databases().then(function (dbs) { (dbs || []).forEach(function (d) { if (d && d.name) { try { indexedDB.deleteDatabase(d.name); } catch (e) {} } }); }); } catch (e) {}
+      setTimeout(function () { try { location.replace(location.origin + location.pathname + "?out=" + Date.now()); } catch (e) { location.reload(); } }, 500);
+    }
+    try {
+      var pr = authClient().auth.signOut({ scope: "local" });
+      Promise.resolve(pr).then(finish, finish);
+      setTimeout(finish, 1500);
+    } catch (e) { finish(); }
+  }
+  function compTick() {
+    if (!this || !window.supabase || !SB_KEY) {}
+    var cs = compInfo();
+    if (hasSession() && cs && cs.sid) {
+      if (compCh && compSid === cs.sid) return;
+      stopCompAgent();
+      var u = uid(); if (!u) return;
+      compSid = cs.sid;
+      var c = rtc();
+      compCh = c.channel("p2p_qr_pres_" + u, { config: { broadcast: { self: false } } });
+      compCh.on("broadcast", { event: "who" }, function () { compAlive(); });
+      try { compCh.subscribe(function (st) { if (st === "SUBSCRIBED") compAlive(); }); } catch (e) {}
+      compCtl = c.channel("p2p_qr_ctl_" + cs.sid, { config: { broadcast: { self: false } } });
+      compCtl.on("broadcast", { event: "logout" }, function () { compLogout(); });
+      try { compCtl.subscribe(); } catch (e) {}
+      if (compTimer) clearInterval(compTimer);
+      compTimer = setInterval(compAlive, 6000);
+    } else if (!hasSession() && cs) {
+      /* kullanici bilgisayarda kendisi cikis yapti */
+      try { compBye(); } catch (e) {}
+      stopCompAgent();
+      try { localStorage.removeItem("p2p_qr_comp"); localStorage.removeItem("p2p_qr_phone"); } catch (e) {}
+    }
+  }
   function deskTick() {
     if (!window.supabase || !SB_KEY) return;
     var ua = navigator.userAgent || "";
@@ -134,6 +246,132 @@
     var need = wide && !hasSession();
     if (need && !document.getElementById("qrDesk")) startDesk();
     if (!need && document.getElementById("qrDesk")) hideDesk();
+  }
+
+  /* ---------- telefon tarafi: acik bilgisayar oturumlari ---------- */
+  var phCh = null, phUid = "", phPing = null;
+  var PEERS = "p2p_qr_peers", ACK = "p2p_qr_ack";
+  function activePeers() {
+    var p = lsGet(PEERS, {}), now = Date.now(), out = [];
+    for (var sid in p) {
+      var x = p[sid]; if (!x) continue;
+      var seen = x.seen || x.at || 0;
+      if (now - seen < 45000) out.push({ sid: sid, at: x.at || seen, name: x.name || "Bilgisayar", seen: seen });
+    }
+    out.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    return out;
+  }
+  function prunePeers() {
+    var p = lsGet(PEERS, {}), now = Date.now(), chg = false;
+    for (var sid in p) { var seen = (p[sid] && (p[sid].seen || p[sid].at)) || 0; if (now - seen > 45000) { delete p[sid]; chg = true; } }
+    if (chg) { lsSet(PEERS, p); renderBadge(); }
+  }
+  function addPeer(sid, at, name) {
+    if (!sid) return;
+    var p = lsGet(PEERS, {}), prev = p[sid] || {};
+    p[sid] = { at: at || prev.at || Date.now(), name: name || prev.name || "Bilgisayar", seen: Date.now() };
+    lsSet(PEERS, p);
+    renderBadge();
+  }
+  function renderBadge() {
+    var btn = document.getElementById("myQrBtn"); if (!btn) return;
+    var list = activePeers(), ack = lsGet(ACK, []), n = 0;
+    list.forEach(function (x) { if (ack.indexOf(x.sid) < 0) n++; });
+    var b = document.getElementById("qrDeskBadge");
+    if (!n) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement("span"); b.id = "qrDeskBadge"; btn.appendChild(b); }
+    b.textContent = String(n);
+  }
+  function ensurePhoneAgent() {
+    if (!hasSession()) {
+      if (phCh) { try { rtc().removeChannel(phCh); } catch (e) {} phCh = null; phUid = ""; }
+      if (phPing) { clearInterval(phPing); phPing = null; }
+      return;
+    }
+    var u = uid(); if (!u) return;
+    if (phCh && phUid === u) return;
+    if (phCh) { try { rtc().removeChannel(phCh); } catch (e) {} }
+    if (phPing) { clearInterval(phPing); phPing = null; }
+    phUid = u;
+    var c = rtc();
+    phCh = c.channel("p2p_qr_pres_" + u, { config: { broadcast: { self: false } } });
+    phCh.on("broadcast", { event: "alive" }, function (m) {
+      var p = (m && m.payload) || {};
+      if (!p.sid) return;
+      addPeer(p.sid, p.at, p.name);
+    });
+    phCh.on("broadcast", { event: "bye" }, function (m) {
+      var p = (m && m.payload) || {}; if (!p.sid) return;
+      var peers = lsGet(PEERS, {}); delete peers[p.sid]; lsSet(PEERS, peers); renderBadge();
+    });
+    function ping() {
+      try { if (phCh) phCh.send({ type: "broadcast", event: "who", payload: {} }); } catch (e) {}
+    }
+    try { phCh.subscribe(function (st) { if (st === "SUBSCRIBED") ping(); }); } catch (e) {}
+    phPing = setInterval(ping, 9000);
+  }
+
+  /* ---------- telefon tarafi: oturum penceresi ---------- */
+  var pop = null;
+  function closePopup() { if (pop) { try { pop.remove(); } catch (e) {} pop = null; } }
+  function openSessionPopup() {
+    var list = activePeers(); if (!list.length) return false;
+    var ack = lsGet(ACK, []);
+    list.forEach(function (x) { if (ack.indexOf(x.sid) < 0) ack.push(x.sid); });
+    lsSet(ACK, ack);
+    renderBadge();
+    if (pop) { try { pop.remove(); } catch (e) {} pop = null; }
+    pop = document.createElement("div");
+    pop.id = "qrSessPop";
+    var rows = list.map(function (x) {
+      var saat = ""; try { saat = new Date(x.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); } catch (e) {}
+      return '<div class="qsp-row"><div class="qsp-dev">\uD83D\uDCBB ' + esc(x.name) + '</div>' +
+        '<div class="qsp-meta">' + (saat ? "Acilis: " + esc(saat) + " \u00b7 " : "") + esc(timeAgo(x.at)) + ' acik</div></div>';
+    }).join("");
+    pop.innerHTML = '<div class="qsp-card"><h3>Bagli bilgisayar</h3>' + rows +
+      '<p class="qsp-q">Bilgisayardaki oturumu kapatmak ister misiniz?</p>' +
+      '<div class="qsp-btns"><button type="button" id="qspYes" class="qsp-yes">Evet</button><button type="button" id="qspNo" class="qsp-no">Hayir</button></div></div>';
+    document.body.appendChild(pop);
+    pop.addEventListener("click", function (e) { if (e.target === pop) closePopup(); });
+    pop.querySelector("#qspNo").onclick = function () { closePopup(); renderBadge(); };
+    pop.querySelector("#qspYes").onclick = function () { logoutPeers(list); };
+    return true;
+  }
+  function logoutPeers(list) {
+    var q = pop ? pop.querySelector(".qsp-q") : null;
+    if (q) q.textContent = "Bilgisayar oturumu kapatiliyor...";
+    var btns = pop ? pop.querySelectorAll(".qsp-btns button") : [];
+    for (var i = 0; i < btns.length; i++) btns[i].disabled = true;
+    var c = rtc(), left = list.length, fin = false;
+    function done() {
+      if (fin) return; fin = true;
+      var p = lsGet(PEERS, {}), ack = lsGet(ACK, []);
+      list.forEach(function (x) {
+        delete p[x.sid];
+        var j = ack.indexOf(x.sid); if (j >= 0) ack.splice(j, 1);
+      });
+      lsSet(PEERS, p); lsSet(ACK, ack);
+      closePopup(); renderBadge();
+      try { if (window.toast) toast("Bilgisayar oturumu kapatildi", "ok"); } catch (e) {}
+    }
+    list.forEach(function (x) {
+      var chx = null, sent = false;
+      function sendNow() {
+        if (sent) return; sent = true;
+        var pr = null;
+        try { pr = chx.send({ type: "broadcast", event: "logout", payload: { sid: x.sid } }); } catch (e) {}
+        Promise.resolve(pr).catch(function () {}).then(function () {
+          setTimeout(function () { try { c.removeChannel(chx); } catch (e) {} }, 1200);
+          if (--left <= 0) done();
+        });
+      }
+      try {
+        chx = c.channel("p2p_qr_ctl_" + x.sid, { config: { broadcast: { self: false } } });
+        chx.subscribe(function (st) { if (st === "SUBSCRIBED") sendNow(); });
+      } catch (e) {}
+      setTimeout(function () { if (!sent) { sendNow(); } }, 1800);
+    });
+    setTimeout(done, 3200);
   }
 
   /* ---------- telefon tarafi (okuyucu) ---------- */
@@ -190,6 +428,15 @@
       if (e2) e2.textContent = "Kamera acilamadi: " + (e && e.message ? e.message : e);
     });
   }
+  async function currentPhone() {
+    try { if (window.P2PPhone && window.P2PPhone.verified) { var v = await window.P2PPhone.verified(); if (v && v.phone) return v.phone; } } catch (e) {}
+    try {
+      var pp = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}");
+      var p = (pp && pp.phone) || "";
+      if (p) { try { if (window.P2PPhone && window.P2PPhone.normPhone) p = window.P2PPhone.normPhone(p); } catch (e) {} return p; }
+    } catch (e) {}
+    return "";
+  }
   function sendSession(kod) {
     var st = document.getElementById("qrScanSt");
     function set(t) { if (st) st.textContent = t; }
@@ -197,6 +444,9 @@
       var s = gs && gs.data ? gs.data.session : null;
       if (!s || !s.access_token) { set("Bu telefonda acik oturum yok."); if (sc) sc.busy = false; return; }
       set("Gonderiliyor...");
+      var ph = "";
+      try { ph = await currentPhone(); } catch (e) {}
+      var sid = "S" + code8();
       var c = rtc();
       var chx = c.channel("p2p_qr_" + kod, { config: { broadcast: { self: false } } });
       await new Promise(function (res) {
@@ -206,14 +456,32 @@
       });
       await new Promise(function (r) { setTimeout(r, 350); });
       var res = null;
-      try { res = await chx.send({ type: "broadcast", event: "sess", payload: { code: kod, access_token: s.access_token, refresh_token: s.refresh_token || "" } }); } catch (e) { res = "err"; }
-      if (res === "ok") { set("\u2714 Bilgisayarda giris yapildi"); setTimeout(closeScanner, 1200); }
+      try { res = await chx.send({ type: "broadcast", event: "sess", payload: { code: kod, access_token: s.access_token, refresh_token: s.refresh_token || "", phone: ph || "", sid: sid } }); } catch (e) { res = "err"; }
+      if (res === "ok") {
+        addPeer(sid, Date.now(), "Bilgisayar");
+        set("\u2714 Bilgisayarda giris yapildi");
+        setTimeout(function () { closeScanner(); ensurePhoneAgent(); renderBadge(); }, 1200);
+      }
       else { set("Gonderilemedi (" + res + "). Tekrar deneyin."); if (sc) sc.busy = false; }
       setTimeout(function () { try { c.removeChannel(chx); } catch (e) {} }, 5000);
     }).catch(function (e) { set("Hata: " + (e && e.message ? e.message : e)); if (sc) sc.busy = false; });
   }
 
-  window.P2PQrLogin = { openScanner: openScanner, closeScanner: closeScanner, startDesk: startDesk, hideDesk: hideDesk, hasSession: hasSession };
-  function boot() { try { deskTick(); } catch (e) {} setInterval(function () { try { deskTick(); } catch (e) {} }, 1500); }
+  /* QR dugmesi: acik bilgisayar oturumu varsa tarayici yerine oturum penceresi ac */
+  try {
+    document.addEventListener("click", function (e) {
+      var t = e.target, b = null;
+      try { b = t && t.closest ? t.closest("#myQrBtn") : null; } catch (er) {}
+      if (!b || sc || pop) return;
+      if (activePeers().length) {
+        e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+        openSessionPopup();
+      }
+    }, true);
+  } catch (e) {}
+
+  function tickAll() { try { deskTick(); } catch (e) {} try { compTick(); } catch (e) {} try { ensurePhoneAgent(); prunePeers(); renderBadge(); } catch (e) {} }
+  window.P2PQrLogin = { openScanner: openScanner, closeScanner: closeScanner, startDesk: startDesk, hideDesk: hideDesk, hasSession: hasSession, openSessionPopup: openSessionPopup, activePeers: activePeers };
+  function boot() { try { css(); } catch (e) {} tickAll(); setInterval(tickAll, 1500); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 })();

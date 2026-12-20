@@ -206,6 +206,17 @@
         window.__pvBooted = 1; setProfilePhone(cph);
         return;
       }
+      /* QR ile bilgisayara girildiyse telefon telefondan aktarilmis olur */
+      try {
+        var qph = normPhone(localStorage.getItem("p2p_qr_phone") || "");
+        if (qph && /^\+[1-9]\d{7,14}$/.test(qph)) {
+          try { localStorage.removeItem("p2p_qr_phone"); } catch (e0) {}
+          await kvSet("verified", { phone: qph, source: "qr", at: Date.now() });
+          window.__pvBooted = 1; setProfilePhone(qph);
+          try { var kq = await deviceKey(); saveToWorker(qph, "qr", (kq && kq.pubkey) || ""); } catch (e1) {}
+          return;
+        }
+      } catch (eq) {}
       var v = await kvGet("verified");
       if (v && v.phone) {
         window.__pvBooted = 1; setProfilePhone(v.phone);
