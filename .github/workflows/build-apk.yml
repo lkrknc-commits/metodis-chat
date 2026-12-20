@@ -903,12 +903,16 @@ jobs:
               mp.write_text(x, encoding="utf-8")
           gp = pathlib.Path("apk-hazir/android/app/build.gradle")
           g = gp.read_text(encoding="utf-8")
-          dep = "    implementation 'com.google.android.gms:play-services-auth-api-phone:18.1.0'\n"
+          add = ""
+          if "play-services-auth:" not in g:
+              add += "    implementation 'com.google.android.gms:play-services-auth:20.7.0'\n"
           if "play-services-auth-api-phone" not in g:
+              add += "    implementation 'com.google.android.gms:play-services-auth-api-phone:18.1.0'\n"
+          if add:
               i = g.find("dependencies {")
               assert i >= 0, "dependencies blogu bulunamadi"
               j = g.find("\n", i) + 1
-              g = g[:j] + dep + g[j:]
+              g = g[:j] + add + g[j:]
               gp.write_text(g, encoding="utf-8")
           print("PhoneIdentity:", (base / "PhoneIdentityPlugin.java").exists(),
                 "| MainActivity:", "PhoneIdentityPlugin" in main.read_text(encoding="utf-8"),
