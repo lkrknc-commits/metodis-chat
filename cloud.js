@@ -494,19 +494,62 @@
   }
 
   /* ---------------- durumlar (24 saat) ---------------- */
+  /* ---------------- R2 medya (Cloudflare Worker) ---------------- */
+  function mediaBase() {
+    const w = String(CFG.backupWorker || "").replace(/\/+$/, "");
+    return w ? w + "/media/" : "";
+  }
+  function mediaKey(path) {
+    const raw = String(path || "");
+    return raw.indexOf("r2:") === 0 ? raw.slice(3) : raw;
+  }
+  function mediaUrl(path) {
+    const base = mediaBase();
+    const key = mediaKey(path);
+    if (!base || !key) return "";
+    return base + key.split("/").map(encodeURIComponent).join("/");
+  }
+  async function mediaToken() {
+    const c = client(); if (!c) return "";
+    try { const r = await c.auth.getSession(); return (r && r.data && r.data.session && r.data.session.access_token) || ""; } catch (e) { return ""; }
+  }
+  async function r2Put(key, blob) {
+    const base = mediaBase(); if (!base) throw new Error("R2 yok");
+    const tok = await mediaToken(); if (!tok) throw new Error("Oturum yok");
+    const res = await fetch(base + key.split("/").map(encodeURIComponent).join("/"), {
+      method: "PUT",
+      headers: { Authorization: "Bearer " + tok, "Content-Type": blob.type || "application/octet-stream" },
+      body: blob
+    });
+    if (!res.ok) throw new Error("R2 yukleme: HTTP " + res.status);
+    return "r2:" + key;
+  }
+  async function r2Delete(key) {
+    const base = mediaBase(); if (!base) return false;
+    const tok = await mediaToken(); if (!tok) return false;
+    try {
+      const res = await fetch(base + key.split("/").map(encodeURIComponent).join("/"), { method: "DELETE", headers: { Authorization: "Bearer " + tok } });
+      return res.ok;
+    } catch (e) { return false; }
+  }
   async function uploadChatMedia(path, blob) {
-    const c = client(); if (!c) throw new Error("Bulut yapılandırılmadı");
+    if (mediaBase()) {
+      try { return await r2Put(path, blob); } catch (e) { console.warn("[r2] chat upload", e && e.message); }
+    }
+    const c = client(); if (!c) throw new Error("Bulut yapilandirilmadi");
     const up = await c.storage.from("chat-media").upload(path, blob, { contentType: blob.type || "application/octet-stream", upsert: true });
     if (up.error) throw up.error;
     return path;
   }
   async function chatMediaUrl(path) {
-    const c = client(); if (!c) throw new Error("Bulut yapılandırılmadı");
+    if (String(path || "").indexOf("r2:") === 0) return mediaUrl(path);
+    const c = client(); if (!c) throw new Error("Bulut yapilandirilmadi");
     const { data, error } = await c.storage.from("chat-media").createSignedUrl(path, 3600);
     if (error) throw error;
     return data && data.signedUrl;
   }
   async function deleteChatMedia(path) {
+    if (String(path || "").indexOf("r2:") === 0) return r2Delete(mediaKey(path));
     const c = client(); if (!c) return false;
     try { const r = await c.storage.from("chat-media").remove([path]); return !r.error; } catch (e) { return false; }
   }
@@ -515,11 +558,18 @@
     const u = await currentUser(); if (!u) throw new Error("Oturum yok");
     const id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2));
     const ext = type === "video" ? "webm" : "jpg";
-    const path = u.id + "/" + id + "." + ext;
-    const up = await c.storage.from("status-media").upload(path, blob, { contentType: blob.type || (type === "video" ? "video/webm" : "image/jpeg"), upsert: false });
-    if (up.error) throw up.error;
+    const key = u.id + "/" + id + "." + ext;
+    let stored = "";
+    if (mediaBase()) {
+      try { stored = await r2Put(key, blob); } catch (e) { console.warn("[r2] status upload", e && e.message); }
+    }
+    if (!stored) {
+      const up = await c.storage.from("status-media").upload(key, blob, { contentType: blob.type || (type === "video" ? "video/webm" : "image/jpeg"), upsert: false });
+      if (up.error) throw up.error;
+      stored = key;
+    }
     const { data, error } = await c.from("statuses").insert({
-      id, owner_id: u.id, media_path: path, media_type: type,
+      id, owner_id: u.id, media_path: stored, media_type: type,
       duration_sec: durationSec || 0, music_url: musicUrl || "", caption: caption || ""
     }).select().maybeSingle();
     if (error) throw error;
@@ -537,6 +587,7 @@
     return rows.map(r => ({ ...r, owner: profs[r.owner_id] || {} }));
   }
   async function signedUrl(path) {
+    if (String(path || "").indexOf("r2:") === 0) return mediaUrl(path);
     const c = client(); if (!c) return null;
     try {
       const { data } = await c.storage.from("status-media").createSignedUrl(path, 3600);
