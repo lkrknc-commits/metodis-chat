@@ -721,6 +721,9 @@ jobs:
           import com.getcapacitor.annotation.PermissionCallback;
           import com.google.android.gms.auth.api.identity.GetPhoneNumberHintIntentRequest;
           import com.google.android.gms.auth.api.identity.Identity;
+          import com.google.android.gms.tasks.OnFailureListener;
+          import com.google.android.gms.tasks.OnSuccessListener;
+          import com.google.android.gms.tasks.Task;
 
           import java.util.List;
 
@@ -851,14 +854,37 @@ jobs:
               }
 
               @PluginMethod
-              public void getPhoneNumberHint(PluginCall call) {
+              public void getPhoneNumberHint(final PluginCall call) {
                   try {
                       GetPhoneNumberHintIntentRequest req = GetPhoneNumberHintIntentRequest.builder().build();
-                      PendingIntent pi = Identity.getSignInClient(getActivity()).getPhoneNumberHintIntent(req);
                       hintCall = call;
                       call.setKeepAlive(true);
-                      getActivity().startIntentSenderForResult(pi.getIntentSender(), HINT_REQ, null, 0, 0, 0);
+                      Task<PendingIntent> task = Identity.getSignInClient(getActivity()).getPhoneNumberHintIntent(req);
+                      task.addOnSuccessListener(getActivity(), new OnSuccessListener<PendingIntent>() {
+                          @Override
+                          public void onSuccess(PendingIntent pi) {
+                              try {
+                                  getActivity().startIntentSenderForResult(pi.getIntentSender(), HINT_REQ, null, 0, 0, 0);
+                              } catch (Exception e) {
+                                  PluginCall c = hintCall;
+                                  hintCall = null;
+                                  JSObject o = new JSObject();
+                                  o.put("number", "");
+                                  if (c != null) c.resolve(o);
+                              }
+                          }
+                      }).addOnFailureListener(getActivity(), new OnFailureListener() {
+                          @Override
+                          public void onFailure(Exception e) {
+                              PluginCall c = hintCall;
+                              hintCall = null;
+                              JSObject o = new JSObject();
+                              o.put("number", "");
+                              if (c != null) c.resolve(o);
+                          }
+                      });
                   } catch (Exception e) {
+                      hintCall = null;
                       JSObject o = new JSObject();
                       o.put("number", "");
                       call.resolve(o);
