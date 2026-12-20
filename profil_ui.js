@@ -494,7 +494,7 @@
   function ownRow() {
     var prof = meProf(), F = G.P2PFeat;
     var h = '<div class="st-row mine" id="stMine" data-p2p-own="1">' +
-      '<div class="st-avatar-wrap" style="position:relative;width:56px;height:56px;flex:none">' +
+      '<div class="st-avatar-wrap" style="position:relative;width:46px;height:46px;flex:none">' +
       '<div class="st-avatar st-add" data-p2p-add="1" style="position:absolute;inset:0;border-radius:50%;background:#25d366;color:#fff;display:flex;align-items:center;justify-content:center;font-size:30px;line-height:1;font-weight:600;overflow:hidden;cursor:pointer">+</div>' +
       '</div>' +
       '<div class="st-info" style="flex:1;min-width:0"><div class="st-name">Yeni durum</div>' +
@@ -571,15 +571,14 @@
   }
   function kendiDurumu() {
     try {
-      var P = window.P2PState && window.P2PState.P;
-      if (!P) { try { P = JSON.parse(localStorage.getItem("p2p_profile_v2") || "null"); } catch (e) {} }
-      return (P && P.status) || "available";
+      if (window.__p2pAutoAvail) return window.__p2pAutoAvail();
+      return "available";
     } catch (e) { return "available"; }
   }
   function tazele() {
     var hidden = !!document.hidden;
     var st = kendiDurumu();
-    boya(document.getElementById("meStatusDot"), st, hidden);
+    boya(document.getElementById("meStatusDot"), st, hidden && st !== "dnd");
     window.__p2pDotRenk = function (status) { return sinif(status, false); };
     window.__p2pDotRenkUzak = function (online, status) {
       if (!online) return "p2p-dot-off";
@@ -613,17 +612,18 @@
     return Promise.resolve(null);
   }
   function prof() { try { return JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}; } catch (e) { return {}; } }
-  function myStatus() { var s = prof().status; return NAMES[s] ? s : "available"; }
+  function myStatus() { try { if (window.__p2pAutoAvail) return window.__p2pAutoAvail(); } catch (e) {} return "available"; }
   function myId() { return prof().id || ""; }
   function isBg() { return document.visibilityState === "hidden"; }
 
   function selfColor() {
     var s = myStatus();
     if (s === "dnd") return C.dnd;
+    if (navigator.onLine === false) return C.off;
     if (isBg()) return C.bg;
     return C[s] || C.available;
   }
-  function selfLabel() { return isBg() ? "Arka planda" : (NAMES[myStatus()] || "Müsait"); }
+  function selfLabel() { try { if (window.__p2pAutoState) return window.__p2pAutoState().label; } catch (e) {} return isBg() ? "Arka planda" : "Çevrimiçi"; }
 
   function paintSelf() {
     var col = selfColor();
@@ -707,7 +707,7 @@
       var col = uid ? peerColor(uid) : null;
       var p = uid ? peerCache[uid] : null;
       if (p && p.avail === "dnd") {
-        try { alert("Bu kişi 'Rahatsız Etmeyin' modunda. Yalnızca mesaj gönderebilirsiniz, arama yapılamaz."); } catch (e) {}
+        try { alert("Bu kişi şu anda görüşmede. Yalnızca mesaj gönderebilirsiniz, arama yapılamaz."); } catch (e) {}
         return;
       }
       return orig.apply(api, args);
@@ -1179,3 +1179,40 @@
   G.P2PUpdate = { check: check, state: function () { return S; } };
 })();
 
+/* ---- otomatik varlik durumu (elle degistirilemez) ----
+   gri: cevrimdisi/loginsiz | portakal: uygulama arka planda | sari: yazisiyor
+   kirmizi: aramada (arama engelli) | yesil: uygulama on planda acik */
+(function () {
+  if (window.__p2pAutoAvail) return;
+  var lastTyping = 0;
+  function inCall() {
+    try {
+      var o = document.getElementById("callOverlay");
+      if (o && !o.classList.contains("hidden")) return true;
+      var inc = document.getElementById("incomingCallModal");
+      if (inc && !inc.classList.contains("hidden")) return true;
+    } catch (e) {}
+    return false;
+  }
+  function typing() { return Date.now() - lastTyping < 6000; }
+  window.__p2pAutoAvail = function () {
+    if (inCall()) return "dnd";
+    if (typing()) return "busy";
+    return "available";
+  };
+  window.__p2pAutoState = function () {
+    if (inCall()) return { avail: "dnd", bg: false, color: "#ef4444", label: "Görüşmede" };
+    if (document.visibilityState === "hidden") return { avail: "available", bg: true, color: "#f59e0b", label: "Arka planda" };
+    if (navigator.onLine === false) return { avail: "available", bg: false, color: "#9ca3af", label: "Çevrimdışı" };
+    if (typing()) return { avail: "busy", bg: false, color: "#eab308", label: "Yazıyor" };
+    return { avail: "available", bg: false, color: "#22c55e", label: "Çevrimiçi" };
+  };
+  document.addEventListener("input", function (e) {
+    try { if (e.target && (e.target.id === "msgInput" || (e.target.closest && e.target.closest(".composer")))) lastTyping = Date.now(); } catch (x) {}
+  }, true);
+  document.addEventListener("keydown", function (e) {
+    try { if (e.target && e.target.id === "msgInput") lastTyping = Date.now(); } catch (x) {}
+  }, true);
+  window.addEventListener("online", function () { try { if (window.P2PAvail && P2PAvail.push) P2PAvail.push(); } catch (e) {} });
+  window.addEventListener("offline", function () { try { if (window.P2PDot && P2PDot.tazele) P2PDot.tazele(); } catch (e) {} });
+})();

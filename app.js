@@ -3549,9 +3549,9 @@ window.__mkRec = window.__mkRec || function (stream) {
     $("meName").textContent = P.nick || "—";
     $("meSlogan").textContent = P.slogan || "";
     const s = st(P.status);
-    try { $("meStatusDot").style.background = netState().online ? "#22c55e" : "#ef4444"; } catch (e) {}
-    $("statusChipDot").className = "dot " + s.color;
-    $("statusChipText").textContent = T(s.label);
+    try { if ($("meStatusDot")) $("meStatusDot").style.background = netState().online ? "#22c55e" : "#ef4444"; } catch (e) {}
+    try { if ($("statusChipDot")) $("statusChipDot").className = "dot " + s.color; } catch (e) {}
+    try { if ($("statusChipText")) $("statusChipText").textContent = T(s.label); } catch (e) {}
     $("meName").style.opacity = "1";
     if (P.status === "dnd") $("meSlogan").title = T("dndOn");
     paintNetBadge();
@@ -3809,7 +3809,7 @@ window.__mkRec = window.__mkRec || function (stream) {
     $("lockBtn").onclick = () => lockScreen();
 
     // durum çipi
-    $("statusChip").onclick = e => openMenu($("statusChip"), ["available", "busy", "occupied", "dnd"].map(k => ({
+    if ($("statusChip")) $("statusChip").onclick = e => openMenu($("statusChip"), ["available", "busy", "occupied", "dnd"].map(k => ({
       label: (k === "dnd" ? "🔴 " : k === "busy" ? "🟡 " : k === "occupied" ? "🟠 " : "🟢 ") + T(st(k).label),
       fn: () => setStatus(k)
     })));

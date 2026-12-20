@@ -33,7 +33,7 @@
 /* ayarlar carki (sag ust kose, gri) */
 #gearBtn{color:#9aa3b2!important}
 #gearBtn svg{width:20px;height:20px;display:block}
-#gearBtn:active{transform:scale(.92)}
+#gearBtn:active{transform:scale(.92)}#myQrBtn{color:#9aa3b2!important}#myQrBtn svg{width:20px;height:20px;display:block}#myQrBtn:active{transform:scale(.92)}
 .side-head > #gearBtn{flex:0 0 auto!important;margin-left:auto!important;display:inline-grid!important}
 </style>
 <style>
@@ -123,17 +123,8 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
           <button class="icon-btn" id="lockBtn" title="Kilitle">🔒</button>
         </div>
           <button class="icon-btn" id="gearBtn" title="Profil &amp; Ayarlar"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41L9.25 5.35c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></button>
+          <button class="icon-btn" id="myQrBtn" title="QR Kodum"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm8-2h8v8h-8v-8zm2 2v4h4v-4h-4z"/></svg></button>
       </header>
-
-      <div class="status-row">
-        <button class="status-chip" id="statusChip">
-          <i class="dot" id="statusChipDot"></i>
-          <span id="statusChipText">Müsait</span>
-          <span class="caret">▾</span>
-        </button>
-        <button class="chip-btn" id="myQrBtn" data-i18n="myQr">QR Kodum</button>
-      </div>
-
       <div class="search-wrap">
         <span class="search-ico">⌕</span>
         <input id="chatSearch" data-i18n-ph="searchPh" placeholder="Sohbetlerde ara" />
@@ -254,14 +245,6 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
             <button class="btn ghost sm" id="copyIdBtn" data-i18n="copy">Kopyala</button>
             <button class="btn ghost sm" id="shareQrBtn">QR Göster</button>
           </div>
-        </div>
-
-        <div class="label-mini" data-i18n="statusLabel">Anlık durum</div>
-        <div class="status-picker" id="profStatusPicker">
-          <button class="st-opt" data-status="available"><i class="dot green"></i>Müsait</button>
-          <button class="st-opt" data-status="busy"><i class="dot yellow"></i>Yoğun</button>
-          <button class="st-opt" data-status="occupied"><i class="dot orange"></i>Meşgul</button>
-          <button class="st-opt" data-status="dnd"><i class="dot red"></i>Rahatsız Etmeyin</button>
         </div>
 
         <div class="row-between">
@@ -644,8 +627,8 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
 <script src="complaints.js"></script>
   <script src="admin_chat.js"></script>
 <script src="install_icons.js"></script>
-  <script src="app.js?v=phone-1"></script>
-<script src="features_6_7_10.js?v=inv-1"></script>
+  <script src="app.js?v=pres-1"></script>
+<script src="features_6_7_10.js?v=pres-1"></script>
 <script src="invite.js"></script>
 <script src="phone_verify.js?v=7"></script>
 <script src="auth_pair.js?v=5"></script>
@@ -668,7 +651,7 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
   <script src="media_fix.js"></script>
 <script src="call_v2.js?v=loc-1"></script>
   <script src="call_grp.js?v=grp-9"></script>
-  <script src="profil_ui.js?v=22"></script>
+  <script src="profil_ui.js?v=pres-1"></script>
   <script src="rehber_tab.js?v=8"></script>
 <style id="grpIconCss">.call-row .call-back[data-gdel],.comm-row .call-back[data-gdel]{background:transparent!important;border-color:transparent!important;box-shadow:none!important;border-radius:0!important}.call-row .call-back,.comm-row .call-back{box-shadow:none!important}.call-row .call-back:has(svg){background:transparent!important;border-color:transparent!important;border-radius:0!important}</style>
 <script src="backup.js?v=2"></script>

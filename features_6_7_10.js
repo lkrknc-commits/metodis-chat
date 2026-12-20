@@ -342,7 +342,7 @@
     /* --- Yeni durum ekle: daire icinde sadece yesil + (kenar rozeti YOK) --- */
     let h = '<div class="st-section-title">Durum ekle</div>';
     h += '<div class="st-row mine" id="stMine" data-p2p-own="1">' +
-      '<div class="st-avatar-wrap" style="position:relative;width:56px;height:56px;flex:none">' +
+      '<div class="st-avatar-wrap" style="position:relative;width:46px;height:46px;flex:none">' +
         '<div class="st-avatar st-add" data-act="addStatus" data-p2p-add="1" style="position:absolute;inset:0;border-radius:50%;background:transparent;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer"><svg viewBox="0 0 56 56" width="100%" height="100%" style="display:block" aria-hidden="true"><path fill="#25d366" fill-rule="evenodd" d="M28 0A28 28 0 1 0 28 56A28 28 0 1 0 28 0ZM24.5 12H31.5V24.5H44V31.5H31.5V44H24.5V31.5H12V24.5H24.5Z"/></svg></div>' +
       '</div>' +
       '<div class="st-info"><div class="st-name">Yeni durum</div>' +
