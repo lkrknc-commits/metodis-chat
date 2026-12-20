@@ -1,0 +1,1104 @@
+name: APK Derle
+
+on:
+  push:
+    paths:
+      - 'apk-hazir/**'
+      - '.github/workflows/build-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Web klasorunu hazirla
+        run: |
+          mkdir -p apk-hazir/www
+          if [ ! -f apk-hazir/www/index.html ]; then
+            printf '<!doctype html><html><head><meta charset="utf-8"><title>Metodis</title></head><body></body></html>' > apk-hazir/www/index.html
+            echo "www/index.html olusturuldu"
+          fi
+          ls -la apk-hazir/www
+
+      - name: Bagimliliklari kur
+        working-directory: apk-hazir
+        run: npm install --no-audit --no-fund
+
+      - name: APK surum etiketi (WebView UA)
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, os
+          p = pathlib.Path("apk-hazir/capacitor.config.json")
+          cfg = json.loads(p.read_text(encoding="utf-8"))
+          ver = "apk-" + os.environ.get("GITHUB_RUN_NUMBER", "0")
+          ua = (cfg.get("appendUserAgent") or "").strip()
+          if "MetodisAPK/" not in ua:
+              ua = (ua + " MetodisAPK/" + ver).strip()
+          cfg["appendUserAgent"] = ua
+          p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+          print("UA:", cfg["appendUserAgent"])
+          PY
+      - name: Android platformunu olustur
+        working-directory: apk-hazir
+        run: |
+          if [ ! -d android ]; then npx cap add android; fi
+          npx cap sync android
+
+      - name: Kamera ve mikrofon izinlerini ekle
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path("apk-hazir/android/app/src/main/AndroidManifest.xml")
+          if not p.exists():
+              raise SystemExit("AndroidManifest.xml bulunamadi: %s" % p)
+          x = p.read_text(encoding="utf-8")
+          perm = ["android.permission.RECORD_AUDIO",
+                  "android.permission.ACCESS_FINE_LOCATION",
+                  "android.permission.ACCESS_COARSE_LOCATION",
+                  "android.permission.CAMERA",
+                  "android.permission.MODIFY_AUDIO_SETTINGS",
+                  "android.permission.READ_CONTACTS",
+                  "android.permission.WRITE_CONTACTS",
+                  "android.permission.VIBRATE",
+                  "android.permission.WAKE_LOCK",
+                  "android.permission.BLUETOOTH_CONNECT",
+                  "android.permission.READ_PHONE_STATE",
+                  "android.permission.REQUEST_INSTALL_PACKAGES"]
+          add = ""
+          for n in perm:
+              if n not in x:
+                  add += '    <uses-permission android:name="%s" />\n' % n
+          for f in ["android.hardware.camera", "android.hardware.microphone"]:
+              if f not in x:
+                  add += '    <uses-feature android:name="%s" android:required="false" />\n' % f
+          if add:
+              x = x.replace("<application", add + "    <application", 1)
+              p.write_text(x, encoding="utf-8")
+          print("manifest izinleri eklendi")
+          for n in perm:
+              print("  ", n, "OK" if n in x else "EKSIK")
+          PY
+      - name: Kilit ekrani arama ayarlari
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path("apk-hazir/android/app/src/main/AndroidManifest.xml")
+          x = p.read_text(encoding="utf-8")
+          for n in ["android.permission.USE_FULL_SCREEN_INTENT",
+                    "android.permission.TURN_SCREEN_ON",
+                    "android.permission.DISABLE_KEYGUARD",
+                    "android.permission.POST_NOTIFICATIONS"]:
+              if n not in x:
+                  x = x.replace("<application", '    <uses-permission android:name="%s" />\n' % n + "    <application", 1)
+          blocks = list(re.finditer(r"<activity\b[^>]*>(?:(?!</activity>).)*?</activity>", x, flags=re.S))
+          outx = x
+          for m in reversed(blocks):
+              blk = m.group(0)
+              if "android.intent.action.MAIN" in blk and "showWhenLocked" not in blk:
+                  nb = re.sub(r"^<activity\b", '<activity\n            android:showWhenLocked="true"\n            android:turnScreenOn="true"', blk, count=1)
+                  outx = outx[:m.start()] + nb + outx[m.end():]
+          if outx != x:
+              p.write_text(outx, encoding="utf-8")
+          v = p.read_text(encoding="utf-8")
+          print("kilit ekrani izinleri:", "OK" if "USE_FULL_SCREEN_INTENT" in v else "EKSIK",
+                "| showWhenLocked:", "OK" if "showWhenLocked" in v else "EKSIK",
+                "| turnScreenOn:", "OK" if "turnScreenOn" in v else "EKSIK")
+          PY
+      - name: CallKeep arka plan arama ekrani ekle
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          base = pathlib.Path("apk-hazir/android/app/src/main/java/com/metodis/chat")
+          base.mkdir(parents=True, exist_ok=True)
+          plugin = r'''
+          package com.metodis.chat;
+          
+          import android.content.Intent;
+          import android.os.Build;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          
+          @CapacitorPlugin(name = "CallKeep")
+          public class CallKeepPlugin extends Plugin {
+          
+              @PluginMethod
+              public void start(PluginCall call) {
+                  try {
+                      Intent i = new Intent(getContext(), CallKeepService.class);
+                      i.setAction(CallKeepService.ACTION_START);
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          getContext().startForegroundService(i);
+                      } else {
+                          getContext().startService(i);
+                      }
+                      call.resolve();
+                  } catch (Exception e) {
+                      call.reject("start: " + e.getMessage());
+                  }
+              }
+          
+              @PluginMethod
+              public void stop(PluginCall call) {
+                  try {
+                      CallKeepService svc = CallKeepService.INSTANCE;
+                      if (svc != null) svc.shutdown();
+                      call.resolve();
+                  } catch (Exception e) {
+                      call.reject("stop: " + e.getMessage());
+                  }
+              }
+          
+              @PluginMethod
+              public void incoming(PluginCall call) {
+                  try {
+                      String room = call.getString("room", "");
+                      String kind = call.getString("kind", "audio");
+                      String name = call.getString("name", "Kullanici");
+                      String from = call.getString("from", "");
+                      CallKeepService svc = CallKeepService.INSTANCE;
+                      if (svc != null) {
+                          svc.incomingCall(room, kind, name, from);
+                      } else {
+                          Intent i = new Intent(getContext(), CallKeepService.class);
+                          i.setAction(CallKeepService.ACTION_INCOMING);
+                          i.putExtra("room", room);
+                          i.putExtra("kind", kind);
+                          i.putExtra("name", name);
+                          i.putExtra("from", from);
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                              getContext().startForegroundService(i);
+                          } else {
+                              getContext().startService(i);
+                          }
+                      }
+                      call.resolve();
+                  } catch (Exception e) {
+                      call.reject("incoming: " + e.getMessage());
+                  }
+              }
+          
+              @PluginMethod
+              public void clear(PluginCall call) {
+                  try {
+                      CallKeepService svc = CallKeepService.INSTANCE;
+                      if (svc != null) svc.clearCall();
+                      call.resolve();
+                  } catch (Exception e) {
+                      call.reject("clear: " + e.getMessage());
+                  }
+              }
+          }
+          
+          '''
+          (base / "CallKeepPlugin.java").write_text(plugin, encoding="utf-8")
+          service = r'''
+          package com.metodis.chat;
+          
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.app.Service;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.media.AudioAttributes;
+          import android.media.MediaPlayer;
+          import android.media.RingtoneManager;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.IBinder;
+          import android.os.VibrationEffect;
+          import android.os.Vibrator;
+          import androidx.core.app.NotificationCompat;
+          
+          public class CallKeepService extends Service {
+              public static CallKeepService INSTANCE = null;
+              public static final String ACTION_START = "com.metodis.chat.CK_START";
+              public static final String ACTION_INCOMING = "com.metodis.chat.CK_INCOMING";
+              private static final String CH_KEEP = "metodis_keep_v3";
+              private static final String CH_CALL = "metodis_calls_v1";
+              private static final int ID_KEEP = 7001;
+              private static final int ID_CALL = 7002;
+              private MediaPlayer player = null;
+              private Vibrator vib = null;
+              private final android.os.Handler hideH = new android.os.Handler(android.os.Looper.getMainLooper());
+              private final Runnable hideR = new Runnable() {
+                  public void run() {
+                      try {
+                          NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                          if (nm != null) nm.cancel(ID_KEEP);
+                      } catch (Exception e) {}
+                  }
+              };
+          
+              @Override
+              public IBinder onBind(Intent intent) { return null; }
+          
+              @Override
+              public void onCreate() {
+                  super.onCreate();
+                  INSTANCE = this;
+                  createChannels();
+              }
+          
+              @Override
+              public void onDestroy() {
+                  stopRing();
+                  if (INSTANCE == this) INSTANCE = null;
+                  try { hideH.removeCallbacksAndMessages(null); } catch (Exception e) {}
+                  super.onDestroy();
+              }
+          
+              private void createChannels() {
+                  if (Build.VERSION.SDK_INT < 26) return;
+                  try {
+                      NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                      if (nm == null) return;
+                      try { nm.deleteNotificationChannel("metodis_keep"); } catch (Exception e0) {}
+                      try { nm.deleteNotificationChannel("metodis_keep_v2"); } catch (Exception e0) {}
+                      NotificationChannel keep = new NotificationChannel(CH_KEEP, "Arka plan", NotificationManager.IMPORTANCE_NONE);
+                      keep.setShowBadge(false);
+                      keep.setSound(null, null);
+                      nm.createNotificationChannel(keep);
+                      NotificationChannel call = new NotificationChannel(CH_CALL, "Gelen aramalar", NotificationManager.IMPORTANCE_HIGH);
+                      call.setSound(null, null);
+                      call.enableVibration(false);
+                      call.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                      nm.createNotificationChannel(call);
+                  } catch (Exception e) {}
+              }
+          
+              private int piFlags() {
+                  if (Build.VERSION.SDK_INT >= 23) return PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+                  return PendingIntent.FLAG_UPDATE_CURRENT;
+              }
+          
+              private Notification keepNotification() {
+                  Intent open = new Intent(this, MainActivity.class);
+                  open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                  PendingIntent pi = PendingIntent.getActivity(this, 701, open, piFlags());
+                  NotificationCompat.Builder b = new NotificationCompat.Builder(this, CH_KEEP);
+                  b.setSmallIcon(android.R.drawable.stat_notify_chat);
+                  b.setContentTitle("");
+                  b.setContentText("");
+                  b.setOngoing(true);
+                  b.setSilent(true);
+                  b.setShowWhen(false);
+                  b.setPriority(NotificationCompat.PRIORITY_MIN);
+                  b.setContentIntent(pi);
+                  return b.build();
+              }
+          
+              private void ensureForeground() {
+                  try {
+                      startForeground(ID_KEEP, keepNotification());
+                  } catch (Exception e) {}
+                  try {
+                      hideH.removeCallbacks(hideR);
+                      hideH.post(hideR);
+                      hideH.postDelayed(hideR, 400);
+                      hideH.postDelayed(hideR, 1500);
+                  } catch (Exception e) {}
+              }
+          
+              @Override
+              public int onStartCommand(Intent intent, int flags, int startId) {
+                  ensureForeground();
+                  if (intent != null && ACTION_INCOMING.equals(intent.getAction())) {
+                      String room = intent.getStringExtra("room");
+                      String kind = intent.getStringExtra("kind");
+                      String name = intent.getStringExtra("name");
+                      String from = intent.getStringExtra("from");
+                      incomingCall(room == null ? "" : room, kind == null ? "audio" : kind, name == null ? "Kullanici" : name, from == null ? "" : from);
+                  }
+                  return START_STICKY;
+              }
+          
+              public void incomingCall(String room, String kind, String name, String from) {
+                  ensureForeground();
+                  createChannels();
+                  showCallNotification(room, kind, name, from);
+                  startRing();
+              }
+          
+              public void clearCall() {
+                  stopRing();
+                  try {
+                      NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                      if (nm != null) nm.cancel(ID_CALL);
+                  } catch (Exception e) {}
+              }
+          
+              public void shutdown() {
+                  clearCall();
+                  try { stopForeground(true); } catch (Exception e) {}
+                  stopSelf();
+              }
+          
+              private void showCallNotification(String room, String kind, String name, String from) {
+                  Intent open = new Intent(this, MainActivity.class);
+                  open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                  open.putExtra("call_room", room);
+                  open.putExtra("call_kind", kind);
+                  open.putExtra("call_name", name);
+                  open.putExtra("call_from", from);
+                  PendingIntent pi = PendingIntent.getActivity(this, 702, open, piFlags());
+                  NotificationCompat.Builder b = new NotificationCompat.Builder(this, CH_CALL);
+                  b.setSmallIcon(android.R.drawable.stat_notify_chat);
+                  b.setContentTitle("Gelen arama");
+                  b.setContentText(name + " sizi " + ("video".equals(kind) ? "goruntulu" : "sesli") + " ariyor");
+                  b.setPriority(NotificationCompat.PRIORITY_MAX);
+                  b.setCategory(NotificationCompat.CATEGORY_CALL);
+                  b.setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
+                  b.setContentIntent(pi);
+                  b.setFullScreenIntent(pi, true);
+                  b.setAutoCancel(true);
+                  b.setOngoing(true);
+                  try {
+                      NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                      if (nm != null) nm.notify(ID_CALL, b.build());
+                  } catch (Exception e) {}
+              }
+          
+              private void startRing() {
+                  stopRing();
+                  try {
+                      Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+                      MediaPlayer mp = new MediaPlayer();
+                      mp.setAudioAttributes(new AudioAttributes.Builder()
+                              .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                              .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                              .build());
+                      mp.setDataSource(this, uri);
+                      mp.setLooping(true);
+                      mp.prepare();
+                      mp.start();
+                      player = mp;
+                  } catch (Exception e) {
+                      player = null;
+                      try {
+                          MediaPlayer mp2 = MediaPlayer.create(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION));
+                          if (mp2 != null) {
+                              mp2.setLooping(true);
+                              mp2.start();
+                              player = mp2;
+                          }
+                      } catch (Exception e2) { player = null; }
+                  }
+                  try {
+                      vib = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                      if (vib != null) {
+                          long[] pattern = { 0, 800, 800 };
+                          if (Build.VERSION.SDK_INT >= 26) {
+                              vib.vibrate(VibrationEffect.createWaveform(pattern, 0));
+                          } else {
+                              vib.vibrate(pattern, 0);
+                          }
+                      }
+                  } catch (Exception e) {}
+              }
+          
+              private void stopRing() {
+                  if (player != null) {
+                      try { player.stop(); } catch (Exception e) {}
+                      try { player.release(); } catch (Exception e) {}
+                      player = null;
+                  }
+                  if (vib != null) {
+                      try { vib.cancel(); } catch (Exception e) {}
+                      vib = null;
+                  }
+              }
+          }
+          
+          '''
+          (base / "CallKeepService.java").write_text(service, encoding="utf-8")
+          main = r'''
+          package com.metodis.chat;
+          
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+          
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(CallKeepPlugin.class);
+                  super.onCreate(savedInstanceState);
+              }
+          }
+          
+          '''
+          (base / "MainActivity.java").write_text(main, encoding="utf-8")
+          m = pathlib.Path("apk-hazir/android/app/src/main/AndroidManifest.xml")
+          x = m.read_text(encoding="utf-8")
+          for n in ["android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"]:
+              if n not in x:
+                  x = x.replace("<application", '    <uses-permission android:name="%s" />\n' % n + "    <application", 1)
+          svc = '''    <service android:name="com.metodis.chat.CallKeepService" android:exported="false" android:foregroundServiceType="specialUse">
+                <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="incoming_call_listening" />
+              </service>
+          '''
+          if "CallKeepService" not in x:
+              x = x.replace("</application>", svc + "</application>", 1)
+          m.write_text(x, encoding="utf-8")
+          v = m.read_text(encoding="utf-8")
+          print("CallKeep dosyalari:", (base / "CallKeepPlugin.java").exists(), (base / "CallKeepService.java").exists())
+          print("manifest servis:", "CallKeepService" in v, "| fgs izni:", "FOREGROUND_SERVICE_SPECIAL_USE" in v)
+          PY
+
+      - name: Uygulama ici guncelleme (APK indir/kur) ekle
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          base = pathlib.Path("apk-hazir/android/app/src/main/java/com/metodis/chat")
+          base.mkdir(parents=True, exist_ok=True)
+          plugin = r'''
+          package com.metodis.chat;
+
+          import android.content.ClipData;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.provider.Settings;
+          import androidx.core.content.FileProvider;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          import java.io.BufferedInputStream;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
+          import java.io.RandomAccessFile;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+
+          @CapacitorPlugin(name = "AppUpdater")
+          public class AppUpdaterPlugin extends Plugin {
+
+              private volatile boolean downloading = false;
+              private final Handler main = new Handler(Looper.getMainLooper());
+
+              @PluginMethod
+              public void install(final PluginCall call) {
+                  String url = call.getString("url", "");
+                  if (url == null || url.length() == 0) {
+                      call.reject("url bos");
+                      return;
+                  }
+                  if (downloading) {
+                      call.reject("indirme suruyor");
+                      return;
+                  }
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      boolean can = false;
+                      try { can = getContext().getPackageManager().canRequestPackageInstalls(); } catch (Exception e) {}
+                      if (!can) {
+                          try {
+                              Intent si = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getContext().getPackageName()));
+                              si.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                              getContext().startActivity(si);
+                          } catch (Exception e) {}
+                          JSObject r = new JSObject();
+                          r.put("needPermission", true);
+                          call.resolve(r);
+                          return;
+                      }
+                  }
+                  downloading = true;
+                  call.resolve(new JSObject());
+                  final String u = url;
+                  Thread t = new Thread(new Runnable() {
+                      public void run() { doDownload(u); }
+                  });
+                  t.setDaemon(true);
+                  t.start();
+              }
+
+              private void emit(String ev, JSObject data) {
+                  final String e = ev;
+                  final JSObject d = data;
+                  try {
+                      main.post(new Runnable() {
+                          public void run() {
+                              try { notifyListeners(e, d); } catch (Exception x) {}
+                          }
+                      });
+                  } catch (Exception x) {}
+              }
+
+              private void doDownload(String urlStr) {
+                  HttpURLConnection conn = null;
+                  InputStream in = null;
+                  FileOutputStream out = null;
+                  File apk = null;
+                  try {
+                      String cur = urlStr;
+                      for (int hop = 0; hop < 8; hop++) {
+                          URL u = new URL(cur);
+                          HttpURLConnection c = (HttpURLConnection) u.openConnection();
+                          c.setInstanceFollowRedirects(false);
+                          c.setConnectTimeout(20000);
+                          c.setReadTimeout(40000);
+                          c.setRequestProperty("User-Agent", "MetodisChat-Updater");
+                          c.setRequestProperty("Accept", "application/octet-stream");
+                          int code = c.getResponseCode();
+                          if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                              String loc = c.getHeaderField("Location");
+                              c.disconnect();
+                              if (loc == null || loc.length() == 0) throw new Exception("yonlendirme adresi yok");
+                              if (loc.startsWith("/")) {
+                                  URL base = new URL(cur);
+                                  loc = base.getProtocol() + "://" + base.getHost() + loc;
+                              }
+                              cur = loc;
+                              continue;
+                          }
+                          if (code != 200) throw new Exception("HTTP " + code);
+                          conn = c;
+                          break;
+                      }
+                      if (conn == null) throw new Exception("baglanti kurulamadi");
+                      long total = -1;
+                      try { total = conn.getContentLengthLong(); } catch (Throwable t1) { total = -1; }
+                      Context ctx = getContext();
+                      File dir = null;
+                      try { dir = ctx.getExternalFilesDir("apk"); } catch (Exception e1) {}
+                      if (dir == null) dir = new File(ctx.getFilesDir(), "apk");
+                      if (!dir.exists()) dir.mkdirs();
+                      apk = new File(dir, "metodis-update.apk");
+                      if (apk.exists()) apk.delete();
+                      in = new BufferedInputStream(conn.getInputStream());
+                      out = new FileOutputStream(apk);
+                      byte[] buf = new byte[16384];
+                      long got = 0;
+                      long last = 0;
+                      int n;
+                      while ((n = in.read(buf)) > 0) {
+                          out.write(buf, 0, n);
+                          got += n;
+                          long now = System.currentTimeMillis();
+                          if (now - last > 120) {
+                              last = now;
+                              JSObject p = new JSObject();
+                              int pct = total > 0 ? (int) Math.min(100, (got * 100) / total) : -1;
+                              p.put("pct", pct);
+                              p.put("bytes", got);
+                              p.put("total", total);
+                              emit("progress", p);
+                          }
+                      }
+                      try { out.flush(); } catch (Exception e2) {}
+                      try { out.close(); } catch (Exception e2) {}
+                      out = null;
+                      try { in.close(); } catch (Exception e2) {}
+                      in = null;
+                      try { conn.disconnect(); } catch (Exception e2) {}
+                      conn = null;
+                      if (got < 200000) throw new Exception("dosya cok kucuk (" + got + " bayt)");
+                      RandomAccessFile raf = new RandomAccessFile(apk, "r");
+                      byte[] magic = new byte[2];
+                      raf.readFully(magic);
+                      raf.close();
+                      if (!(magic[0] == 'P' && magic[1] == 'K')) throw new Exception("indirilen dosya APK degil");
+                      downloading = false;
+                      JSObject d = new JSObject();
+                      d.put("size", got);
+                      emit("done", d);
+                      final File target = apk;
+                      main.post(new Runnable() {
+                          public void run() { launchInstaller(target); }
+                      });
+                  } catch (Exception ex) {
+                      downloading = false;
+                      try { if (out != null) out.close(); } catch (Exception x) {}
+                      try { if (in != null) in.close(); } catch (Exception x) {}
+                      try { if (conn != null) conn.disconnect(); } catch (Exception x) {}
+                      try { if (apk != null && apk.exists()) apk.delete(); } catch (Exception x) {}
+                      JSObject er = new JSObject();
+                      er.put("message", String.valueOf(ex.getMessage()));
+                      emit("error", er);
+                  }
+              }
+
+              private void launchInstaller(File apk) {
+                  try {
+                      Context ctx = getContext();
+                      Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", apk);
+                      Intent i = new Intent(Intent.ACTION_VIEW);
+                      i.setDataAndType(uri, "application/vnd.android.package-archive");
+                      i.setClipData(ClipData.newRawUri("apk", uri));
+                      i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                      ctx.startActivity(i);
+                  } catch (Exception e) {
+                      JSObject er = new JSObject();
+                      er.put("message", "kurulum acilamadi: " + e.getMessage());
+                      emit("error", er);
+                  }
+              }
+          }
+          '''
+          (base / "AppUpdaterPlugin.java").write_text(plugin, encoding="utf-8")
+          main = base / "MainActivity.java"
+          m = main.read_text(encoding="utf-8")
+          if "AppUpdaterPlugin" not in m:
+              if "registerPlugin(CallKeepPlugin.class);" in m:
+                  m = m.replace("registerPlugin(CallKeepPlugin.class);", "registerPlugin(CallKeepPlugin.class);\n        registerPlugin(AppUpdaterPlugin.class);", 1)
+              else:
+                  m = m.replace("super.onCreate(savedInstanceState);", "registerPlugin(AppUpdaterPlugin.class);\n        super.onCreate(savedInstanceState);", 1)
+              main.write_text(m, encoding="utf-8")
+          xml = pathlib.Path("apk-hazir/android/app/src/main/res/xml")
+          xml.mkdir(parents=True, exist_ok=True)
+          fp = '<?xml version="1.0" encoding="utf-8"?>'
+          fp += '<paths xmlns:android="http://schemas.android.com/apk/res/android">'
+          fp += '<external-files-path name="apk" path="apk/" />'
+          fp += '<files-path name="apk_internal" path="apk/" />'
+          fp += '</paths>'
+          (xml / "file_paths.xml").write_text(fp, encoding="utf-8")
+          mp = pathlib.Path("apk-hazir/android/app/src/main/AndroidManifest.xml")
+          x = mp.read_text(encoding="utf-8")
+          if "REQUEST_INSTALL_PACKAGES" not in x:
+              x = x.replace("<application", '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application', 1)
+          if "com.metodis.chat.fileprovider" not in x:
+              prov = '''    <provider android:name="androidx.core.content.FileProvider" android:authorities="com.metodis.chat.fileprovider" android:exported="false" android:grantUriPermissions="true">
+              <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+              </provider>
+          '''
+              x = x.replace("</application>", prov + "</application>", 1)
+          mp.write_text(x, encoding="utf-8")
+          print("AppUpdater:", (base / "AppUpdaterPlugin.java").exists(), "| MainActivity:", "AppUpdaterPlugin" in main.read_text(encoding="utf-8"), "| provider:", "fileprovider" in x, "| izin:", "REQUEST_INSTALL_PACKAGES" in x)
+          PY
+
+
+      - name: PhoneIdentity eklentisi ekle (numarayi cihazdan okuma)
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          base = pathlib.Path("apk-hazir/android/app/src/main/java/com/metodis/chat")
+          base.mkdir(parents=True, exist_ok=True)
+          plugin = r'''
+          package com.metodis.chat;
+
+          import android.Manifest;
+          import android.app.Activity;
+          import android.app.PendingIntent;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.os.Build;
+          import android.telephony.SubscriptionInfo;
+          import android.telephony.SubscriptionManager;
+          import android.telephony.TelephonyManager;
+
+          import com.getcapacitor.JSArray;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.PermissionState;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          import com.getcapacitor.annotation.Permission;
+          import com.getcapacitor.annotation.PermissionCallback;
+          import com.google.android.gms.auth.api.identity.GetPhoneNumberHintIntentRequest;
+          import com.google.android.gms.auth.api.identity.Identity;
+          import com.google.android.gms.tasks.OnFailureListener;
+          import com.google.android.gms.tasks.OnSuccessListener;
+          import com.google.android.gms.tasks.Task;
+
+          import java.util.List;
+
+          @CapacitorPlugin(
+              name = "PhoneIdentity",
+              permissions = {
+                  @Permission(alias = "phone", strings = { Manifest.permission.READ_PHONE_NUMBERS, Manifest.permission.READ_PHONE_STATE }),
+                  @Permission(alias = "sms", strings = { Manifest.permission.READ_SMS })
+              }
+          )
+          public class PhoneIdentityPlugin extends Plugin {
+
+              private static final int HINT_REQ = 41273;
+              private PluginCall hintCall = null;
+
+              @PluginMethod
+              public void getSimNumbers(PluginCall call) {
+                  if (getPermissionState("phone") != PermissionState.GRANTED) {
+                      requestPermissionForAlias("phone", call, "phonePermCallback");
+                      return;
+                  }
+                  call.resolve(simResult());
+              }
+
+              @PermissionCallback
+              private void phonePermCallback(PluginCall call) {
+                  if (getPermissionState("phone") == PermissionState.GRANTED) {
+                      call.resolve(simResult());
+                  } else {
+                      JSObject o = new JSObject();
+                      o.put("numbers", new JSArray());
+                      o.put("note", "permission_denied");
+                      call.resolve(o);
+                  }
+              }
+
+              private JSObject simResult() {
+                  JSArray arr = new JSArray();
+                  try {
+                      TelephonyManager tm = (TelephonyManager) getContext().getSystemService(Context.TELEPHONY_SERVICE);
+                      if (tm != null) {
+                          try {
+                              SubscriptionManager sm = (SubscriptionManager) getContext().getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE);
+                              if (sm != null) {
+                                  List<SubscriptionInfo> list = sm.getActiveSubscriptionInfoList();
+                                  if (list != null) {
+                                      for (SubscriptionInfo si : list) {
+                                          String n = null;
+                                          try {
+                                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                                                  n = tm.createForSubscriptionId(si.getSubscriptionId()).getLine1Number();
+                                              } else {
+                                                  n = tm.getLine1Number();
+                                              }
+                                          } catch (Exception e) { }
+                                          if (n != null && n.trim().length() > 0 && arr.toString().indexOf(n.trim()) < 0) arr.put(n.trim());
+                                      }
+                                  }
+                              }
+                          } catch (Exception e) { }
+                          if (arr.length() == 0) {
+                              try {
+                                  String n = tm.getLine1Number();
+                                  if (n != null && n.trim().length() > 0) arr.put(n.trim());
+                              } catch (Exception e) { }
+                          }
+                      }
+                  } catch (Exception e) { }
+                  JSObject out = new JSObject();
+                  out.put("numbers", arr);
+                  return out;
+              }
+
+              @PluginMethod
+              public void getSmsNumbers(PluginCall call) {
+                  if (getPermissionState("sms") != PermissionState.GRANTED) {
+                      requestPermissionForAlias("sms", call, "smsPermCallback");
+                      return;
+                  }
+                  call.resolve(smsResult());
+              }
+
+              @PermissionCallback
+              private void smsPermCallback(PluginCall call) {
+                  if (getPermissionState("sms") == PermissionState.GRANTED) {
+                      call.resolve(smsResult());
+                  } else {
+                      JSObject o = new JSObject();
+                      o.put("numbers", new JSArray());
+                      o.put("note", "permission_denied");
+                      call.resolve(o);
+                  }
+              }
+
+              private JSObject smsResult() {
+                  final java.util.LinkedHashMap<String, Integer> counts = new java.util.LinkedHashMap<>();
+                  try {
+                      android.database.Cursor c = getContext().getContentResolver().query(android.net.Uri.parse("content://sms/inbox"), new String[]{"body"}, null, null, "date DESC");
+                      java.util.regex.Pattern p = java.util.regex.Pattern.compile("(?:\\+?90|0)?[\\s-]?(5\\d{2})[\\s-]?(\\d{3})[\\s-]?(\\d{2})[\\s-]?(\\d{2})");
+                      java.util.regex.Pattern kw = java.util.regex.Pattern.compile("(?i)(hatt[\u0131i]n[\u0131i]z|numaran[\u0131i]z|numara[\\s:]+|phone number|your number|hat no|msisdn)");
+                      if (c != null) {
+                          int rows = 0;
+                          while (c.moveToNext() && rows < 400) {
+                              rows++;
+                              String b = c.getString(0);
+                              if (b == null || !kw.matcher(b).find()) continue;
+                              java.util.regex.Matcher m = p.matcher(b);
+                              while (m.find()) {
+                                  String n = "+90" + m.group(1) + m.group(2) + m.group(3) + m.group(4);
+                                  Integer old = counts.get(n);
+                                  counts.put(n, old == null ? 1 : old + 1);
+                              }
+                          }
+                          c.close();
+                      }
+                  } catch (Exception e) { }
+                  java.util.List<java.util.Map.Entry<String, Integer>> list = new java.util.ArrayList<>(counts.entrySet());
+                  java.util.Collections.sort(list, new java.util.Comparator<java.util.Map.Entry<String, Integer>>() {
+                      public int compare(java.util.Map.Entry<String, Integer> a, java.util.Map.Entry<String, Integer> b) {
+                          return b.getValue().compareTo(a.getValue());
+                      }
+                  });
+                  JSArray arr = new JSArray();
+                  for (int i = 0; i < list.size() && i < 5; i++) arr.put(list.get(i).getKey());
+                  JSObject out = new JSObject();
+                  out.put("numbers", arr);
+                  return out;
+              }
+
+              @PluginMethod
+              public void getPhoneNumberHint(final PluginCall call) {
+                  try {
+                      GetPhoneNumberHintIntentRequest req = GetPhoneNumberHintIntentRequest.builder().build();
+                      hintCall = call;
+                      call.setKeepAlive(true);
+                      Task<PendingIntent> task = Identity.getSignInClient(getActivity()).getPhoneNumberHintIntent(req);
+                      task.addOnSuccessListener(getActivity(), new OnSuccessListener<PendingIntent>() {
+                          @Override
+                          public void onSuccess(PendingIntent pi) {
+                              try {
+                                  getActivity().startIntentSenderForResult(pi.getIntentSender(), HINT_REQ, null, 0, 0, 0);
+                              } catch (Exception e) {
+                                  PluginCall c = hintCall;
+                                  hintCall = null;
+                                  JSObject o = new JSObject();
+                                  o.put("number", "");
+                                  if (c != null) c.resolve(o);
+                              }
+                          }
+                      }).addOnFailureListener(getActivity(), new OnFailureListener() {
+                          @Override
+                          public void onFailure(Exception e) {
+                              PluginCall c = hintCall;
+                              hintCall = null;
+                              JSObject o = new JSObject();
+                              o.put("number", "");
+                              if (c != null) c.resolve(o);
+                          }
+                      });
+                  } catch (Exception e) {
+                      hintCall = null;
+                      JSObject o = new JSObject();
+                      o.put("number", "");
+                      call.resolve(o);
+                  }
+              }
+
+              @Override
+              protected void handleOnActivityResult(int requestCode, int resultCode, Intent data) {
+                  if (requestCode != HINT_REQ) return;
+                  PluginCall call = hintCall;
+                  hintCall = null;
+                  if (call == null) return;
+                  String num = "";
+                  try {
+                      if (resultCode == Activity.RESULT_OK && data != null) {
+                          num = Identity.getSignInClient(getActivity()).getPhoneNumberFromIntent(data);
+                      }
+                  } catch (Exception e) { }
+                  JSObject o = new JSObject();
+                  o.put("number", num == null ? "" : num);
+                  call.resolve(o);
+              }
+          }
+          '''
+          (base / "PhoneIdentityPlugin.java").write_text(plugin, encoding="utf-8")
+          main = base / "MainActivity.java"
+          m = main.read_text(encoding="utf-8")
+          if "PhoneIdentityPlugin" not in m:
+              if "registerPlugin(AppUpdaterPlugin.class);" in m:
+                  m = m.replace("registerPlugin(AppUpdaterPlugin.class);", "registerPlugin(AppUpdaterPlugin.class);\n        registerPlugin(PhoneIdentityPlugin.class);", 1)
+              elif "registerPlugin(CallKeepPlugin.class);" in m:
+                  m = m.replace("registerPlugin(CallKeepPlugin.class);", "registerPlugin(CallKeepPlugin.class);\n        registerPlugin(PhoneIdentityPlugin.class);", 1)
+              else:
+                  m = m.replace("super.onCreate(savedInstanceState);", "registerPlugin(PhoneIdentityPlugin.class);\n        super.onCreate(savedInstanceState);", 1)
+              main.write_text(m, encoding="utf-8")
+          mp = pathlib.Path("apk-hazir/android/app/src/main/AndroidManifest.xml")
+          x = mp.read_text(encoding="utf-8")
+          if "READ_PHONE_NUMBERS" not in x:
+              x = x.replace("<application", '    <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />\n    <application', 1)
+          if "READ_SMS" not in x:
+              x = x.replace("<application", '    <uses-permission android:name="android.permission.READ_SMS" />\n    <application', 1)
+              mp.write_text(x, encoding="utf-8")
+          gp = pathlib.Path("apk-hazir/android/app/build.gradle")
+          g = gp.read_text(encoding="utf-8")
+          add = ""
+          if "play-services-auth:" not in g:
+              add += "    implementation 'com.google.android.gms:play-services-auth:20.7.0'\n"
+          if "play-services-auth-api-phone" not in g:
+              add += "    implementation 'com.google.android.gms:play-services-auth-api-phone:18.1.0'\n"
+          if add:
+              i = g.find("dependencies {")
+              assert i >= 0, "dependencies blogu bulunamadi"
+              j = g.find("\n", i) + 1
+              g = g[:j] + add + g[j:]
+              gp.write_text(g, encoding="utf-8")
+          print("PhoneIdentity:", (base / "PhoneIdentityPlugin.java").exists(),
+                "| MainActivity:", "PhoneIdentityPlugin" in main.read_text(encoding="utf-8"),
+                "| izin:", "READ_PHONE_NUMBERS" in mp.read_text(encoding="utf-8"),
+                "| gradle:", "play-services-auth-api-phone" in gp.read_text(encoding="utf-8"))
+          PY
+
+      - name: Ses dosyasini res/raw icine koy
+        run: |
+          mkdir -p apk-hazir/android/app/src/main/res/raw
+          cp apk-hazir/res/ping.wav apk-hazir/android/app/src/main/res/raw/ping.wav
+          echo "res/raw icerigi:"
+          ls -l apk-hazir/android/app/src/main/res/raw/
+
+      - name: Imza anahtarini yaz
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -e
+          if [ -z "$KS_B64" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret tanimli degil."
+            exit 1
+          fi
+          if [ -z "$KS_PW" ]; then echo "::error::ANDROID_KEYSTORE_PASSWORD yok"; exit 1; fi
+          if [ -z "$KS_ALIAS" ]; then echo "::error::ANDROID_KEY_ALIAS yok"; exit 1; fi
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/metodis.jks"
+          ls -l "$RUNNER_TEMP/metodis.jks"
+          echo "KS_PATH=$RUNNER_TEMP/metodis.jks" >> "$GITHUB_ENV"
+          echo "anahtar yazildi"
+
+      - name: Gradle imza ayarini ekle
+        working-directory: apk-hazir
+        env:
+          KS_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          p = "android/app/build.gradle"
+          s = open(p, encoding="utf-8").read()
+          ks = os.environ["KS_PATH"]; pw = os.environ["KS_PW"]; al = os.environ["KS_ALIAS"]
+
+          block = (
+              '    signingConfigs {\n'
+              '        release {\n'
+              '            storeFile file("%s")\n'
+              '            storePassword "%s"\n'
+              '            keyAlias "%s"\n'
+              '            keyPassword "%s"\n'
+              '        }\n'
+              '    }\n' % (ks, pw, al, pw)
+          )
+
+          if "signingConfigs" not in s:
+              s = s.replace("android {", "android {" + "\n" + block, 1)
+
+          if "signingConfig signingConfigs.release" not in s:
+              s = re.sub(r"(buildTypes\s*\{[\s\S]*?release\s*\{)",
+                         r"\1\n            signingConfig signingConfigs.release", s, count=1)
+
+          open(p, "w", encoding="utf-8").write(s)
+
+          v = open(p, encoding="utf-8").read()
+          assert "storeFile" in v, "storeFile eklenemedi"
+          assert "signingConfig signingConfigs.release" in v, "release imza satiri eklenemedi"
+          print("gradle imza ayari OK")
+          PY
+
+      - name: Firebase (FCM) ayarini ekle
+        working-directory: apk-hazir
+        run: |
+          set -e
+          if [ ! -f google-services.json ]; then
+            echo "::error::apk-hazir/google-services.json yok"
+            exit 1
+          fi
+          cp google-services.json android/app/google-services.json
+          python3 - <<'PY'
+          import re
+          p = "android/build.gradle"
+          s = open(p, encoding="utf-8").read()
+          if "com.google.gms:google-services" not in s:
+              m = re.search(r"(classpath\s+['\"]com\.android\.tools\.build:gradle:[^'\"]+['\"])", s)
+              assert m, "gradle classpath satiri bulunamadi"
+              s = s[:m.end()] + "\n        classpath 'com.google.gms:google-services:4.4.2'" + s[m.end():]
+              open(p, "w", encoding="utf-8").write(s)
+          pa = "android/app/build.gradle"
+          a = open(pa, encoding="utf-8").read()
+          if "com.google.gms.google-services" not in a:
+              a = a.rstrip() + "\n\napply plugin: 'com.google.gms.google-services'\n"
+              open(pa, "w", encoding="utf-8").write(a)
+          print("firebase ayari OK")
+          PY
+          ls -l android/app/google-services.json
+
+      - name: APK versionName yaz
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, os
+          p = pathlib.Path("apk-hazir/android/app/build.gradle")
+          s = p.read_text(encoding="utf-8")
+          rn = os.environ.get("GITHUB_RUN_NUMBER", "0")
+          ver = "apk-" + rn
+          s = re.sub(r'versionName\s+"[^"]*"', 'versionName "%s"' % ver, s)
+          s = re.sub(r"versionName\s+'[^']*'", "versionName '%s'" % ver, s)
+          s = re.sub(r'versionCode\s+\d+', 'versionCode %s' % rn, s)
+          p.write_text(s, encoding="utf-8")
+          print("surum:", ver, "| versionName OK" if ver in s else "EKSIK")
+          PY
+      - name: Canli altyazi native eklentisi
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          src = pathlib.Path("plugins/android/SpeechCaptionsPlugin.java")
+          dst_dir = pathlib.Path("apk-hazir/android/app/src/main/java/com/metodis/chat")
+          dst_dir.mkdir(parents=True, exist_ok=True)
+          dst = dst_dir / "SpeechCaptionsPlugin.java"
+          dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+          ma = dst_dir / "MainActivity.java"
+          if ma.exists():
+              x = ma.read_text(encoding="utf-8")
+              if "SpeechCaptionsPlugin" not in x:
+                  x = x.replace("super.onCreate(savedInstanceState);", "registerPlugin(SpeechCaptionsPlugin.class);\n        super.onCreate(savedInstanceState);", 1)
+                  ma.write_text(x, encoding="utf-8")
+              print("MainActivity:", "OK" if "SpeechCaptionsPlugin" in ma.read_text(encoding="utf-8") else "EKSIK")
+          else:
+              ma.write_text("package com.metodis.chat;\n\nimport android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;\n\npublic class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(SpeechCaptionsPlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n}\n", encoding="utf-8")
+              print("MainActivity olusturuldu")
+          print("SpeechCaptionsPlugin.java yazildi")
+          PY
+
+
+      - name: APK derle
+        working-directory: apk-hazir/android
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: APK imzasini dogrula
+        run: |
+          APK=apk-hazir/android/app/build/outputs/apk/release/app-release.apk
+          ls -l "$APK"
+          echo "boyut: $(stat -c%s "$APK") bayt"
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --print-certs "$APK"
+
+      - name: FCM kaynak kontrolu
+        run: |
+          APK=apk-hazir/android/app/build/outputs/apk/release/app-release.apk
+          if unzip -l "$APK" | grep -qi 'firebase'; then echo "firebase kaynaklari APK icinde"; fi
+          if unzip -p "$APK" resources.arsc | strings | grep -q 'com.metodis.chat'; then echo "paket kimligi APK icinde"; fi
+          echo "FCM kontrolu bitti"
+
+      - name: Release olustur
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: Metodis APK ${{ github.run_number }}
+          body: |
+            Imzali surum - ${{ github.sha }}
+            FCM push destegi dahil.
+          files: apk-hazir/android/app/build/outputs/apk/release/app-release.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
