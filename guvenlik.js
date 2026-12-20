@@ -156,11 +156,27 @@
   }, 350);
 
   /* --- telefon dogrulama --- */
-  function validPhone(v) {
-    var d = String(v || "").replace(/[^0-9]/g, "");
-    if (d.length < 10 || d.length > 15) return false;
-    if (d.indexOf("0") === 0 && d.length !== 11) return false;
-    return true;
+  function phoneIssue(v) {
+    var s = String(v || "").trim().replace(/[\s\-().]/g, "");
+    if (!s) return "empty";
+    if (s.indexOf("00") === 0) s = "+" + s.slice(2);
+    if (s.charAt(0) !== "+") return "nocountry";
+    if (!/^\+[1-9]\d*$/.test(s)) return "bad";
+    var d = s.slice(1);
+    if (d.length < 10) return "short";
+    if (d.length > 15) return "long";
+    if (d.indexOf("90") === 0 && d.length !== 12) return "tr";
+    return "";
+  }
+  function validPhone(v) { return phoneIssue(v) === ""; }
+  function phoneMsg(v) {
+    var k = phoneIssue(v);
+    return ({ empty: "Telefon numarasi bos. Ulke kodu ile tam numara girin (or. +90 532 123 45 67).",
+      nocountry: "Ulke kodu eksik. Numara + ile baslamali: +90 532 123 45 67",
+      bad: "Numara hatali. Yalnizca rakam kullanin ve + ile baslayin.",
+      short: "Numara eksik. Ulke kodu dahil en az 10 hane girin.",
+      long: "Numara cok uzun. Ulke kodu dahil en fazla 15 hane olmali.",
+      tr: "Turkiye numarasi +90 ile tam 12 hane olmali: +90 5xx xxx xx xx" })[k] || "Telefon numarasi hatali.";
   }
   function phoneFields() {
     return document.querySelectorAll('#regPhone, #onboardPhone, #cpPhone, input[id*="hone" i]');
@@ -171,7 +187,7 @@
     if (!v) return true; // bos birakilabilir; doluysa gecerli olmali
     var ok = validPhone(v);
     inp.style.borderColor = ok ? "" : "#ef4444";
-    if (show && !ok) toast("Telefon numarasi gecersiz. Ornek: +90 5xx xxx xx xx", "err");
+    if (show && !ok) toast(phoneMsg(inp.value), "err");
     return ok;
   }
   document.addEventListener("input", function (ev) {
@@ -179,6 +195,8 @@
     if (t && t.matches && t.matches('#regPhone, #onboardPhone, #cpPhone, input[id*="hone" i]')) {
       // harf girilmesin: rakam, bosluk, +, -, ( ) disindakileri temizle
       var clean = t.value.replace(/[^0-9+()\-\s]/g, "");
+      var plus = clean.charAt(0) === "+";
+      clean = (plus ? "+" : "") + clean.replace(/\+/g, "");
       if (clean !== t.value) t.value = clean;
       checkPhone(t, false);
     }

@@ -24,17 +24,39 @@
   async function kvGet(k) { var d = await openDb(); if (!d) return null; return new Promise(function (r) { try { var q = d.transaction(ST, "readonly").objectStore(ST).get(k); q.onsuccess = function () { r(q.result || null); }; q.onerror = function () { r(null); }; } catch (e) { r(null); } }); }
   async function kvSet(k, v) { var d = await openDb(); if (!d) return false; return new Promise(function (r) { try { var t = d.transaction(ST, "readwrite"); t.objectStore(ST).put(v, k); t.oncomplete = function () { r(true); }; t.onerror = function () { r(false); }; } catch (e) { r(false); } }); }
 
+  /* Telefon kurali: numara ULKE KODU ile birlikte, + ile baslamali.
+     Ornek: +90 532 123 45 67 · +1 555 123 4567 · +49 151 23456789
+     Eksik/hatali numara kabul edilmez; +90 (Turkiye) tam 12 hane olmali. */
   function normPhone(raw) {
-    var s = String(raw || "").replace(/[\s\-().]/g, "");
+    var s = String(raw || "").trim().replace(/[\s\-().]/g, "");
     if (!s) return "";
+    if (s.indexOf("00") === 0) s = "+" + s.slice(2);
     if (s.charAt(0) === "+") return "+" + s.slice(1).replace(/\D/g, "");
-    s = s.replace(/\D/g, "");
-    if (s.indexOf("00") === 0) return "+" + s.slice(2);
-    if (s.charAt(0) === "0") return "+90" + s.slice(1);
-    if (s.length === 10 && s.charAt(0) === "5") return "+90" + s;
-    if (s.indexOf("90") === 0 && s.length === 12) return "+" + s;
-    return "+" + s;
+    // ulke kodu yok: + EKLEMEYIZ (dogrulama "ulke kodu eksik" der)
+    return s.replace(/\D/g, "");
   }
+  var PHONE_ERR = {
+    empty: "Telefon numarasi bos. Ulke kodu ile tam numara girin (or. +90 532 123 45 67).",
+    nocountry: "Ulke kodu eksik. Numara + ile baslamali: +90 532 123 45 67",
+    bad: "Numara hatali. Yalnizca rakam kullanin ve + ile baslayin (or. +90 532 123 45 67).",
+    short: "Numara eksik. Ulke kodu dahil en az 10 hane girin (or. +90 532 123 45 67).",
+    long: "Numara cok uzun. Ulke kodu dahil en fazla 15 hane olmali.",
+    tr: "Turkiye numarasi +90 ile tam 12 hane olmali: +90 5xx xxx xx xx"
+  };
+  function phoneIssue(raw) {
+    var s = String(raw || "").trim().replace(/[\s\-().]/g, "");
+    if (!s) return "empty";
+    if (s.indexOf("00") === 0) s = "+" + s.slice(2);
+    if (s.charAt(0) !== "+") return "nocountry";
+    if (!/^\+[1-9]\d*$/.test(s)) return "bad";
+    var d = s.slice(1);
+    if (d.length < 10) return "short";
+    if (d.length > 15) return "long";
+    if (d.indexOf("90") === 0 && d.length !== 12) return "tr";
+    return "";
+  }
+  function validPhone(raw) { return phoneIssue(raw) === ""; }
+  function phoneErrorText(raw) { var k = phoneIssue(raw); return k ? (PHONE_ERR[k] || PHONE_ERR.bad) : ""; }
 
   async function deviceKey() {
     var k = await kvGet("device_key");
@@ -117,15 +139,35 @@
     ov.innerHTML = '<div style="max-width:420px;width:100%;background:#131c2e;border:1px solid #233149;border-radius:14px;padding:18px">' +
       '<h2 style="margin:0 0 6px;font-size:18px">Telefon numarasi</h2>' +
       '<p id="pvMsg" style="margin:0 0 12px;font-size:14px;line-height:1.5">Telefon numaraniz hesabiniza kaydediliyor. Numara cihazdan (SIM / Google / SMS) okunur; olmazsa elle girin.</p>' +
-      '<input id="pvIn" inputmode="tel" placeholder="+90 5xx xxx xx xx" style="width:100%;padding:11px;border-radius:10px;border:1px solid #2b3b57;background:#0e1626;color:#fff;box-sizing:border-box;font-size:16px">' +
+      '<input id="pvIn" inputmode="tel" maxlength="22" autocomplete="tel" placeholder="+90 5XX XXX XX XX (ulke kodu zorunlu)" style="width:100%;padding:11px;border-radius:10px;border:1px solid #2b3b57;background:#0e1626;color:#fff;box-sizing:border-box;font-size:16px">' +
+      '<p id="pvHint" style="color:#8fa3bf;font-size:12px;margin:6px 0 0">Numara ulke kodu ile birlikte girilmelidir. Ornek: +90 532 123 45 67 · +1 555 123 4567</p>' +
       '<button id="pvSave" style="margin-top:10px;width:100%;padding:12px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-weight:600;font-size:15px">Kaydet</button>' +
       '<button id="pvAuto" style="margin-top:8px;width:100%;padding:11px;border:1px solid #2b3b57;border-radius:10px;background:#0e1626;color:#e6edf7;font-size:14px">Numarayi cihazdan oku</button>' +
       '<p id="pvErr" style="color:#f87171;font-size:13px;margin:10px 0 0"></p></div>';
     document.body.appendChild(ov);
+    (function () {
+      var inp = ov.querySelector("#pvIn");
+      inp.addEventListener("input", function () {
+        var clean = inp.value.replace(/[^0-9+()\-\s]/g, "");
+        // + yalnizca basta ve bir kez
+        var plus = clean.charAt(0) === "+";
+        clean = (plus ? "+" : "") + clean.replace(/\+/g, "");
+        if (clean !== inp.value) inp.value = clean;
+        var t = phoneErrorText(inp.value);
+        inp.style.borderColor = (!t || !inp.value.trim()) ? "" : "#ef4444";
+        err(inp.value.trim() ? t : "");
+      });
+      inp.addEventListener("blur", function () {
+        var t = phoneErrorText(inp.value);
+        inp.style.borderColor = (!t || !inp.value.trim()) ? "" : "#ef4444";
+        if (t) err(t);
+      });
+    })();
     ov.querySelector("#pvSave").onclick = function () {
-      var v = normPhone(ov.querySelector("#pvIn").value);
-      if (!/^\+[1-9]\d{7,14}$/.test(v)) { err("Gecerli bir numara girin (or. +90 5xx xxx xx xx)."); return; }
-      bind(v, "manual");
+      var raw = ov.querySelector("#pvIn").value;
+      var t = phoneErrorText(raw);
+      if (t) { err(t); ov.querySelector("#pvIn").style.borderColor = "#ef4444"; try { ov.querySelector("#pvIn").focus(); } catch (e) {} return; }
+      bind(normPhone(raw), "manual");
     };
     ov.querySelector("#pvAuto").onclick = async function () {
       err(""); msg("Telefon numarasi cihazdan okunuyor...");
@@ -173,6 +215,8 @@
   }
 
   async function bind(phone, source) {
+    phone = normPhone(phone);
+    if (!validPhone(phone)) { err(phoneErrorText(phone)); try { var _o = overlay(); _o.style.display = "flex"; } catch (e) {} return false; }
     err(""); msg("Kaydediliyor...");
     var k = await deviceKey();
     await kvSet("verified", { phone: phone, source: source, at: Date.now() });
@@ -201,7 +245,7 @@
       if (!cp || !cp.id) { window.__pvBooted = 0; hideOverlay(); return; }
       if (cp.role === "admin") { window.__pvBooted = 1; hideOverlay(); return; }
       var cph = normPhone((cp && (cp.phone || cp.phone_raw || cp.phone_number)) || "");
-      if (cph && /^\+[1-9]\d{7,14}$/.test(cph)) {
+      if (cph && validPhone(cph)) {
         await kvSet("verified", { phone: cph, source: "cloud", at: Date.now() });
         window.__pvBooted = 1; setProfilePhone(cph);
         return;
@@ -209,7 +253,7 @@
       /* QR ile bilgisayara girildiyse telefon telefondan aktarilmis olur */
       try {
         var qph = normPhone(localStorage.getItem("p2p_qr_phone") || "");
-        if (qph && /^\+[1-9]\d{7,14}$/.test(qph)) {
+        if (qph && validPhone(qph)) {
           try { localStorage.removeItem("p2p_qr_phone"); } catch (e0) {}
           await kvSet("verified", { phone: qph, source: "qr", at: Date.now() });
           window.__pvBooted = 1; setProfilePhone(qph);
@@ -227,7 +271,7 @@
       try {
         var pp = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}");
         var pn = normPhone((pp && pp.phone) || "");
-        if (pn && /^\+[1-9]\d{7,14}$/.test(pn)) {
+        if (pn && validPhone(pn)) {
           await kvSet("verified", { phone: pn, source: "restore", at: Date.now() });
           window.__pvBooted = 1; setProfilePhone(pn);
           var kr = await deviceKey(); saveToWorker(pn, "restore", (kr && kr.pubkey) || "");
@@ -244,7 +288,7 @@
         return;
       }
       o.querySelector("#pvIn").value = "";
-      msg("Telefon numaranizi girin. Numara hesabiniza kaydedilir.");
+      msg("Telefon numaranizi ulke kodu ile girin (or. +90 532 123 45 67). Numara hesabiniza kaydedilir.");
       try { o.querySelector("#pvIn").focus(); } catch (e1) {}
     } catch (e) {}
   }
@@ -256,7 +300,7 @@
       try {
         var ppz = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}");
         var pnz = normPhone((ppz && ppz.phone) || "");
-        if (pnz && /^\+[1-9]\d{7,14}$/.test(pnz)) { await kvSet("verified", { phone: pnz, source: "restore", at: Date.now() }); setProfilePhone(pnz); return; }
+        if (pnz && validPhone(pnz)) { await kvSet("verified", { phone: pnz, source: "restore", at: Date.now() }); setProfilePhone(pnz); return; }
       } catch (ez) {}
       var o = overlay(); o.style.display = "flex"; err("");
       msg("Telefon numaranizi girin.");
@@ -274,7 +318,7 @@
       if (!okp) await kvSet("verified_pending_sync", { phone: ph, source: "profile", at: Date.now() });
     } catch (e) {}
   });
-  window.P2PPhone = { openVerify: openVerify, normPhone: normPhone, deviceKey: deviceKey, boot: boot, overlay: overlay, verified: function () { return kvGet("verified"); }, bind: bind, _fn: fn };
+  window.P2PPhone = { openVerify: openVerify, validPhone: validPhone, phoneIssue: phoneIssue, phoneErrorText: phoneErrorText, normPhone: normPhone, deviceKey: deviceKey, boot: boot, overlay: overlay, verified: function () { return kvGet("verified"); }, bind: bind, _fn: fn };
   setInterval(function () {
     if (trying || window.__pvBooted) return;
     if (window.P2PCloud && window.P2PCloud.myProfile) {

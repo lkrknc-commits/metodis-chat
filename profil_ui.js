@@ -1218,4 +1218,4 @@
 })();
 
 /* guvenlik kapisi */
-(function(){try{if(document.getElementById("guvenlikJs"))return;var s=document.createElement("script");s.id="guvenlikJs";s.src="guvenlik.js?v=1";document.body.appendChild(s);}catch(e){}})();
+(function(){try{if(document.getElementById("guvenlikJs"))return;var s=document.createElement("script");s.id="guvenlikJs";s.src="guvenlik.js?v=2";document.body.appendChild(s);}catch(e){}})();
