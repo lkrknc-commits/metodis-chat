@@ -2192,9 +2192,29 @@ window.__mkRec = window.__mkRec || function (stream) {
       const ext = mime.indexOf("audio/") === 0 ? (mime.indexOf("ogg") > -1 ? "ogg" : mime.indexOf("mp4") > -1 ? "m4a" : mime.indexOf("mpeg") > -1 ? "mp3" : "webm") :
         mime.indexOf("image/") === 0 ? (mime.indexOf("png") > -1 ? "png" : "jpg") :
         mime.indexOf("video/") === 0 ? "mp4" : "bin";
-      const path = (P.id || "u") + "/" + fid + "." + ext;
-      await P2PCloud.uploadChatMedia(path, file);
-      return path;
+      /* R2 ve Supabase Storage yalnizca Supabase auth UUID klasorune yazmaya izin verir.
+         P.id telefon ozetidir; onunla PUT 403 alir. Once auth uid kullan. */
+      let owner = "";
+      try {
+        const cu = P2PCloud.currentUser ? await P2PCloud.currentUser() : null;
+        if (cu && cu.id) owner = cu.id;
+      } catch (e) {}
+      if (!owner) {
+        try {
+          const cl = P2PCloud.client ? P2PCloud.client() : null;
+          const sess = cl && cl.auth && cl.auth.getSession ? await cl.auth.getSession() : null;
+          const su = sess && sess.data && sess.data.session && sess.data.session.user;
+          if (su && su.id) owner = su.id;
+        } catch (e) {}
+      }
+      if (!owner) owner = "u";
+      const path = owner + "/" + fid + "." + ext;
+      const stored = await P2PCloud.uploadChatMedia(path, file);
+      /* uploadChatMedia R2'ye yazdiysa "r2:" onekli yolu dondurur; onu koru.
+         Supabase'e dustuyse oneksiz yol doner; bos ise yukleme basarisiz. */
+      if (stored && String(stored).indexOf("r2:") === 0) return stored;
+      if (stored) return String(stored);
+      return "";
     } catch (e) { try { console.warn("uploadChatMedia", e && e.message); } catch (_) {} return ""; }
   }
   async function sendFiles(files) {
