@@ -215,17 +215,22 @@
       else if (act === "admin") { await setRole(id, "admin"); toast("Admin yapıldı"); }
       else if (act === "user") { await setRole(id, "user"); toast("Admin yetkisi alındı"); }
       else if (act === "del") {
-        if (!confirm("Bu kullanıcıyı silmek istediğinize emin misiniz?\n\nErişimi kapanır ve listeden kalkar.")) { b.disabled = false; return; }
+        if (!confirm("Bu kullanıcıyı silmek istediğinize emin misiniz?\n\nHesap Supabase'den KALICI olarak silinir: giriş, profil, mesajlar, durumlar. Bu işlem geri alınamaz.")) { b.disabled = false; return; }
         var rd = await sb.rpc("admin_delete_user", { p_id: id });
         if (rd.error) {
           var soft = await sb.from("profiles").update({ status: "rejected", is_online: false, username: "silinen_" + String(id).slice(0, 8) }).eq("id", id);
           if (soft.error) throw rd.error;
-          note("admin_delete_user sunucuda yok — kullanıcının erişimi kapatıldı ve listeden gizlendi. Kalıcı silme için supabase_admin_fix.sql çalıştırın.");
+          note("admin_delete_user sunucuda yok — kullanıcının erişimi kapatıldı ve listeden gizlendi. Kalıcı silme için supabase_admin_delete.sql dosyasını Supabase SQL Editor'de çalıştırın.");
+          markDeleted(id);
+          users = users.filter(function (x) { return x.id !== id; });
+          drawUsers();
+          toast("Kullanıcı silindi (geçici: yalnızca erişim kapatıldı)");
+        } else {
+          markDeleted(id);
+          users = users.filter(function (x) { return x.id !== id; });
+          drawUsers();
+          toast("Kullanıcı Supabase'den kalıcı olarak silindi");
         }
-        markDeleted(id);
-        users = users.filter(function (x) { return x.id !== id; });
-        drawUsers();
-        toast("Kullanıcı silindi");
       }
       else if (act === "confirm") {
         var cm = b.dataset.mail || "";
