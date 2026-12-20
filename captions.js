@@ -1,0 +1,448 @@
+/* ==========================================================
+   Canli altyazi + ceviri (native SpeechRecognizer)
+   - Opak, kaydirilabilir panel; 500 segment bellek; TXT kaydi
+   - Ceviri: mevcut P2PTranslate.translate() (degistirilmedi)
+   - Paket: { type:"CC", id, seq, from, lang, original, translated, toLang, final }
+   ========================================================== */
+(function () {
+  "use strict";
+  if (window.__P2PCaptionsLoaded) return;
+  window.__P2PCaptionsLoaded = true;
+  var $ = function (id) { return document.getElementById(id); };
+  var NAME = { tr: "Turkce", en: "English", ru: "Russian", de: "Deutsch", zh: "中文" };
+  var LOC = { tr: "tr-TR", en: "en-US", ru: "ru-RU", de: "de-DE", zh: "zh-CN" };
+  var MAXSEG = 500, MAXINTERIM_SEND_MS = 250;
+
+  var S = { on: false, overlay: null, segs: [], seq: 0, interim: {}, autoScroll: true, unread: 0,
+            lastInterimSent: {}, seen: {}, nativeStarted: false, note: "", peerLang: "", sessionActive: false, userClosed: false };
+
+  function profile() { try { return JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}; } catch (e) { return {}; } }
+  function myId() { var p = profile(); return p.id || p.profileId || ""; }
+  function myName() { var p = profile(); return p.nick || p.fullName || p.full_name || "Katilimci"; }
+  function myLang() {
+    try { var s = String(localStorage.getItem("p2p_lang") || "").slice(0, 2).toLowerCase(); if (NAME[s]) return s; } catch (e) {}
+    try { if (window.I18N && typeof window.I18N.getLang === "function") { var l = String(window.I18N.getLang() || "").slice(0, 2).toLowerCase(); if (NAME[l]) return l; } } catch (e) {}
+    try { var p = profile(); var pl = String(p.lang || p.profLang || "").slice(0, 2).toLowerCase(); if (NAME[pl]) return pl; } catch (e) {}
+    var n = String(navigator.language || "tr").slice(0, 2).toLowerCase();
+    return NAME[n] ? n : "tr";
+  }
+  function loc(l) { l = l || myLang(); return LOC[l] || (l + "-" + l.toUpperCase()); }
+  function peerLang() { return String(window.__p2pCapPeerLang || S.peerLang || "").slice(0, 2).toLowerCase(); }
+  function autoAllowed() { try { return localStorage.getItem("p2p_cap_auto") !== "0"; } catch (e) { return true; } }
+  function updateAutoBtn() { var b = $("p2pCapAuto"); if (b) b.textContent = "Oto ceviri: " + (autoAllowed() ? "Acik" : "Kapali"); }
+  function idbOpen(cb) {
+    try {
+      if (!window.indexedDB) { cb(null); return; }
+      var rq = indexedDB.open("p2p_settings", 1);
+      rq.onupgradeneeded = function () { try { if (!rq.result.objectStoreNames.contains("kv")) rq.result.createObjectStore("kv"); } catch (e) {} };
+      rq.onsuccess = function () { cb(rq.result); };
+      rq.onerror = function () { cb(null); };
+    } catch (e) { cb(null); }
+  }
+  function autoLoadIdb() {
+    idbOpen(function (db) {
+      if (!db) return;
+      try {
+        var g = db.transaction("kv", "readonly").objectStore("kv").get("cap_auto");
+        g.onsuccess = function () { try { if (g.result === "0" || g.result === "1") localStorage.setItem("p2p_cap_auto", g.result); } catch (e) {} updateAutoBtn(); try { db.close(); } catch (e) {} };
+        g.onerror = function () { try { db.close(); } catch (e) {} };
+      } catch (e) { try { db.close(); } catch (x) {} }
+    });
+  }
+  function setAuto(v) {
+    var val = v ? "1" : "0";
+    try { localStorage.setItem("p2p_cap_auto", val); } catch (e) {}
+    idbOpen(function (db) {
+      if (!db) return;
+      try {
+        var tx = db.transaction("kv", "readwrite");
+        tx.objectStore("kv").put(val, "cap_auto");
+        tx.oncomplete = function () { try { db.close(); } catch (e) {} };
+        tx.onerror = function () { try { db.close(); } catch (e) {} };
+      } catch (e) { try { db.close(); } catch (x) {} }
+    });
+    updateAutoBtn();
+  }
+  function safeName(s) { return String(s || "kisi").replace(/[\\/:*?"<>|]+/g, "_").replace(/\s+/g, "_").slice(0, 40) || "kisi"; }
+  function ts(d) {
+    d = d || new Date(); function p(n) { return (n < 10 ? "0" : "") + n; }
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+  }
+  function fname(d) {
+    d = d || new Date(); function p(n) { return (n < 10 ? "0" : "") + n; }
+    var peer = "";
+    try { peer = (window.__p2pCapPeerName || ""); } catch (e) {}
+    if (!peer) { try { var cid = window.__p2pActiveChat; if (typeof cid === "string" && cid.indexOf("g:") !== 0) peer = cid.slice(0, 12); } catch (e) {} }
+    return "p2p-altyazi-" + safeName(peer) + "-" + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes()) + ".txt";
+  }
+
+  /* ---- eski web tabanli canli ceviri modulunu sustur (cekirdek ceviri fonksiyonuna dokunmadan) ---- */
+  try { localStorage.setItem("p2p_call_tr_on", "0"); } catch (e) {}
+  try { if (window.P2PTranslate && window.P2PTranslate.state) window.P2PTranslate.state.on = false; } catch (e) {}
+  try { if (window.P2PTranslate && typeof window.P2PTranslate.stopListening === "function") window.P2PTranslate.stopListening(); } catch (e) {}
+  function hideOld() {
+    try {
+      var b = $("trToggle"); if (b) b.style.display = "none";
+      var f = $("trFlowCall"); if (f) f.style.display = "none";
+    } catch (e) {}
+  }
+
+  /* ---- CSS ---- */
+  function css() {
+    if ($("p2pCapCss")) return;
+    var st = document.createElement("style"); st.id = "p2pCapCss";
+    st.textContent =
+      "#capToggle{position:fixed;right:12px;bottom:88px;z-index:100001;width:46px;height:46px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(15,23,42,.92);color:#e6edf7;font-size:19px;cursor:pointer;display:none}" +
+      "#capToggle.on{background:#15803d;border-color:#22c55e;color:#fff}" +
+      "#p2pCapPanel{position:fixed;left:8px;right:8px;bottom:142px;height:min(32vh,280px);z-index:100000;display:none;flex-direction:column;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(12,12,16,.96);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:0 14px 40px rgba(0,0,0,.55);color:#fff;overflow:hidden;isolation:isolate}" +
+      "#p2pCapPanel.on{display:flex}" +
+      "#p2pCapHead{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.12);background:rgba(12,12,16,.98);flex:none}" +
+      "#p2pCapTitle{flex:1;font-size:12px;letter-spacing:.04em;color:#4ade80;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+      "#p2pCapPanel button.capbtn{font-size:11px;padding:5px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:#fff;cursor:pointer;flex:none}" +
+      "#p2pCapList{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 10px 10px;display:flex;flex-direction:column;gap:8px;-webkit-overflow-scrolling:touch;background:rgba(12,12,16,.96)}" +
+      ".cap-seg{border-left:2px solid #22c55e;padding:2px 0 2px 8px;flex:none}" +
+      ".cap-who{font-size:10.5px;color:#4ade80;margin-bottom:1px}" +
+      ".cap-src{font-size:13px;line-height:1.35;color:#c7d2e0}" +
+      ".cap-dst{font-size:17px;line-height:1.4;color:#ffffff;font-weight:600;margin-top:2px}" +
+      ".cap-interim{font-size:13px;color:#9fb6d6;font-style:italic;border-left:2px dashed rgba(160,180,210,.5);padding-left:8px;flex:none}" +
+      ".cap-note{font-size:12px;color:#fbbf24;padding:4px 2px}" +
+      "#p2pCapJump{position:absolute;right:10px;bottom:10px;z-index:2;display:none;font-size:12px;padding:6px 10px;border-radius:20px;border:0;background:#2563eb;color:#fff;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.5)}" +
+      "#p2pCapJump.on{display:block}" +
+      "@media(max-height:480px){#p2pCapPanel{height:26vh;bottom:118px}}";
+    document.head.appendChild(st);
+  }
+
+  /* ---- overlay ---- */
+  function visibleOverlay() {
+    var a = $("callOverlay");
+    if (a && !a.classList.contains("hidden")) { try { if (a.getClientRects().length) return a; } catch (e) { return a; } }
+    var b = $("cv2Wrap"); if (b) return b;
+    return null;
+  }
+  function ensureUi() {
+    css(); hideOld();
+    if (!navigator.userAgent) return;
+    var ov = visibleOverlay();
+    if (!ov) {
+      var t0 = $("capToggle"); if (t0) t0.style.display = "none";
+      var p0 = $("p2pCapPanel"); if (p0) p0.classList.remove("on");
+      return;
+    }
+    if (!S.overlay) S.overlay = ov;
+    if (!$("capToggle")) {
+      var b = document.createElement("button");
+      b.id = "capToggle"; b.type = "button"; b.title = "Canli altyazi"; b.textContent = "CC";
+      b.onclick = function (e) { e.preventDefault(); e.stopPropagation(); toggle(); };
+      document.body.appendChild(b);
+    }
+    if (!$("p2pCapPanel")) {
+      var p = document.createElement("div"); p.id = "p2pCapPanel";
+      p.innerHTML =
+        '<div id="p2pCapHead"><span id="p2pCapTitle">Canli altyazi</span>' +
+          '<button class="capbtn" id="p2pCapAuto" type="button">Oto ceviri: Acik</button>' +
+          '<button class="capbtn" id="p2pCapSave" type="button">Altyazilari kaydet</button>' +
+          '<button class="capbtn" id="p2pCapPause" type="button" style="display:none">Tekrar Baslat</button>' +
+        '</div>' +
+        '<div id="p2pCapList"></div>' +
+        '<button id="p2pCapJump" type="button">Yeni altyazilar ↓</button>';
+      document.body.appendChild(p);
+      $("p2pCapSave").onclick = function () { saveTxt(); };
+      $("p2pCapAuto").onclick = function () { setAuto(!autoAllowed()); };
+      updateAutoBtn();
+      $("p2pCapPause").onclick = function () { if (!S.on) return; startNative(); };
+      var list = $("p2pCapList");
+      list.addEventListener("scroll", function () {
+        var near = (list.scrollHeight - list.scrollTop - list.clientHeight) < 28;
+        S.autoScroll = near;
+        if (near) { S.unread = 0; $("p2pCapJump").classList.remove("on"); }
+      });
+      $("p2pCapJump").onclick = function () { S.autoScroll = true; S.unread = 0; $("p2pCapJump").classList.remove("on"); list.scrollTop = list.scrollHeight; };
+    }
+    var t = $("capToggle"); if (t) t.style.display = "block";
+    var pn = $("p2pCapPanel"); if (pn) pn.classList.toggle("on", !!S.on || !!S.note);
+    t.classList.toggle("on", !!S.on);
+  }
+
+  /* ---- panel ---- */
+  function setTitle() {
+    var el = $("p2pCapTitle"); if (!el) return;
+    var pl = peerLang();
+    el.textContent = "Canli altyazi · " + (NAME[myLang()] || myLang()) + (pl ? " → " + (NAME[pl] || pl) : "");
+  }
+  function segEl(s) {
+    var d = document.createElement("div"); d.className = "cap-seg";
+    var w = document.createElement("div"); w.className = "cap-who";
+    w.textContent = (s.who || "Katilimci") + " (" + (s.lang || "?") + ") · " + ts(s.at ? new Date(s.at) : new Date());
+    var o = document.createElement("div"); o.className = "cap-src"; o.textContent = s.original || "";
+    d.appendChild(w); d.appendChild(o);
+    if (s.translated) { var t = document.createElement("div"); t.className = "cap-dst"; t.textContent = s.translated; d.appendChild(t); }
+    return d;
+  }
+  function render() {
+    var list = $("p2pCapList"); if (!list) return;
+    setTitle();
+    list.innerHTML = "";
+    if (S.note) { var n = document.createElement("div"); n.className = "cap-note"; n.textContent = S.note; list.appendChild(n); }
+    var from = 0;
+    for (var i = from; i < S.segs.length; i++) list.appendChild(segEl(S.segs[i]));
+    Object.keys(S.interim).forEach(function (id) {
+      var it = S.interim[id]; if (!it || !it.text) return;
+      var d = document.createElement("div"); d.className = "cap-interim";
+      d.textContent = (it.who || "Sen") + ": " + it.text + " …"; list.appendChild(d);
+    });
+    if (S.autoScroll) list.scrollTop = list.scrollHeight;
+    else if (S.unread > 0) { var j = $("p2pCapJump"); if (j) j.classList.add("on"); }
+  }
+  function addSeg(s) {
+    if (!s || !s.original) return;
+    var ex = null; for (var i = S.segs.length - 1; i >= Math.max(0, S.segs.length - 20); i--) if (S.segs[i].id === s.id) { ex = S.segs[i]; break; }
+    if (ex) { Object.assign(ex, s); } else { S.segs.push(s); if (S.segs.length > MAXSEG) S.segs.splice(0, S.segs.length - MAXSEG); }
+    delete S.interim[s.id];
+    if (!S.autoScroll) S.unread++;
+    render();
+  }
+
+  /* ---- transport (PeerJS broadcast + Supabase Realtime yedek) ---- */
+  var RT = (function () {
+    var ch = null, sid = "", tx = {}, seen = {};
+    function client() { try { return (window.P2PCloud && window.P2PCloud.client && window.P2PCloud.client()) || null; } catch (e) { return null; } }
+    function key(p) { return (p.id || "") + "|" + (p.final ? "F" : "P") + "|" + (p.seq || 0); }
+    function mark(p) { var k = key(p); seen[k] = Date.now(); }
+    function was(p) { var v = seen[key(p)]; return !!(v && (Date.now() - v) < 120000); }
+    function peers() {
+      var out = [];
+      try { var v = window.__p2pCallPeers; if (typeof v === "function") v = v(); if (Array.isArray(v)) for (var i = 0; i < v.length; i++) { var x = v[i]; var id = typeof x === "string" ? x : (x && (x.id || x.uid || x.peer)) || ""; if (id) out.push(String(id)); } else if (v && typeof v === "object") out = out.concat(Object.keys(v)); } catch (e) {}
+      try { var ac = window.__p2pActiveChat; if (typeof ac === "function") ac = ac(); if (typeof ac === "string" && ac && ac.indexOf("g:") !== 0) out.push(ac); } catch (e) {}
+      try { if (window.__p2pCapPeerId) out.push(String(window.__p2pCapPeerId)); } catch (e) {}
+      var u = []; for (var j = 0; j < out.length; j++) if (out[j] && out[j] !== myId() && u.indexOf(out[j]) < 0) u.push(out[j]);
+      return u;
+    }
+    function ensure() {
+      var c = client(), id = myId(); if (!c || !id) return;
+      if (ch && sid === id) return;
+      try { if (ch) c.removeChannel(ch); } catch (e) {}
+      sid = id;
+      try {
+        ch = c.channel("capcc:" + id, { config: { broadcast: { self: false } } });
+        ch.on("broadcast", { event: "cap" }, function (msg) { var p = (msg && msg.payload) || {}; if (!p || p.from === myId()) return; receive(p); });
+        ch.subscribe();
+      } catch (e) { ch = null; }
+    }
+    function sendTo(c, pid, pkt) {
+      var e = tx[pid]; if (!e) e = tx[pid] = { ch: null, on: false };
+      if (e.ch && e.on) { try { e.ch.send({ type: "broadcast", event: "cap", payload: pkt }); } catch (err) {} return; }
+      if (!e.ch) { try { e.ch = c.channel("capcc:" + pid, { config: { broadcast: { self: false } } }); } catch (err) { return; } }
+      if (e.ch) { try { e.ch.subscribe(function (st) { if (st === "SUBSCRIBED") { e.on = true; try { e.ch.send({ type: "broadcast", event: "cap", payload: pkt }); } catch (err) {} } else if (st === "CHANNEL_ERROR" || st === "TIMED_OUT" || st === "CLOSED") { e.on = false; } }); } catch (err) {} }
+    }
+    function publish(pkt) {
+      ensure(); var c = client(); if (!c) return;
+      var ps = peers(); for (var i = 0; i < ps.length; i++) sendTo(c, ps[i], pkt);
+    }
+    return { ensure: ensure, publish: publish };
+  })();
+  function broadcastCC(p) {
+    try { if (window.__p2pBroadcast) window.__p2pBroadcast(p); } catch (e) {}
+    try { RT.publish(p); } catch (e) {}
+  }
+
+  /* ---- gelen CC paketi ---- */
+  function receive(p) {
+    if (!p || typeof p !== "object") return;
+    if (!p.id) p.id = "r" + Date.now() + "_" + (p.seq || Math.random());
+    if (p.from && p.from === myId()) return;
+    var k = (p.id || "") + "|" + (p.final ? "F" : "P") + "|" + (p.original || "");
+    if (S.seen[k]) return; S.seen[k] = Date.now();
+    var who = p.who || p.name || "Katilimci";
+    var lang = String(p.lang || "").slice(0, 2).toLowerCase();
+    if (!p.final) {
+      S.interim[p.id] = { text: String(p.original || ""), who: who };
+      render(); return;
+    }
+    if (!p.original) return;
+    var my = myLang();
+    var seg = { id: p.id, seq: p.seq || 0, who: who, lang: lang || "?", original: String(p.original), translated: "", toLang: "", at: Date.now(), final: true };
+    if (p.translated) {
+      var tl = String(p.toLang || "").slice(0, 2).toLowerCase();
+      if (!tl || tl === my) { seg.translated = String(p.translated); seg.toLang = tl || my; }
+    }
+    addSeg(seg);
+    try { if (p.lang) S.peerLang = p.lang; } catch (e) {}
+  }
+
+  /* ---- native olaylari ---- */
+  function nativeStop() {
+    try { if (window.P2PSpeechCaptions) window.P2PSpeechCaptions.stop(); } catch (e) {}
+    S.nativeStarted = false;
+  }
+  function startNative() {
+    if (!S.on) return;
+    var N = window.P2PSpeechCaptions;
+    if (!N || !N.hasNative || !N.hasNative()) { S.note = "Bu cihazda ücretsiz konuşma tanıma desteklenmiyor."; render(); return; }
+    N.isAvailable().then(function (ok) {
+      if (!S.on) return;
+      if (!ok) { S.note = "Bu cihazda ücretsiz konuşma tanıma desteklenmiyor."; render(); return; }
+      S.note = "";
+      var pn = $("p2pCapPause"); if (pn) pn.style.display = "none";
+      N.start({ lang: loc(myLang()) }).then(function () { S.nativeStarted = true; render(); }, function () { S.note = "Konuşma tanıma başlatılamadı."; render(); });
+    });
+  }
+  function bindNative() {
+    var N = window.P2PSpeechCaptions; if (!N) return;
+    N.on("onPartial", function (d) {
+      if (!S.on) return;
+      var txt = String((d && d.text) || "").trim(); if (!txt) return;
+      S.interim["local"] = { text: txt, who: "Sen" }; render();
+      var now = Date.now(); if (now - (S.lastInterimSent["local"] || 0) < MAXINTERIM_SEND_MS) return;
+      S.lastInterimSent["local"] = now;
+      broadcastCC({ t: "CC", type: "CC", id: "li" + Math.floor(now / 1000), seq: 0, from: myId(), who: myName(), lang: myLang(), original: txt, translated: "", final: false });
+    });
+    N.on("onFinal", function (d) {
+      if (!S.on) return;
+      var txt = String((d && d.text) || "").trim(); if (!txt) return;
+      delete S.interim["local"]; render();
+      var id = "c" + Date.now() + "_" + (++S.seq);
+      var seg = { id: id, seq: S.seq, who: myName(), lang: myLang(), original: txt, translated: "", at: Date.now(), final: true };
+      addSeg(seg);
+      var to = peerLang();
+      var done = function (translated) {
+        var pkt = { t: "CC", type: "CC", id: id, seq: seg.seq, from: myId(), who: myName(), lang: myLang(), original: txt, translated: translated || "", toLang: (translated ? to : ""), final: true };
+        broadcastCC(pkt);
+      };
+      if (to && to !== myLang()) {
+        try { Promise.resolve(window.P2PTranslate.translate(txt, to)).then(function (res) {
+          var dst = (res && !res.failed && String(res.text || "").trim() !== txt) ? String(res.text) : "";
+          if (dst) { seg.translated = dst; seg.toLang = to; for (var i = 0; i < S.segs.length; i++) if (S.segs[i].id === id) { S.segs[i].translated = dst; S.segs[i].toLang = to; } render(); }
+          done(dst);
+        }, function () { done(""); }); } catch (e) { done(""); }
+      } else done("");
+    });
+    N.on("onState", function (d) {
+      if (!S.on) return; var st = (d && d.state) || (d && d.value) || "";
+      var pn = $("p2pCapPause");
+      if (st === "stopped" || st === "paused") { if (pn) pn.style.display = st === "paused" ? "inline-block" : "none"; }
+      else if (st === "listening") { if (pn) pn.style.display = "none"; }
+    });
+    N.on("onError", function (d) {
+      if (!S.on) return; var code = String((d && d.code) || "error");
+      if (code === "permission_denied") { S.note = "Mikrofon izni verilmedi."; stop(); render(); return; }
+      if (code === "restart_limit") { S.note = "Altyazı duraklatıldı — Tekrar Başlat"; render(); var pn = $("p2pCapPause"); if (pn) pn.style.display = "inline-block"; return; }
+      if (code === "network") { S.note = "Konuşma tanıma ağ hatası."; render(); }
+    });
+  }
+
+  /* ---- ac/kapa ---- */
+  function toggle(forceOn) {
+    css(); ensureUi();
+    var want = (forceOn === true) ? true : (forceOn === false ? false : !S.on);
+    if (want === S.on) return;
+    S.on = want;
+    S.userClosed = !want;
+    if (S.on) {
+      S.note = ""; S.autoScroll = true; S.unread = 0; S.seen = {}; S.lastInterimSent = {};
+      startNative();
+    } else {
+      nativeStop(); S.interim = {}; S.note = ""; var pn = $("p2pCapPause"); if (pn) pn.style.display = "none";
+    }
+    try { localStorage.setItem("p2p_cap_on", S.on ? "1" : "0"); } catch (e) {}
+    var p = $("p2pCapPanel"); if (p) p.classList.toggle("on", !!S.on || !!S.note);
+    var t = $("capToggle"); if (t) t.classList.toggle("on", !!S.on);
+    render(); ensureUi();
+  }
+
+  /* ---- TXT kaydet ---- */
+  function buildTxt() {
+    var out = [];
+    for (var i = 0; i < S.segs.length; i++) {
+      var s = S.segs[i];
+      out.push("[" + ts(s.at ? new Date(s.at) : new Date()) + "] " + (s.who || "Katilimci") + " (" + (s.lang || "?") + "): " + (s.original || ""));
+      if (s.translated) out.push("[" + ts(s.at ? new Date(s.at) : new Date()) + "] Ceviri (" + (s.toLang || peerLang() || myLang()) + "): " + s.translated);
+    }
+    return out.join("\r\n") + (out.length ? "\r\n" : "");
+  }
+  function notice(msg) {
+    S.note = msg; render();
+    try {
+      var d = document.createElement("div");
+      d.style.cssText = "position:fixed;left:50%;bottom:190px;transform:translateX(-50%);z-index:100002;background:rgba(12,12,16,.96);color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:9px 14px;font-size:13px;max-width:90vw;text-align:center";
+      d.textContent = msg; document.body.appendChild(d);
+      setTimeout(function () { try { d.remove(); } catch (e) {} }, 4500);
+    } catch (e) {}
+  }
+  function saveTxt() {
+    if (!S.segs.length) { notice("Kaydedilecek altyazi yok."); return; }
+    var txt = buildTxt(), name = fname(), data = "\ufeff" + txt;
+    var cap = window.Capacitor, fs = cap && cap.Plugins && cap.Plugins.Filesystem;
+    if (fs && typeof fs.writeFile === "function") {
+      var tryWrite = function (dir) { try { return Promise.resolve(fs.writeFile({ path: name, data: data, directory: dir, encoding: "utf8", recursive: true })); } catch (e) { return Promise.reject(e); } };
+      tryWrite("DOCUMENTS").then(function (r) { notice("Kaydedildi: " + ((r && r.uri) || ("Documents/" + name))); }, function () {
+        return tryWrite("DOWNLOADS").then(function (r) { notice("Kaydedildi: " + ((r && r.uri) || ("Downloads/" + name))); });
+      }).catch(function () {
+        return tryWrite("CACHE").then(function (r) { notice("Kaydedildi (onbellek): " + ((r && r.uri) || name)); });
+      }).catch(function (e) { notice("Kaydedilemedi: " + ((e && e.message) || "izin yok")); });
+      return;
+    }
+    try {
+      var blob = new Blob([data], { type: "text/plain;charset=utf-8" });
+      var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+      document.body.appendChild(a); a.click(); setTimeout(function () { try { a.remove(); URL.revokeObjectURL(a.href); } catch (e) {} }, 1500);
+      notice("Indirildi: " + name);
+    } catch (e) { notice("Kaydedilemedi: " + ((e && e.message) || "hata")); }
+  }
+
+  /* ---- otomatik acma (profil dilleri farkliysa) ---- */
+  function autoOpen() {
+    if (!autoAllowed()) return;
+    if (S.userClosed) return;
+    var pl = peerLang(); if (!pl) return;
+    if (pl === myLang()) return;
+    if (S.on) return;
+    toggle(true);
+  }
+
+  /* ---- P2PExt + overlay izleyici ---- */
+  var prevExt = window.P2PExt;
+  window.P2PExt = function (t, rid, d) {
+    if (typeof prevExt === "function") { try { prevExt(t, rid, d); } catch (e) {} }
+    if (t === "CC" || (d && (d.type === "CC" || d.t === "CC"))) receive(d);
+  };
+
+  var wasVisible = false;
+  function watch() {
+    try {
+      css(); hideOld(); ensureUi();
+      var ov = visibleOverlay(); var vis = !!ov;
+      if (vis && !wasVisible) {
+        S.sessionActive = true; S.segs = []; S.seq = 0; S.interim = {}; S.seen = {}; S.note = ""; S.autoScroll = true; S.unread = 0;
+        S.peerLang = ""; S.on = false; S.nativeStarted = false; S.userClosed = false;
+        RT.ensure(); bindOnce();
+        render();
+        setTimeout(autoOpen, 900);
+      }
+      if (!vis && wasVisible) {
+        if (S.on) toggle(false); else nativeStop();
+        S.sessionActive = false; S.segs = []; S.interim = {}; S.note = ""; render();
+        var p = $("p2pCapPanel"); if (p) p.classList.remove("on");
+        var t = $("capToggle"); if (t) t.style.display = "none";
+      }
+      wasVisible = vis;
+      if (vis && S.on) setTitle();
+      if (vis && S.sessionActive && !S.on) {
+        // autoOpen tekrar denemesi: peer lang sonradan gelirse
+        if (!S._autoTry || Date.now() - S._autoTry > 1500) { S._autoTry = Date.now(); autoOpen(); }
+      }
+    } catch (e) {}
+  }
+  var bound = false;
+  function bindOnce() { if (bound) return; bound = true; bindNative(); }
+  bindOnce();
+  setInterval(watch, 800);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watch); else watch();
+
+  window.P2PCaptions = {
+    myLang: myLang, toggle: toggle, on: function () { toggle(true); }, off: function () { toggle(false); },
+    saveTxt: saveTxt, buildTxt: buildTxt, segments: function () { return S.segs; },
+    receive: receive, state: S, setPeerLang: function (l) { S.peerLang = String(l || "").slice(0, 2).toLowerCase(); },
+    setAuto: setAuto, autoOn: function () { return autoAllowed(); }
+  };
+  try { autoLoadIdb(); } catch (e) {}
+})();

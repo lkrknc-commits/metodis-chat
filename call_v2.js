@@ -280,7 +280,7 @@
     if (d) { durum(msg || "Kapandi"); setTimeout(function () { if (el("cv2Wrap")) el("cv2Wrap").remove(); }, 1100); }
   }
 
-  function gonder(p) { if (!S.ch) return; try { S.ch.send({ type: "broadcast", event: "sig", payload: p }); S.candOut++; } catch (e) {} }
+  function gonder(p) { if (!S.ch) return; try { if (p && !p.lang) { try { p.lang = (window.P2PCaptions && window.P2PCaptions.myLang) ? window.P2PCaptions.myLang() : ""; } catch (e0) {} } S.ch.send({ type: "broadcast", event: "sig", payload: p }); S.candOut++; } catch (e) {} }
 
   async function medyaAl(kind) {
     var c = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
@@ -338,6 +338,7 @@
     var me = await kimlik();
     if (!me || !hedef) return;
     S.state = "out"; S.kind = kind; S.peer = hedef; S.candIn = 0; S.candOut = 0;
+    try { window.__p2pCapPeerId = String(hedef); } catch (e) {}
     S.log = { peer: hedef, dir: "out", answered: false, kind: kind, answeredAt: 0 };
     var vid = kind === "video";
     overlay(kind, hedefAd || hedef.slice(0, 8));
@@ -355,6 +356,7 @@
 
     S.ch = c.channel(room, { config: { broadcast: { self: false } } });
     S.ch.on("broadcast", { event: "sig" }, async function (m) {
+      try { var __ccl = m && m.payload && m.payload.lang; if (__ccl) window.__p2pCapPeerLang = String(__ccl); if (S.peer) window.__p2pCapPeerId = String(S.peer); } catch (e) {}
       var p = m && m.payload; if (!p || !p.t) return;
       if (!S.pc && p.t !== "hello") { if (p.t === "bye") bitir("Karsi taraf kapatti"); return; }
       if (p.t === "hello") {
@@ -395,13 +397,13 @@
     S.inv = c.channel("p2p_call:" + hedef, { config: { broadcast: { self: false } } });
     await S.inv.subscribe();
     try {
-      S.inv.send({ type: "broadcast", event: "invite", payload: { room: room, from: me, name: adim(), video: vid, kind: kind } });
+      S.inv.send({ type: "broadcast", event: "invite", payload: { room: room, from: me, name: adim(), video: vid, kind: kind, lang: ((window.P2PCaptions && window.P2PCaptions.myLang) ? window.P2PCaptions.myLang() : "") } });
     } catch (e) {}
     /* uygulamasi kapaliysa: FCM push ile uyandir + 5 sn'de bir daveti tekrarla */
     try { davetPush(hedef, room, kind, adim()); } catch (e) {}
     S.invRepeat = setInterval(function () {
       if (S.state !== "out" || !S.inv) return;
-      try { S.inv.send({ type: "broadcast", event: "invite", payload: { room: room, from: me, name: adim(), video: vid, kind: kind } }); } catch (e) {}
+      try { S.inv.send({ type: "broadcast", event: "invite", payload: { room: room, from: me, name: adim(), video: vid, kind: kind, lang: ((window.P2PCaptions && window.P2PCaptions.myLang) ? window.P2PCaptions.myLang() : "") } }); } catch (e) {}
     }, 5000);
 
     S.out = setTimeout(function () { if (S.state === "out") bitir("Cevap yok (45 sn)"); }, 45000);
@@ -496,6 +498,7 @@
       if (INVCH) { try { c.removeChannel(INVCH); } catch (e) {} INVCH = null; }
       INVCH = c.channel("p2p_call:" + id, { config: { broadcast: { self: false } } });
       INVCH.on("broadcast", { event: "invite" }, function (m) {
+      try { if (m && m.payload && m.payload.lang) window.__p2pCapPeerLang = String(m.payload.lang); if (m && m.payload && m.payload.from) window.__p2pCapPeerId = String(m.payload.from); } catch (e) {}
         var p = m && m.payload; if (!p) return;
         /* --- YENI: arayan vazgecti -> zili sustur, ekrani kapat --- */
         if (p.t === "cancel") {

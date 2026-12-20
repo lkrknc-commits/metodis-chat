@@ -241,6 +241,7 @@
       window.__p2pBroadcast = function (pkt) {                             // ceviri altyazisi grup kanalindan gider
         try {
           if (pkt && pkt.t === "live-cap") gonderSig({ t: "live-cap", from: UID, name: pkt.name || adim(), text: pkt.text || "", src: pkt.src || "" });
+          if (pkt && (pkt.t === "CC" || pkt.type === "CC")) gonderSig(pkt);
           return true;
         } catch (e) { return false; }
       };
@@ -494,7 +495,7 @@
   }
 
   /* ---------------- mesh ---------------- */
-  function gonderSig(p) { if (!G.ch) return; try { G.ch.send({ type: "broadcast", event: "sig", payload: p }); } catch (e) {} }
+  function gonderSig(p) { if (!G.ch) return; try { if (p && !p.lang) { try { p.lang = (window.P2PCaptions && window.P2PCaptions.myLang) ? window.P2PCaptions.myLang() : ""; } catch (e0) {} } G.ch.send({ type: "broadcast", event: "sig", payload: p }); } catch (e) {} }
   function canliGec() {
     if (G.state === "out") {
       G.state = "live";
@@ -562,6 +563,7 @@
     if (!p || !p.t) return;
     var me = UID || (await kimlik()); if (!me) return;
     if (!p.from || p.from === me) return;
+    try { if (p.lang) window.__p2pCapPeerLang = String(p.lang); window.__p2pCapPeerId = String(p.from); } catch (e) {}
     if (p.to && p.to !== me && p.t !== "join") return;
     if (p.t === "join") {
       if (G.state === "idle") return;
@@ -614,6 +616,7 @@
     }
     if (p.t === "chat") { sohbetEkle((p.name || "Katilimci") + ": " + (p.text || ""), false); return; }
     if (p.t === "live-cap") { try { if (window.P2PExt) window.P2PExt("live-cap", p.from, { text: p.text || "", src: p.src || "", name: p.name || "" }); } catch (e) {} return; }
+    if (p.t === "CC" || p.type === "CC") { try { if (window.P2PExt) window.P2PExt("CC", p.from, p); } catch (e) {} return; }
     if (p.t === "hand") { bildir((p.name || "Bir uye") + " el kaldırdı ✋"); return; }
     if (p.t === "share") {
       if (p.on) G.sharingUid = p.from;

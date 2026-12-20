@@ -1050,6 +1050,41 @@ jobs:
           p.write_text(s, encoding="utf-8")
           print("surum:", ver, "| versionName OK" if ver in s else "EKSIK")
           PY
+      - name: Canli altyazi native eklentisi
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          src = pathlib.Path("plugins/android/SpeechCaptionsPlugin.java")
+          dst_dir = pathlib.Path("apk-hazir/android/app/src/main/java/com/metodis/chat")
+          dst_dir.mkdir(parents=True, exist_ok=True)
+          dst = dst_dir / "SpeechCaptionsPlugin.java"
+          dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+          ma = dst_dir / "MainActivity.java"
+          if ma.exists():
+              x = ma.read_text(encoding="utf-8")
+              if "SpeechCaptionsPlugin" not in x:
+                  x = x.replace("super.onCreate(savedInstanceState);", "registerPlugin(SpeechCaptionsPlugin.class);\n        super.onCreate(savedInstanceState);", 1)
+                  ma.write_text(x, encoding="utf-8")
+              print("MainActivity:", "OK" if "SpeechCaptionsPlugin" in ma.read_text(encoding="utf-8") else "EKSIK")
+          else:
+              ma.write_text("""package com.metodis.chat;
+
+import android.os.Bundle;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(SpeechCaptionsPlugin.class);
+        super.onCreate(savedInstanceState);
+    }
+}
+""", encoding="utf-8")
+              print("MainActivity olusturuldu")
+          print("SpeechCaptionsPlugin.java yazildi")
+          PY
+
+
       - name: APK derle
         working-directory: apk-hazir/android
         run: ./gradlew assembleRelease --no-daemon --stacktrace

@@ -73,25 +73,52 @@ async function gh(env, method, path, body) {
   let d = null; try { d = txt ? JSON.parse(txt) : null; } catch (e) {}
   return { ok: r.ok, status: r.status, data: d };
 }
+async function defaultBranch(env) {
+  const r = await gh(env, "GET", "");
+  return (r.ok && r.data && r.data.default_branch) || env.GITHUB_BRANCH || "main";
+}
 async function baseRef(env) {
-  const br = env.GITHUB_BRANCH || "main";
-  const r = await gh(env, "GET", "/git/ref/heads/" + br);
-  if (!r.ok) throw new Error("ref:" + r.status);
+  let br = env.GITHUB_BRANCH || "main";
+  let r = await gh(env, "GET", "/git/ref/heads/" + br);
+  if (!r.ok && (r.status === 404 || r.status === 409)) {
+    const d = await defaultBranch(env);
+    if (d && d !== br) { br = d; r = await gh(env, "GET", "/git/ref/heads/" + br); }
+  }
+  if (!r.ok && (r.status === 404 || r.status === 409)) {
+    /* bos depo: ilk commit (README) olustur */
+    const init = await gh(env, "PUT", "/contents/README.md", {
+      message: "init: metodis yedek deposu",
+      content: b64(new TextEncoder().encode("# metodis-backups\n\nMetodis Chat otomatik yedek deposu. Elle degistirmeyin.\n")),
+    });
+    if (!init.ok) throw new Error("init:" + init.status + ":" + ((init.data && init.data.message) || ""));
+    const d2 = await defaultBranch(env); if (d2) br = d2;
+    r = await gh(env, "GET", "/git/ref/heads/" + br);
+  }
+  if (!r.ok) throw new Error("ref:" + r.status + ":" + ((r.data && r.data.message) || ""));
   const commitSha = r.data.object.sha;
   const c = await gh(env, "GET", "/git/commits/" + commitSha);
   if (!c.ok) throw new Error("commit:" + c.status);
-  return { commitSha, treeSha: c.data.tree.sha };
+  return { commitSha, treeSha: c.data.tree.sha, branch: br };
+}
+async function createBlob(env, buf) {
+  let b = await gh(env, "POST", "/git/blobs", { content: b64(buf), encoding: "base64" });
+  if (!b.ok && (b.status === 409 || /empty/i.test((b.data && b.data.message) || ""))) {
+    /* bos depo: once ilk commit'i (README) olustur, sonra blob'u tekrar dene */
+    await baseRef(env);
+    b = await gh(env, "POST", "/git/blobs", { content: b64(buf), encoding: "base64" });
+  }
+  if (!b.ok) throw new Error("blob:" + b.status + ":" + ((b.data && b.data.message) || ""));
+  return b.data.sha;
 }
 /* Yeni agac: base_tree + degisen dosyalar; sha:null olan girdi silinir */
 async function commitTree(env, entries, message) {
   const base = await baseRef(env);
   const t = await gh(env, "POST", "/git/trees", { base_tree: base.treeSha, tree: entries });
-  if (!t.ok) throw new Error("tree:" + t.status);
+  if (!t.ok) throw new Error("tree:" + t.status + ":" + ((t.data && t.data.message) || ""));
   const c = await gh(env, "POST", "/git/commits", { message: message || "backup", tree: t.data.sha, parents: [] });
-  if (!c.ok) throw new Error("commit2:" + c.status);
-  const br = env.GITHUB_BRANCH || "main";
-  const p = await gh(env, "PATCH", "/git/refs/heads/" + br, { sha: c.data.sha, force: true });
-  if (!p.ok) throw new Error("refupd:" + p.status);
+  if (!c.ok) throw new Error("commit2:" + c.status + ":" + ((c.data && c.data.message) || ""));
+  const p = await gh(env, "PATCH", "/git/refs/heads/" + base.branch, { sha: c.data.sha, force: true });
+  if (!p.ok) throw new Error("refupd:" + p.status + ":" + ((p.data && p.data.message) || ""));
   return c.data.sha;
 }
 async function findBlob(env, path) {
@@ -116,9 +143,85 @@ function partName(req) {
   return n;
 }
 
+async function mediaRoute(req, env, u) {
+  if (!env.MEDIA) return json({ ok: false, error: "r2_not_configured" }, 503);
+  const key = decodeURIComponent(u.pathname.slice("/media/".length));
+  if (!/^[A-Za-z0-9_-]{8,64}\/[A-Za-z0-9._-]{1,120}$/.test(key)) return json({ ok: false, error: "bad_key" }, 400);
+  if (req.method === "GET" || req.method === "HEAD") {
+    const range = req.headers.get("Range");
+    const obj = await env.MEDIA.get(key, range ? { range: req.headers } : undefined);
+    if (!obj) return json({ ok: false, error: "not_found" }, 404);
+    const h = new Headers(CORS);
+    h.set("Content-Type", (obj.httpMetadata && obj.httpMetadata.contentType) || "application/octet-stream");
+    h.set("Cache-Control", "public, max-age=31536000, immutable");
+    h.set("ETag", obj.httpEtag || "");
+    h.set("Accept-Ranges", "bytes");
+    let status = 200;
+    if (range && obj.range) {
+      const r = obj.range;
+      h.set("Content-Range", "bytes " + r.offset + "-" + (r.offset + r.length - 1) + "/" + obj.size);
+      h.set("Content-Length", String(r.length));
+      status = 206;
+    } else {
+      h.set("Content-Length", String(obj.size));
+    }
+    if (req.method === "HEAD") return new Response(null, { status, headers: h });
+    return new Response(obj.body, { status, headers: h });
+  }
+  const user = await authUser(req, env);
+  if (!user) return json({ ok: false, error: "unauthorized" }, 401);
+  const ownerDir = key.indexOf(user.id + "/") === 0;
+  if (req.method === "PUT") {
+    if (!ownerDir) return json({ ok: false, error: "forbidden" }, 403);
+    const ct = req.headers.get("Content-Type") || "application/octet-stream";
+    const len = Number(req.headers.get("content-length") || 0);
+    if (len > 80 * 1024 * 1024) return json({ ok: false, error: "too_large" }, 413);
+    await env.MEDIA.put(key, req.body, { httpMetadata: { contentType: ct } });
+    return json({ ok: true, path: key });
+  }
+  if (req.method === "DELETE") {
+    /* teslim sonrasi silme: medya aliciya ulasti, gecici olarak tutulur.
+       Kimligi dogrulanmis her kullanici (alici) silebilir; anahtar tahmin edilemez. */
+    await env.MEDIA.delete(key);
+    return json({ ok: true });
+  }
+  return json({ ok: false, error: "method" }, 405);
+}
+
+async function identityRoute(req, env, u) {
+  if (u.pathname !== "/identity/phone") return json({ ok: false, error: "not_found" }, 404);
+  if (req.method !== "POST") return json({ ok: false, error: "method" }, 405);
+  if (!env.MEDIA) return json({ ok: false, error: "r2_not_configured" }, 503);
+  const user = await authUser(req, env);
+  if (!user) return json({ ok: false, error: "unauthorized" }, 401);
+  let body = {};
+  try { body = await req.json(); } catch (e) { return json({ ok: false, error: "bad_json" }, 400); }
+  const phone = normPhone(body.phone || "");
+  if (!/^\+[1-9]\d{7,14}$/.test(phone)) return json({ ok: false, error: "bad_phone" }, 400);
+  const hash = (await hmacHex(env.GH_PEPPER, phone)).slice(0, 32);
+  const key = "identity/" + hash + ".json";
+  const ex = await env.MEDIA.get(key);
+  if (ex) {
+    let prev = null;
+    try { prev = JSON.parse(await ex.text()); } catch (e) {}
+    if (prev && prev.uid && prev.uid !== user.id) return json({ ok: false, error: "phone_taken" }, 409);
+  }
+  const rec = { uid: user.id, hash: hash, pubkey: String(body.pubkey || "").slice(0, 600), source: String(body.source || "").slice(0, 16), at: new Date().toISOString() };
+  await env.MEDIA.put(key, JSON.stringify(rec), { httpMetadata: { contentType: "application/json" } });
+  return json({ ok: true });
+}
+
 export default {
   async fetch(req, env) {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    const u = new URL(req.url);
+    const p = u.pathname;
+    if (p === "/identity/phone") {
+      try { return await identityRoute(req, env, u); } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 500); }
+    }
+    if (p === "/media" || p.indexOf("/media/") === 0) {
+      try { return await mediaRoute(req, env, u); } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 500); }
+    }
     const user = await authUser(req, env);
     if (!user) return json({ ok: false, error: "unauthorized" }, 401);
     if (!rateOk(user.id, env)) return json({ ok: false, error: "rate" }, 429);
@@ -126,9 +229,6 @@ export default {
     const phone = normPhone(req.headers.get("x-p2p-phone") || "");
     if (!/^\+[1-9]\d{7,14}$/.test(phone)) return json({ ok: false, error: "phone_required" }, 400);
     const id = (await hmacHex(env.GH_PEPPER, phone)).slice(0, 32);
-    const u = new URL(req.url);
-    const p = u.pathname;
-
     try {
       if (p === "/backup/manifest" && req.method === "GET") {
         const f = await findBlob(env, "backups/" + id + ".json");
@@ -142,9 +242,8 @@ export default {
         if (buf.byteLength > 1024 * 1024) return json({ ok: false, error: "too_large" }, 413);
         const text = new TextDecoder().decode(buf);
         try { JSON.parse(text); } catch (e) { return json({ ok: false, error: "bad_json" }, 400); }
-        const b = await gh(env, "POST", "/git/blobs", { content: b64(buf), encoding: "base64" });
-        if (!b.ok) throw new Error("blob:" + b.status);
-        await commitTree(env, [{ path: "backups/" + id + ".json", mode: "100644", type: "blob", sha: b.data.sha }], "manifest " + id.slice(0, 6));
+        const bsha = await createBlob(env, buf);
+        await commitTree(env, [{ path: "backups/" + id + ".json", mode: "100644", type: "blob", sha: bsha }], "manifest " + id.slice(0, 6));
         return json({ ok: true });
       }
       if (p === "/backup/part" && req.method === "GET") {
@@ -164,9 +263,8 @@ export default {
         if (len > max) return json({ ok: false, error: "too_large" }, 413);
         const buf = await req.arrayBuffer();
         if (buf.byteLength > max) return json({ ok: false, error: "too_large" }, 413);
-        const b = await gh(env, "POST", "/git/blobs", { content: b64(buf), encoding: "base64" });
-        if (!b.ok) throw new Error("blob:" + b.status);
-        await commitTree(env, [{ path: "backups/" + id + ".p2pb." + n, mode: "100644", type: "blob", sha: b.data.sha }], "part " + n);
+        const bsha = await createBlob(env, buf);
+        await commitTree(env, [{ path: "backups/" + id + ".p2pb." + n, mode: "100644", type: "blob", sha: bsha }], "part " + n);
         return json({ ok: true });
       }
       if (p === "/backup/part" && req.method === "DELETE") {
