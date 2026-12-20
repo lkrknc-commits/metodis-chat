@@ -141,20 +141,25 @@ details summary{cursor:pointer;color:var(--tx2);font-size:12.5px;margin-top:10px
   if ($("iosBtn")) $("iosBtn").onclick = function () { show("iosSteps"); };
 
   /* --- surum: once is_current, olmazsa en son yayinlanan --- */
+  var APK_FIXED = "https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/app-release.apk";
   function verOk(row) {
-    if (!row || !row.url) { show("apkWait"); return; }
+    var u = (row && row.url) ? row.url : APK_FIXED;
     var b = $("apkBtn");
-    if (b) { b.href = row.url; b.textContent = "APK indir — v" + esc(row.version || ""); }
+    if (b) {
+      b.href = u;
+      b.textContent = (row && row.version) ? ("APK indir — v" + esc(row.version)) : "APK indir — en son sürüm";
+    }
     show("apkReady");
     var m = $("verMeta");
     if (m) {
       var t = [];
-      if (row.version) t.push("Sürüm " + esc(row.version));
-      if (row.created_at) { try { t.push(new Date(row.created_at).toLocaleDateString("tr-TR")); } catch (e) {} }
-      if (row.notes) t.push(esc(row.notes));
+      if (row && row.version) t.push("Sürüm " + esc(row.version));
+      if (row && row.created_at) { try { t.push(new Date(row.created_at).toLocaleDateString("tr-TR")); } catch (e) {} }
+      if (row && row.notes) t.push(esc(row.notes));
+      if (!row || !row.url) t.push("Bağlantı her zaman en son APK'ya gider");
       m.innerHTML = t.join(" · ");
     }
-    if (row.force_update) show("forceNote");
+    if (row && row.force_update) show("forceNote");
   }
   function getJSON(u) {
     return fetch(u, { headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY } })
@@ -162,10 +167,10 @@ details summary{cursor:pointer;color:var(--tx2);font-size:12.5px;margin-top:10px
       .catch(function () { return null; });
   }
   var SEL = "select=version,url,notes,force_update,created_at";
-  getJSON(SB_URL + "/rest/v1/app_versions?" + SEL + "&url=not.is.null&is_current=eq.true&limit=1")
+  getJSON(SB_URL + "/rest/v1/app_versions?" + SEL + "&is_current=eq.true&limit=1")
     .then(function (rows) {
-      if (rows && rows[0] && rows[0].url) return rows[0];
-      return getJSON(SB_URL + "/rest/v1/app_versions?" + SEL + "&url=not.is.null&order=created_at.desc&limit=1")
+      if (rows && rows[0]) return rows[0];
+      return getJSON(SB_URL + "/rest/v1/app_versions?" + SEL + "&order=created_at.desc&limit=1")
         .then(function (r2) { return (r2 && r2[0]) || null; });
     })
     .then(function (row) { var l = $("loading"); if (l) l.remove(); verOk(row); })

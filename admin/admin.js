@@ -306,6 +306,7 @@
 
   /* ---------------- sürüm ---------------- */
   var vRows = [], vEditId = null;
+  var APK_FIXED = "https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/app-release.apk";
   function vFmt(ver) { return String(ver || "").trim(); }
   function vValid(ver) { return /^(?:apk[\s._-]*)?v?\d+(\.\d+)*$/i.test(ver); }
 
@@ -315,7 +316,7 @@
         '<label class="f grow" style="margin:0"><span>Sürüm adı</span>' +
           '<input id="veVer" value="' + esc(v.version) + '" placeholder="apk-17"></label>' +
         '<label class="f grow" style="margin:0"><span>APK bağlantısı</span>' +
-          '<input id="veUrl" value="' + esc(v.url || "") + '" placeholder="https://…"></label>' +
+          '<input id="veUrl" value="' + esc(v.url || APK_FIXED) + '" placeholder="https://…"></label>' +
       '</div>' +
       '<label class="f" style="margin:10px 0 0"><span>Notlar</span>' +
         '<input id="veNotes" value="' + esc(v.notes || "") + '"></label>' +
@@ -351,6 +352,7 @@
     vRows = r.data || [];
     if (vEditId && !vRows.some(function (x) { return x.id === vEditId; })) vEditId = null;
     vPaint();
+    try { var vu = $("vUrl"); if (vu && !vu.value.trim()) vu.value = APK_FIXED; } catch (e) {}
   }
   async function vMakeCurrent(id) {
     var r1 = await sb.from("app_versions").update({ is_current: false }).eq("is_current", true);
@@ -385,7 +387,7 @@
     }
     var r = await sb.from("app_versions").update({
       version: ver,
-      url: ($("veUrl").value || "").trim() || null,
+      url: ($("veUrl").value || "").trim() || APK_FIXED,
       notes: ($("veNotes").value || "").trim() || null,
       force_update: !!$("veForce").checked,
       is_current: cur
@@ -416,7 +418,7 @@
     if (!vValid(ver)) { toast("Sürüm biçimi: 1.2.3 veya apk-15", true); return; }
     await sb.from("app_versions").update({ is_current: false }).eq("is_current", true);
     var r = await sb.from("app_versions").insert({
-      version: ver, url: ($("vUrl").value || "").trim() || null,
+      version: ver, url: ($("vUrl").value || "").trim() || APK_FIXED,
       notes: ($("vNotes").value || "").trim() || null,
       force_update: !!$("vForce").checked, is_current: true, created_by: me.id
     });
@@ -426,7 +428,7 @@
       } else { fail(r.error); }
       return;
     }
-    $("vVer").value = ""; $("vUrl").value = ""; $("vNotes").value = ""; $("vForce").checked = false;
+    $("vVer").value = ""; $("vUrl").value = APK_FIXED; $("vNotes").value = ""; $("vForce").checked = false;
     toast("Sürüm yayınlandı"); loadVersions();
   };
 
