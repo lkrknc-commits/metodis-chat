@@ -200,6 +200,12 @@
       var cp = await profile();
       if (!cp || !cp.id) { window.__pvBooted = 0; hideOverlay(); return; }
       if (cp.role === "admin") { window.__pvBooted = 1; hideOverlay(); return; }
+      var cph = normPhone((cp && (cp.phone || cp.phone_raw || cp.phone_number)) || "");
+      if (cph && /^\+[1-9]\d{7,14}$/.test(cph)) {
+        await kvSet("verified", { phone: cph, source: "cloud", at: Date.now() });
+        window.__pvBooted = 1; setProfilePhone(cph);
+        return;
+      }
       var v = await kvGet("verified");
       if (v && v.phone) {
         window.__pvBooted = 1; setProfilePhone(v.phone);
@@ -236,6 +242,11 @@
     try {
       var v = await kvGet("verified");
       if (v && v.phone) { try { if (window.toast) toast("Telefon zaten kayitli: " + v.phone, "ok"); } catch (e) {} return; }
+      try {
+        var ppz = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}");
+        var pnz = normPhone((ppz && ppz.phone) || "");
+        if (pnz && /^\+[1-9]\d{7,14}$/.test(pnz)) { await kvSet("verified", { phone: pnz, source: "restore", at: Date.now() }); setProfilePhone(pnz); return; }
+      } catch (ez) {}
       var o = overlay(); o.style.display = "flex"; err("");
       msg("Telefon numaranizi girin.");
       try { o.querySelector("#pvIn").value = ""; o.querySelector("#pvIn").focus(); } catch (e) {}

@@ -76,14 +76,13 @@
           '<button class="btn primary block" id="regSubmit">Kayıt Ol</button>' +
         '</div>' +
         '<p class="auth-hint">Şifrenizi kaybederseniz hesabınıza erişemezsiniz; bu uygulama sunucusuz çalışır.</p>' +
-        '<div class="auth-foot"><button class="btn ghost xs" id="authQrBtn">💻 QR Kod ile Bilgisayardan Bağlan</button></div>' +
+        
       '</div>';
     document.body.appendChild(ov);
 
     $("tabReg").onclick = () => setMode("register");
     $("tabLog").onclick = () => setMode("login");
     $("regSubmit").onclick = submitAuth;
-    $("authQrBtn").onclick = () => { ov.classList.add("hidden"); if (window.P2PWeb) window.P2PWeb.openPairing(); else ov.classList.remove("hidden"); };
     ["regUser", "regName", "regMail", "regPhone", "regPass", "regPass2"].forEach(id => {
       const el = $(id); if (el) el.addEventListener("keydown", e => { if (e.key === "Enter") submitAuth(); });
     });
@@ -151,7 +150,7 @@
   }
   // Supabase profilini yerel profile dönüştür
   function cloudProfileToLocal(cp) {
-    return { id: cp.id, nick: cp.full_name || cp.username, phone: "", email: cp.email || "",
+    return { id: cp.id, nick: cp.full_name || cp.username, phone: (cp.phone || cp.phone_raw || cp.phone_number || (function(){ try { return (JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}").phone) || ""; } catch (e) { return ""; } })()), email: cp.email || "",
       username: cp.username, avatar: cp.avatar_url || "", slogan: cp.slogan || "", status: "available",
       shareLoc: false, pin: "", autoLock: false, sounds: { msg: true, call: true }, theme: "dark",
       presence: cp.presence || "online", privacy: cp.privacy || { searchable: true, showEmail: false, showPhone: false } };
@@ -505,6 +504,7 @@
     const prof = cp ? cloudProfileToLocal(cp) : null;
     if (!prof) return;
     try { if (prof.email) localStorage.setItem("p2p_last_email", prof.email); } catch (e) {}
+    try { var _op = JSON.parse(localStorage.getItem(PROF_KEY) || "{}"); if (!prof.phone && _op && _op.phone) prof.phone = _op.phone; } catch (e) {}
     LS.set(PROF_KEY, prof);
     LS.set(ACC_KEY, { id: prof.id, name: prof.nick, email: prof.email, username: prof.username, at: Date.now() });
   }
@@ -913,45 +913,7 @@
       if (p && !p.classList.contains("hidden")) p.classList.add("hidden");
     });
     var box = document.getElementById("otpDemoBox"); if (box) box.remove();
-    /* QR eşleştirme butonu (varsayılan giriş katmanında yoktu) */
-    if (!document.getElementById("authQrBtn")) {
-      var ov = document.getElementById("authOverlay");
-      if (ov) {
-        var foot = ov.querySelector(".auth-foot");
-        if (!foot) {
-          foot = document.createElement("div");
-          foot.className = "auth-foot";
-          var card = ov.querySelector(".auth-card") || ov;
-          card.appendChild(foot);
-        }
-        var qb = document.createElement("button");
-        qb.id = "authQrBtn";
-        qb.className = "btn ghost xs";
-        qb.type = "button";
-        qb.textContent = "💻 QR Kod ile Bilgisayardan Bağlan";
-        qb.onclick = function () {
-          try { ov.classList.add("hidden"); } catch (e) {}
-          try {
-            if (window.P2PWeb && window.P2PWeb.openPairing) window.P2PWeb.openPairing();
-            else if (typeof window.openPairing === "function") window.openPairing();
-            else if (typeof toast === "function") toast("Eşleştirme bu sürümde kapalı", "err");
-          } catch (e) {}
-        };
-        foot.appendChild(qb);
-        if (!document.getElementById("authQrPageLink")) {
-          var qv = document.createElement("a");
-          qv.id = "authQrPageLink";
-          qv.className = "btn ghost xs";
-          qv.href = "qr.html";
-          qv.target = "_blank";
-          qv.rel = "noopener";
-          qv.textContent = "📱 Telefon Doğrulama QR Sayfası";
-          qv.style.marginTop = "6px";
-          qv.style.display = "inline-block";
-          foot.appendChild(qv);
-        }
-      }
-    }
+
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", apply);
   else apply();
@@ -1248,4 +1210,40 @@
   else soon();
   try { new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
   setInterval(attach, 1500);
+})();
+
+/* ===== T5: giris katmani izolasyonu + QR baglanti sadece profilde ===== */
+(function(){
+  function st(){ var s=document.getElementById("t5AuthCss"); if(s) return; s=document.createElement("style"); s.id="t5AuthCss";
+    s.textContent="body.auth-open #onboardScreen,body.auth-open #appScreen,body.auth-open #langScreen{pointer-events:none!important}"+
+      "#profPairRow{margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.09)}"+
+      "#profPairBtn{width:100%}"; document.head.appendChild(s); }
+  function vis(){ var o=document.getElementById("authOverlay"); return !!(o && getComputedStyle(o).display!=="none" && !o.classList.contains("hidden")); }
+  function sync(){ try{ document.body.classList.toggle("auth-open", vis()); }catch(e){} }
+  document.addEventListener("click", function(ev){
+    try{ var o=document.getElementById("authOverlay"); if(!o||o.classList.contains("hidden")) return;
+      if(ev.target===o){ ev.preventDefault(); ev.stopPropagation(); } }catch(e){}
+  }, true);
+  document.addEventListener("touchend", function(ev){
+    try{ var o=document.getElementById("authOverlay"); if(!o||o.classList.contains("hidden")) return;
+      if(ev.target===o){ ev.preventDefault(); } }catch(e){}
+  }, {capture:true, passive:false});
+  function profBtn(){
+    try{
+      if(document.getElementById("profPairBtn")) return;
+      var host=document.getElementById("tabProfile")||document.querySelector("#profileModal .sheet-body");
+      if(!host || getComputedStyle(host).display==="none" && !host.closest(".modal:not(.hidden)")) return;
+      var row=document.createElement("div"); row.id="profPairRow";
+      row.innerHTML='<div class="label-mini">Bilgisayardan ba\u011flan</div>'+
+        '<p class="hint" style="margin:4px 0 8px;font-size:12px">Bilgisayarda ayn\u0131 adresi a\u00e7\u0131p QR kodu okutun; hesab\u0131n\u0131z bu cihazdan aktar\u0131l\u0131r.</p>'+
+        '<button class="btn ghost block" id="profPairBtn" type="button">\U0001F4BB QR Kod ile Bilgisayardan Ba\u011flan</button>';
+      host.appendChild(row);
+      row.querySelector("#profPairBtn").onclick=function(){
+        try{ if(window.P2PWeb && window.P2PWeb.openPairing) window.P2PWeb.openPairing(); }catch(e){}
+      };
+    }catch(e){}
+  }
+  function tick(){ st(); sync(); profBtn(); }
+  if(document.readyState==="loading") document.addEventListener("DOMContentLoaded", tick); else tick();
+  setInterval(tick, 700);
 })();

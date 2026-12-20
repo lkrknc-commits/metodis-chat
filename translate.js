@@ -840,3 +840,39 @@
 
   window.P2PCeviri = { toggle: toggle, isOn: function () { return on; }, translate: tr, myLang: myLang, addLine: addLine };
 })();
+
+/* ===== T5: ceviri ekrani belirgin + arka plan karartma ===== */
+(function(){
+  var RE=/(^|[^a-z])(tr|trans|translate|translation|lang|ceviri|dil)[A-Za-z0-9_-]*(sheet|panel|modal|drawer|box|screen|wrap|menu|pop|root|layer|overlay)|(sheet|panel|modal|drawer|box|wrap|menu|pop|layer|overlay)[A-Za-z0-9_-]*(tr|trans|translate|lang|ceviri|dil)([^a-z]|$)/i;
+  function st(){ if(document.getElementById("t5TrCss")) return; var s=document.createElement("style"); s.id="t5TrCss";
+    s.textContent="#p2pTrBack{position:fixed;inset:0;background:rgba(3,6,12,.74);z-index:8000}"+
+      ".t5-tr-solid{background:#131c2e!important;opacity:1!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;box-shadow:0 -12px 34px rgba(0,0,0,.6)!important;border-top:1px solid #2b3b57!important}";
+    document.head.appendChild(s); }
+  function scan(){
+    try{
+      st();
+      var best=null, els=document.querySelectorAll("body *");
+      for(var i=0;i<els.length;i++){
+        var e=els[i]; if(e.id==="p2pTrBack") continue;
+        var tag=(e.id||"")+" "+((typeof e.className==="string")?e.className:"");
+        if(!RE.test(tag)) continue;
+        var cs=getComputedStyle(e);
+        if(cs.position!=="fixed" && cs.position!=="absolute") continue;
+        if(cs.display==="none"||cs.visibility==="hidden"||parseFloat(cs.opacity)===0) continue;
+        var r=e.getBoundingClientRect();
+        if(r.height<110||r.width<window.innerWidth*0.55) continue;
+        if(r.top<window.innerHeight*0.3) continue;
+        best=e;
+      }
+      var back=document.getElementById("p2pTrBack");
+      if(best){
+        best.classList.add("t5-tr-solid");
+        var zi=parseInt(getComputedStyle(best).zIndex,10); if(isNaN(zi)) zi=8001;
+        if(!back){ back=document.createElement("div"); back.id="p2pTrBack"; back.addEventListener("click",function(ev){ ev.stopPropagation(); }); document.body.appendChild(back); }
+        back.style.zIndex=Math.max(1,zi-1); back.style.display="block";
+      } else if(back){ back.style.display="none"; }
+    }catch(e){}
+  }
+  if(document.readyState==="loading") document.addEventListener("DOMContentLoaded", scan); else scan();
+  setInterval(scan, 350);
+})();
