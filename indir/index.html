@@ -89,6 +89,7 @@ details summary{cursor:pointer;color:var(--tx2);font-size:12.5px;margin-top:10px
     </ol>
     <div class="note hidden" id="pcNote">macOS'ta Safari kullanıyorsanız: <b>Dosya → Dock'a Ekle</b>.</div>
     <div class="meta">Ayrı kurulum dosyası gerekmez — site güncellenince kısayolunuz da güncellenir.</div>
+    <div class="note" style="background:rgba(90,176,255,.1);border-color:rgba(90,176,255,.3);color:#bcd8f7">Masaüstü uygulamasını açtığınızda giriş ekranında bir <b>QR kod</b> çıkar. Telefondaki uygulamada üstteki <b>QR</b> simgesine basıp bu kodu okutun; hesabınız bilgisayarda açılır. Dilerseniz e-posta/şifre ile de giriş yapabilirsiniz.</div>
   </section>
 
   <!-- IPHONE -->
@@ -139,28 +140,36 @@ details summary{cursor:pointer;color:var(--tx2);font-size:12.5px;margin-top:10px
   if ($("pcBtn")) $("pcBtn").onclick = function () { show("pcSteps"); show("pcNote"); };
   if ($("iosBtn")) $("iosBtn").onclick = function () { show("iosSteps"); };
 
-  /* --- APK sürümü --- */
-  fetch(SB_URL + "/rest/v1/app_versions?select=version,url,notes,force_update,created_at&is_current=eq.true&limit=1", {
-    headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY }
-  }).then(function (r) { return r.ok ? r.json() : null; })
+  /* --- surum: once is_current, olmazsa en son yayinlanan --- */
+  function verOk(row) {
+    if (!row || !row.url) { show("apkWait"); return; }
+    var b = $("apkBtn");
+    if (b) { b.href = row.url; b.textContent = "APK indir — v" + esc(row.version || ""); }
+    show("apkReady");
+    var m = $("verMeta");
+    if (m) {
+      var t = [];
+      if (row.version) t.push("Sürüm " + esc(row.version));
+      if (row.created_at) { try { t.push(new Date(row.created_at).toLocaleDateString("tr-TR")); } catch (e) {} }
+      if (row.notes) t.push(esc(row.notes));
+      m.innerHTML = t.join(" · ");
+    }
+    if (row.force_update) show("forceNote");
+  }
+  function getJSON(u) {
+    return fetch(u, { headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; });
+  }
+  var SEL = "select=version,url,notes,force_update,created_at";
+  getJSON(SB_URL + "/rest/v1/app_versions?" + SEL + "&url=not.is.null&is_current=eq.true&limit=1")
     .then(function (rows) {
-      var l = $("loading"); if (l) l.remove();
-      var row = rows && rows[0];
-      if (!row || !row.url) { show("apkWait"); return; }
-      var b = $("apkBtn");
-      if (b) { b.href = row.url; b.textContent = "APK indir — v" + esc(row.version || ""); }
-      show("apkReady");
-      var m = $("verMeta");
-      if (m) {
-        var t = [];
-        if (row.version) t.push("Sürüm " + esc(row.version));
-        if (row.created_at) { try { t.push(new Date(row.created_at).toLocaleDateString("tr-TR")); } catch (e) {} }
-        if (row.notes) t.push(esc(row.notes));
-        m.innerHTML = t.join(" · ");
-      }
-      if (row.force_update) show("forceNote");
+      if (rows && rows[0] && rows[0].url) return rows[0];
+      return getJSON(SB_URL + "/rest/v1/app_versions?" + SEL + "&url=not.is.null&order=created_at.desc&limit=1")
+        .then(function (r2) { return (r2 && r2[0]) || null; });
     })
-    .catch(function () { var l = $("loading"); if (l) l.remove(); show("apkWait"); });
+    .then(function (row) { var l = $("loading"); if (l) l.remove(); verOk(row); })
+    .catch(function () { var l = $("loading"); if (l) l.remove(); verOk(null); });
 
   focusCard();
   window.addEventListener("hashchange", focusCard);
