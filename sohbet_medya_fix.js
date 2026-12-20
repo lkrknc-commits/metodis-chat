@@ -5,7 +5,8 @@
    2) "Adminle Chat" girisinin sohbet listesi her yeniden cizildiginde
       kaybolmamasi (iki cihazda ayni gorunmesi) icin listeye geri koyar.
    3) Gelen dosya/medya "Indir" dugmesine basinca calisan indirici:
-      once chat-media imzali URL, olmazsa IndexedDB blob'u.
+      once media URL (R2 / chat-media), olmazsa IndexedDB blob'u. Indirme bitince
+      tekil sohbette medya R2'den silinir (gecici tutma).
    ========================================================== */
 (function () {
   "use strict";
@@ -101,9 +102,23 @@
       setTimeout(function () { try { a.remove(); } catch (e) {} }, 3000);
     } catch (e) { try { window.open(url, "_blank"); } catch (e2) {} }
   }
+  function isGroupFid(fid) {
+    if (!fid) return false;
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i); if (!k || k.indexOf("p2p_msgs") !== 0) continue;
+        var o = JSON.parse(localStorage.getItem(k) || "null"); if (!o || typeof o !== "object") continue;
+        for (var kk in o) {
+          if (kk.indexOf("g:") === 0 && Array.isArray(o[kk]) && o[kk].some(function (x) { return x && x.fileId === fid; })) return true;
+        }
+      }
+    } catch (e) {}
+    return false;
+  }
   async function doDownload(a) {
     var mp = a.getAttribute("data-mp") || "";
     var fid = a.getAttribute("data-fid") || "";
+    var tmpKey = "";
     var name = a.getAttribute("download") || ("dosya" + (fid ? ("_" + fid) : ""));
     try {
       if (mp && window.P2PCloud && typeof P2PCloud.chatMediaUrl === "function") {
@@ -115,6 +130,10 @@
           var bu = URL.createObjectURL(b);
           triggerDownload(bu, name);
           setTimeout(function () { URL.revokeObjectURL(bu); }, 20000);
+          /* teslim tamam -> medya R2'de gecici; tekil sohbette hemen sil */
+          if (mp && !isGroupFid(fid) && window.P2PCloud && typeof P2PCloud.deleteChatMedia === "function") {
+            try { P2PCloud.deleteChatMedia(mp); } catch (e) {}
+          }
           return;
         }
       }
