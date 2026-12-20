@@ -142,14 +142,20 @@
   function lockFields(phone) {
     ["profPhone", "onboardPhone"].forEach(function (id) {
       var el = document.getElementById(id); if (!el) return;
-      if (phone) el.value = phone;
-      el.readOnly = true; el.setAttribute("readonly", "readonly");
-      el.title = "Telefon numarasi hesaba kaydedildi";
+      if (phone) {
+        el.value = phone;
+        el.readOnly = true; el.setAttribute("readonly", "readonly");
+        el.title = "Telefon numarasi hesaba kaydedildi";
+      } else {
+        el.readOnly = false; el.removeAttribute("readonly");
+        el.title = "";
+      }
     });
   }
   function setProfilePhone(phone) {
     try { var p = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); p.phone = phone; localStorage.setItem("p2p_profile_v2", JSON.stringify(p)); } catch (e) {}
     lockFields(phone);
+    try { window.dispatchEvent(new CustomEvent("p2p-phone-set", { detail: { phone: phone } })); } catch (e) {}
   }
 
   async function saveToWorker(phone, source, pubkey) {
@@ -196,7 +202,7 @@
       if (cp.role === "admin") { window.__pvBooted = 1; hideOverlay(); return; }
       var v = await kvGet("verified");
       if (v && v.phone) {
-        window.__pvBooted = 1; lockFields(v.phone);
+        window.__pvBooted = 1; setProfilePhone(v.phone);
         var p = await kvGet("verified_pending_sync");
         if (p && p.phone) { var k = await deviceKey(); saveToWorker(p.phone, p.source || "retry", (k && k.pubkey) || ""); }
         return;
@@ -206,7 +212,9 @@
         var pn = normPhone((pp && pp.phone) || "");
         if (pn && /^\+[1-9]\d{7,14}$/.test(pn)) {
           await kvSet("verified", { phone: pn, source: "restore", at: Date.now() });
-          window.__pvBooted = 1; lockFields(pn); return;
+          window.__pvBooted = 1; setProfilePhone(pn);
+          var kr = await deviceKey(); saveToWorker(pn, "restore", (kr && kr.pubkey) || "");
+          return;
         }
       } catch (e0) {}
       window.__pvBooted = 1;
@@ -234,6 +242,16 @@
     } catch (e) {}
   }
 
+  window.addEventListener("p2p-phone-save", async function (ev) {
+    try {
+      var ph = normPhone((ev && ev.detail && ev.detail.phone) || "");
+      if (!/^\+[1-9]\d{7,14}$/.test(ph)) return;
+      var kk = await deviceKey();
+      await kvSet("verified", { phone: ph, source: "profile", at: Date.now() });
+      var okp = await saveToWorker(ph, "profile", (kk && kk.pubkey) || "");
+      if (!okp) await kvSet("verified_pending_sync", { phone: ph, source: "profile", at: Date.now() });
+    } catch (e) {}
+  });
   window.P2PPhone = { openVerify: openVerify, normPhone: normPhone, deviceKey: deviceKey, boot: boot, overlay: overlay, verified: function () { return kvGet("verified"); }, bind: bind, _fn: fn };
   setInterval(function () {
     if (trying || window.__pvBooted) return;

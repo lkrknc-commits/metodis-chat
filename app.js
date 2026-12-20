@@ -189,6 +189,18 @@ window.__mkRec = window.__mkRec || function (stream) {
       shareLoc: false, pin: "", autoLock: false, sounds: { msg: "crystal", call: "corporate", video: "meeting" } };
     save("p2p_profile_v2", P);
   }
+  /* telefon numarasi phone_verify.js tarafindan kaydedilince bellekteki P'yi de guncelle */
+  window.addEventListener("p2p-phone-set", function (ev) {
+    try {
+      const ph = (ev && ev.detail && ev.detail.phone) || "";
+      if (!ph || !P) return;
+      P.phone = ph;
+      save("p2p_profile_v2", P);
+      const pe = $("profPhone");
+      if (pe) { pe.value = ph; pe.readOnly = true; pe.setAttribute("readonly", "readonly"); }
+      paintProfileUI();
+    } catch (e) {}
+  });
   let contacts = load("p2p_contacts", {});
   let groups = load("p2p_groups", {});
   window.__p2pReloadGroups = function () { try { var g = load("p2p_groups", {}) || {}; Object.keys(groups).forEach(function (k) { if (!g[k]) delete groups[k]; }); Object.keys(g).forEach(function (k) { groups[k] = g[k]; }); } catch (e) {} };
@@ -3548,7 +3560,14 @@ window.__mkRec = window.__mkRec || function (stream) {
   function openProfile(tab) {
     $("profNick").value = P.nick || "";
     $("profSlogan").value = P.slogan || "";
-    $("profPhone").value = P.phone || "";
+    let phOpen = P.phone || "";
+    if (!phOpen) { try { const st = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); if (st && st.phone) { phOpen = st.phone; P.phone = phOpen; } } catch (e) {} }
+    const phOpenEl = $("profPhone");
+    if (phOpenEl) {
+      phOpenEl.value = phOpen;
+      if (phOpen) { phOpenEl.readOnly = true; phOpenEl.setAttribute("readonly", "readonly"); }
+      else { phOpenEl.readOnly = false; phOpenEl.removeAttribute("readonly"); }
+    }
     paintPfp($("profAvatar"), P.avatar, P.nick);
     $$("#profStatusPicker .st-opt").forEach(b => b.classList.toggle("on", b.dataset.status === P.status));
     $$("#themeSeg button").forEach(b => b.classList.toggle("on", b.dataset.themeVal === meta.theme));
@@ -3602,13 +3621,18 @@ window.__mkRec = window.__mkRec || function (stream) {
   }
   async function saveProfile() {
     const nick = $("profNick").value.trim() || P.nick;
-    const phone = $("profPhone").value.trim();
+    const phoneEl = $("profPhone");
+    let phone = phoneEl ? phoneEl.value.trim() : "";
+    if (!phone) phone = P.phone || "";
+    if (!phone) { try { const st = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); if (st && st.phone) phone = st.phone; } catch (e) {} }
+    if (phoneEl && phone && !phoneEl.value.trim()) phoneEl.value = phone;
+    const hadPhone = !!(P.phone || "");
     const slogan = $("profSlogan").value.trim();
     const oldId = P.id;
     P.nick = nick; P.slogan = slogan;
     if ($("profPresence")) P.presence = $("profPresence").value === "invisible" ? "invisible" : "online";
     if (P.avatarTemp) { P.avatar = P.avatarTemp; P.avatarTemp = null; }
-    if (phone !== (P.phone || "")) {
+    if (phone && phone !== (P.phone || "")) {
       P.phone = phone;
       const nid = await phoneToId(phone);
       if (nid && nid !== P.id) {
@@ -3616,8 +3640,9 @@ window.__mkRec = window.__mkRec || function (stream) {
         broadcast({ t: "idchg", oldId: oldId, newId: nid });
         setTimeout(() => { startPeer(); }, 350);
       }
-    }
+    } else if (phone) { P.phone = phone; }
     save("p2p_profile_v2", P);
+    if (!hadPhone && phone) { try { window.dispatchEvent(new CustomEvent("p2p-phone-save", { detail: { phone: phone } })); } catch (e) {} }
     broadcast({ t: "prof", nick: P.nick, avatar: P.avatar, slogan: P.slogan, status: P.status });
     paintProfileUI(); renderAll();
     toast("Profil kaydedildi", "ok");
