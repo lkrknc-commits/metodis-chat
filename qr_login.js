@@ -227,9 +227,14 @@
       setTimeout(function () { try { location.replace(location.origin + location.pathname + "?out=" + Date.now()); } catch (e) { location.reload(); } }, 500);
     }
     try {
-      var pr = authClient().auth.signOut({ scope: "local" });
-      Promise.resolve(pr).then(finish, finish);
-      setTimeout(finish, 1500);
+      /* Yalniz bu bilgisayarin yerel oturumunu sil; sunucuya /logout GONDERME.
+         Ortak oturum ailesi iptal olursa telefondaki oturum da kapaniyordu. */
+      try {
+        var _k = [];
+        for (var _i = localStorage.length - 1; _i >= 0; _i--) { var _n = localStorage.key(_i); if (_n && /^sb-.*-auth-token/.test(_n)) _k.push(_n); }
+        _k.forEach(function (n) { try { localStorage.removeItem(n); } catch (e) {} });
+      } catch (e2) {}
+      finish();
     } catch (e) { finish(); }
   }
   function compTick() {
