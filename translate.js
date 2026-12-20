@@ -876,3 +876,71 @@
   if(document.readyState==="loading") document.addEventListener("DOMContentLoaded", scan); else scan();
   setInterval(scan, 350);
 })();
+
+/* ---- t6: ceviri ekrani belirgin, alt sohbet karartilmis ---- */
+(function () {
+  if (window.__trT6) return; window.__trT6 = true;
+  function ensureBd() {
+    var b = document.getElementById("__trBd");
+    if (!b) { b = document.createElement("div"); b.id = "__trBd"; document.body.appendChild(b); }
+    return b;
+  }
+  function alpha(c) {
+    var m = String(c || "").match(/rgba?\(([^)]+)\)/);
+    if (!m) return 1;
+    var p = m[1].split(",");
+    return p.length > 3 ? parseFloat(p[3]) : 1;
+  }
+  var marked = [];
+  function scan() {
+    var vh = window.innerHeight || 800, vw = window.innerWidth || 400;
+    var all = document.body ? document.body.querySelectorAll("*") : [];
+    var keep = null, bestZ = -1;
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.id === "__trBd" || el.id === "qrDesk" || el.id === "qrScanWrap") continue;
+      if (el.closest && el.closest("#messages,#chatList,.call-overlay,.toasts,.modal,#qrDesk,#qrScanWrap")) continue;
+      var cs;
+      try { cs = getComputedStyle(el); } catch (e) { continue; }
+      var pos = cs.position;
+      if (pos !== "fixed" && pos !== "absolute") continue;
+      if (cs.display === "none" || cs.visibility === "hidden") continue;
+      var op = parseFloat(cs.opacity); if (!(op > 0)) continue;
+      var r = el.getBoundingClientRect();
+      if (r.width < 150 || r.height < 70) continue;
+      if (r.top < vh * 0.25) continue;
+      if (r.height > vh * 0.8) continue;
+      var z = parseInt(cs.zIndex, 10) || 0; if (z < 20) continue;
+      var transparent = alpha(cs.backgroundColor) < 0.92 || (cs.backdropFilter && cs.backdropFilter !== "none") || op < 1;
+      if (!transparent) continue;
+      var hint = ((el.className || "") + " " + (el.id || "") + " " + (el.getAttribute("data-i18n") || "")).toLowerCase();
+      var txt = (el.textContent || "").slice(0, 160).toLowerCase();
+      var isTr = /cevir|çevir|trans|tercume|lang-?sheet|dil-?(sheet|panel|box|menu)|i18n/.test(hint + " " + txt);
+      if (!isTr && !el.querySelector("select")) continue;
+      try {
+        el.style.setProperty("background", "#101a2a", "important");
+        el.style.setProperty("background-color", "#101a2a", "important");
+        el.style.setProperty("opacity", "1", "important");
+        el.style.setProperty("backdrop-filter", "none", "important");
+        el.style.setProperty("-webkit-backdrop-filter", "none", "important");
+        el.style.setProperty("box-shadow", "0 18px 60px rgba(0,0,0,.75)", "important");
+        if (el.classList) el.classList.add("__trSolid");
+      } catch (e) {}
+      if (z > bestZ) { bestZ = z; keep = el; }
+    }
+    var b = ensureBd();
+    if (keep) {
+      b.style.cssText = "position:fixed;inset:0;z-index:" + Math.max(8000, bestZ - 1) + ";background:rgba(2,5,11,.8);display:block;pointer-events:none";
+    } else {
+      b.style.display = "none";
+    }
+  }
+  var t = null;
+  function sched() { if (t) return; t = setTimeout(function () { t = null; try { scan(); } catch (e) {} }, 120); }
+  try {
+    new MutationObserver(sched).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden"] });
+  } catch (e) {}
+  document.addEventListener("click", sched, true);
+  setInterval(function () { try { scan(); } catch (e) {} }, 900);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", sched); else sched();
+})();

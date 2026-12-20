@@ -3775,7 +3775,7 @@ window.__mkRec = window.__mkRec || function (stream) {
 
     // profil
     $("profileBtn").onclick = () => openProfile();
-    $("myQrBtn").onclick = () => { renderQR(); openModal("qrModal"); };
+    $("myQrBtn").onclick = () => { if (window.P2PQrLogin && P2PQrLogin.openScanner) { P2PQrLogin.openScanner(); } else { renderQR(); openModal("qrModal"); } };
     $("profAvatarPick").onclick = () => pickImage(src => { P.avatarTemp = src; setAvatar($("profAvatar"), src, P.nick); });
     $("profSave").onclick = saveProfile;
     $$("#profStatusPicker .st-opt").forEach(b => b.onclick = () => {
