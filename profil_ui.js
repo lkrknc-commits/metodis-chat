@@ -783,7 +783,15 @@
     for (var i = 0; i < p.length; i++) o.push(parseInt(p[i], 10) || 0);
     return o;
   }
+  function vfam(v) {
+    var s = norm(v); if (!s) return "";
+    if (/^apk[\s._-]*\d+(?:\.\d+)*$/.test(s)) return "apk";
+    if (/^\d+(?:\.\d+)*$/.test(s)) return "sem";
+    return "other";
+  }
   function vcmp(a, b) {
+    var fa = vfam(a), fb = vfam(b);
+    if (fa && fb && fa !== fb) return null; /* farkli aile: apk-27 ile 1.2.3 sayisal kiyaslanmaz */
     var A = vparts(a), B = vparts(b);
     if (!A || !B) return null;
     var n = Math.max(A.length, B.length);
@@ -872,6 +880,11 @@
     var cur = norm(S.cur), ln = norm(latest.version);
     if (!ln) { S.update = false; S.count = 0; return; }
     if (!cur) { S.update = true; S.count = 1; return; }
+    var rec = instGet();
+    if (rec && rec.ver && norm(rec.ver) === ln && rec.apk && norm(rec.apk) !== cur) {
+      /* bu yayin kuruldu, APK surumu degisti -> guncel say */
+      instClear(); S.update = false; S.count = 0; return;
+    }
     var vc = vcmp(cur, ln);
     if (vc !== null) {
       if (vc >= 0) { S.update = false; S.count = 0; return; }
@@ -893,6 +906,10 @@
     if (S.count > 9) S.count = 9;
   }
 
+  var STORE_INST = "p2p_upd_inst";
+  function instGet() { try { var o = JSON.parse(ls(STORE_INST) || "null"); return (o && typeof o === "object") ? o : null; } catch (e) { return null; } }
+  function instSet(apk, ver) { try { ls(STORE_INST, JSON.stringify({ apk: String(apk || ""), ver: String(ver || "") })); } catch (e) {} }
+  function instClear() { try { localStorage.removeItem(STORE_INST); } catch (e) {} }
   function seenVal() { return ls(STORE_SEEN) || ""; }
   function markSeen() {
     if (S.latest && S.latest.version) ls(STORE_SEEN, String(S.latest.version));
@@ -1107,6 +1124,7 @@
   function onUpdateClick() {
     if (S.ok && S.update && S.latest && S.latest.url) {
       try { markSeen(); } catch (e) {}
+      try { if (native()) instSet(S.cur, S.latest.version); } catch (e) {}
       if (nativeInstall(S.latest.url)) return;
       openUrl(S.latest.url);
       return;
