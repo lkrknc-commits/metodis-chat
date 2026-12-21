@@ -199,7 +199,7 @@
   }
   function liveFn(it) {
     const cfg = window.P2P_CONFIG || {};
-    if (!cfg.url || window.__p2pUiFnOk === false) return null;
+    if (!cfg.url) return null;
     return fetch(String(cfg.url).replace(/\/+$/, "") + "/functions/v1/tr", {
       method: "POST",
       headers: { "Content-Type": "application/json", "apikey": cfg.anonKey || "", "Authorization": "Bearer " + (cfg.anonKey || "") },

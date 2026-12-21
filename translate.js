@@ -40,7 +40,7 @@
   function fnUrl() {
     try {
       var c = window.P2P_CONFIG || {};
-      if (c.url && window.__p2pTrFnOk !== false) return String(c.url).replace(/\/+$/, "") + "/functions/v1/tr";
+      if (c.url) return String(c.url).replace(/\/+$/, "") + "/functions/v1/tr";
     } catch (e) {}
     return "";
   }
@@ -54,7 +54,7 @@
       body: JSON.stringify({ q: text, to: to, from: from || "auto" }),
       cache: "no-store"
     }).then(function (j) {
-      if (!j || !j.ok) { if (j === null || j === undefined) { /* ag hatasi: bu oturumda bir daha denemeyelim */ window.__p2pTrFnOk = false; } return null; }
+      if (!j || !j.ok) { return null; }
       var r = j.results && j.results[0];
       if (!r || !r.text) return null;
       var src = String(r.src || j.from || "").slice(0, 2).toLowerCase();
