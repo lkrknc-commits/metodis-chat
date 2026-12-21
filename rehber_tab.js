@@ -1,7 +1,7 @@
-/* rehber_tab.js  v7  ·  4. ALT SEKME: Sohbetler | Durum | Aramalar | Rehber */
+/* rehber_tab.js  v9  ·  4. ALT SEKME: Sohbetler | Durum | Aramalar | Rehber */
 (function () {
   "use strict";
-  var SURUM = "7";
+  var SURUM = "9";
   var $ = function (id) { return document.getElementById(id); };
   function toast(m, k) { try { if (typeof window.toast === "function") return window.toast(m, k); } catch (e) {} console.log("[rehber]", m); }
 
@@ -14,6 +14,12 @@
   }
   function anahtar(t) { var d = String(t || "").replace(/[^0-9]/g, ""); return d.length > 10 ? d.slice(-10) : d; }
   function durum(m) { var d = $("rbDurum"); if (d) d.textContent = m || ""; }
+  function yerelOku() {
+    try { return JSON.parse(localStorage.getItem("p2p_yerel_rehber_v1") || "[]") || []; } catch (e) { return []; }
+  }
+  function yerelYaz(liste) {
+    try { localStorage.setItem("p2p_yerel_rehber_v1", JSON.stringify(liste || [])); } catch (e) {}
+  }
   function listeSirala(a, b) { return (b.uid ? 1 : 0) - (a.uid ? 1 : 0) || String(a.ad || "").localeCompare(String(b.ad || "")); }
 
   function stilEkle() {
@@ -140,13 +146,18 @@
     var esles = {}, haritaVar = false, donen = 0;
     try {
       if (tel.length && window.P2PCloud && typeof window.P2PCloud.matchContacts === "function") {
-        var r = await window.P2PCloud.matchContacts(tel);
-        var arr = (r && (r.matches || r)) || [];
-        donen = arr.length;
-        for (var k = 0; k < arr.length; k++) {
-          var m = arr[k] || {};
-          var kk = anahtar(m.phone || m.phone_e164 || m.tel || "");
-          if (kk) { esles[kk] = m; haritaVar = true; }
+        var boyut = 200;
+        for (var i = 0; i < tel.length; i += boyut) {
+          var dilim = tel.slice(i, i + boyut);
+          var r = null;
+          try { r = await window.P2PCloud.matchContacts(dilim); } catch (e1) { console.log("[rehber] eslesme hatasi", e1); continue; }
+          var arr = (r && (r.matches || r)) || [];
+          donen += arr.length;
+          for (var k = 0; k < arr.length; k++) {
+            var m = arr[k] || {};
+            var kk = anahtar(m.phone || m.phone_e164 || m.tel || "");
+            if (kk) { esles[kk] = m; haritaVar = true; }
+          }
         }
       }
     } catch (e) { console.log("[rehber] eslesme hatasi", e); }
@@ -205,17 +216,30 @@
       yukleniyor = false; return;
     }
 
-    var gor = [], tel = [];
-    for (var i = 0; i < ham.length && gor.length < 300; i++) {
+    var gor = [], tel = [], gorulen = {};
+    for (var i = 0; i < ham.length; i++) {
       var c = ham[i]; if (!c) continue;
       var ph = c.phones || [];
+      var adC = (c.name && (c.name.display || c.name.given)) || "";
       for (var j = 0; j < ph.length; j++) {
         var num = ph[j] && (ph[j].number || ph[j]);
-        var n = norm(num); if (!n) continue;
-        gor.push({ ad: (c.name && (c.name.display || c.name.given)) || n, tel: n, uid: null });
+        var n = norm(num); if (!n || n.replace(/[^0-9]/g, "").length < 8) continue;
+        var ky = anahtar(n);
+        if (gorulen[ky]) continue;
+        gorulen[ky] = true;
+        gor.push({ ad: adC || n, tel: n, uid: null });
         tel.push(n);
-        break;
       }
+    }
+    /* Kişi Ekle ile eklenen yerel kişileri birleştir (telefon rehberine yazılamamış olsa bile kalır) */
+    var yerelL = yerelOku();
+    for (var y = 0; y < yerelL.length; y++) {
+      var yt = yerelL[y] && yerelL[y].tel; if (!yt) continue;
+      var yk = anahtar(yt);
+      if (gorulen[yk]) continue;
+      gorulen[yk] = true;
+      gor.push({ ad: yerelL[y].ad || yt, tel: yt, uid: null });
+      tel.push(yt);
     }
     kayit = gor;
     sonOkuma = Date.now();
@@ -263,6 +287,15 @@
     for (i = 0; i < kayit.length; i++) { if (anahtar(kayit[i].tel) === anahtar(tel)) { varMi = i; break; } }
     if (varMi >= 0) { kayit[varMi].ad = tamAd; kayit[varMi].tel = tel; }
     else { kayit.push({ ad: tamAd, tel: tel, uid: null }); }
+    /* yerel kalıcı listeye de yaz (createContact başarısız olsa bile kişi kaybolmaz) */
+    try {
+      var yerel = yerelOku(), yVar = false;
+      for (i = 0; i < yerel.length; i++) {
+        if (anahtar(yerel[i].tel) === anahtar(tel)) { yerel[i].ad = tamAd; yerel[i].tel = tel; yerel[i].ts = Date.now(); yVar = true; break; }
+      }
+      if (!yVar) yerel.push({ ad: tamAd, tel: tel, uid: null, ts: Date.now() });
+      yerelYaz(yerel);
+    } catch (e) {}
     try { var E = await eslestir([tel]); uygulaEslesme(E.esles); } catch (e) {}
     kayit.sort(listeSirala);
     var yeniUid = null;
@@ -372,12 +405,62 @@
     if (ss) { sohbet(ss.getAttribute("data-sohbet")); return; }
     var s = e.target.closest("[data-sms]");
     if (s) {
-      var tel = s.getAttribute("data-sms");
+      e.preventDefault(); e.stopPropagation();
+      var tel = s.getAttribute("data-sms") || "";
+      if (!tel) return;
       var metin = "P2P Smart Chat uygulamas\u0131na kat\u0131l.";
       try { if (window.P2PInvite && window.P2PInvite.inviteText) metin = window.P2PInvite.inviteText() || metin; } catch (x) {}
-      var href = "sms:" + tel + "?body=" + encodeURIComponent(metin);
-      try { window.location.href = href; } catch (x) {}
-      try { window.open(href, "_system"); } catch (x) {}
+      var smsNo = String(tel).replace(/[^0-9+]/g, "");
+      var rakam = String(tel).replace(/\D/g, "");
+      if (rakam.length === 10 && rakam[0] === "5") rakam = "90" + rakam;
+      if (rakam.length === 11 && rakam[0] === "0") rakam = "90" + rakam.slice(1);
+
+      function acWhatsApp() {
+        var url = "https://wa.me/" + rakam + "?text=" + encodeURIComponent(metin);
+        try {
+          if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Browser) {
+            window.Capacitor.Plugins.Browser.open({ url: url });
+            return;
+          }
+        } catch (x) {}
+        window.open(url, "_blank");
+      }
+      function acSms() {
+        var href = "smsto:" + smsNo + "?body=" + encodeURIComponent(metin);
+        try { window.location.href = href; } catch (x) { try { window.open(href, "_system"); } catch (y) {} }
+      }
+      function acDiger() {
+        if (navigator.share) {
+          navigator.share({ title: "Metodis Chat Davet", text: metin, url: "https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/app-release.apk" }).catch(function () {});
+        } else {
+          try {
+            navigator.clipboard.writeText(metin);
+            toast("Davet metni kopyaland\u0131", "ok");
+          } catch (x) { try { prompt("Davet metnini kopyala:", metin); } catch (y) {} }
+        }
+      }
+
+      var eski = document.getElementById("p2p-davet-menu");
+      if (eski) eski.remove();
+      var menu = document.createElement("div");
+      menu.id = "p2p-davet-menu";
+      menu.style.cssText = "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:99999;background:#1e1e1e;color:#fff;padding:16px;border-radius:12px;min-width:240px;box-shadow:0 8px 32px rgba(0,0,0,.5);font-family:sans-serif;";
+      menu.innerHTML =
+        "<div style='font-weight:600;margin-bottom:12px'>Davet g\u00f6nder</div>" +
+        "<button data-a='wa' style='display:block;width:100%;margin:6px 0;padding:10px;border:0;border-radius:8px;background:#25D366;color:#000;font-weight:600'>WhatsApp</button>" +
+        "<button data-a='sms' style='display:block;width:100%;margin:6px 0;padding:10px;border:0;border-radius:8px;background:#3b82f6;color:#fff;font-weight:600'>SMS</button>" +
+        "<button data-a='diger' style='display:block;width:100%;margin:6px 0;padding:10px;border:0;border-radius:8px;background:#374151;color:#fff'>Di\u011fer uygulamalar</button>" +
+        "<button data-a='kapat' style='display:block;width:100%;margin:10px 0 0;padding:8px;border:0;border-radius:8px;background:transparent;color:#aaa'>\u0130ptal</button>";
+      document.body.appendChild(menu);
+      menu.addEventListener("click", function (ev) {
+        var b = ev.target.closest ? ev.target.closest("button") : null;
+        if (!b) return;
+        var a = b.getAttribute("data-a");
+        menu.remove();
+        if (a === "wa") acWhatsApp();
+        else if (a === "sms") acSms();
+        else if (a === "diger") acDiger();
+      });
       return;
     }
   }

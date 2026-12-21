@@ -10,7 +10,7 @@
   "use strict";
   const $ = id => document.getElementById(id);
   
-  const INVITE_URL = "https://drive.google.com/file/d/1QBtLzvcp3YBan0AtvajxVhc32lN667iA/view?usp=drivesdk";
+  const INVITE_URL = "https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/app-release.apk";
   function myUsername() {
     try { const p = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); return p.username || (JSON.parse(localStorage.getItem("p2p_account") || "{}")).username || ""; }
     catch (e) { return ""; }
@@ -190,8 +190,7 @@
     const href = "sms:" + phones + "?body=" + encodeURIComponent(inviteText());
     window.__lastSms = href;
     // Android WebView + web: iki yöntem birden denenir
-    try { window.location.href = href; } catch (e) {}
-    try { window.open(href, "_system"); } catch (e) {}
+    try { window.location.href = href; } catch (e) { try { window.open(href, "_system"); } catch (e2) {} }
     $("invHint").textContent = "SMS uygulaması açılıyor. Cihazınız çoklu alıcıyı desteklemiyorsa tek tek gönderin.";
   }
 
@@ -238,8 +237,7 @@
     $("shareSms").onclick = () => {
       const href = "sms:?body=" + encodeURIComponent(inviteText());
       window.__lastSms = href;
-      try { window.location.href = href; } catch (e) {}
-      try { window.open(href, "_system"); } catch (e) {}
+      try { window.location.href = href; } catch (e) { try { window.open(href, "_system"); } catch (e2) {} }
     };
     $("shareCopy").onclick = async () => {
       try { await navigator.clipboard.writeText(inviteText()); toastMsg("Davet metni kopyalandı", "ok"); }
