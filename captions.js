@@ -266,6 +266,7 @@
     var o = document.createElement("div"); o.className = "cap-src"; o.textContent = s.original || "";
     d.appendChild(w); d.appendChild(o);
     if (s.translated) { var t = document.createElement("div"); t.className = "cap-dst"; t.textContent = s.translated; d.appendChild(t); }
+    if (s.translationFailed) { var n = document.createElement("div"); n.className = "cap-note"; n.textContent = "Çeviri alınamadı"; d.appendChild(n); }
     return d;
   }
   function render() {
@@ -366,6 +367,33 @@
     try { RT.publish(p); } catch (e) {}
   }
 
+  /* Alınan altyazının kaynak dili pakette, hedef dili alıcının profilindedir.
+     Bilinen kaynakla yapılan istek, ortak otomatik algılama önbelleğini kullanmaz. */
+  function captionTranslation(text, from, to) {
+    function backup() {
+      return Promise.resolve().then(function () {
+        var core = window.__P2PTr;
+        return core && core.translate(text, to, from || "auto");
+      }).then(function (r) {
+        var dst = r && !r.failed && !r.same && r.text ? String(r.text).trim() : "";
+        return dst !== text ? dst : "";
+      }, function () { return ""; });
+    }
+    if (!from) return backup();
+    var url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + encodeURIComponent(from) + "&tl=" + encodeURIComponent(to) + "&dt=t&q=" + encodeURIComponent(text);
+    return new Promise(function (resolve) {
+      var ctl = window.AbortController ? new AbortController() : null;
+      var timer = setTimeout(function () { resolve(""); if (ctl) ctl.abort(); }, 5000);
+      Promise.resolve().then(function () {
+        var opts = { cache: "no-store" }; if (ctl) opts.signal = ctl.signal;
+        return fetch(url, opts);
+      }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+        var parts = j && j[0];
+        return Array.isArray(parts) ? parts.map(function (p) { return p && typeof p[0] === "string" ? p[0] : ""; }).join("").trim() : "";
+      }).then(function (dst) { clearTimeout(timer); resolve(dst); }, function () { clearTimeout(timer); resolve(""); });
+    }).then(function (dst) { return dst || backup(); });
+  }
+
   /* ---- gelen CC paketi ---- */
   function receive(p) {
     if (!p || typeof p !== "object") return;
@@ -374,7 +402,8 @@
     var k = (p.id || "") + "|" + (p.final ? "F" : "P") + "|" + (p.original || "");
     if (S.seen[k]) return; S.seen[k] = Date.now();
     var who = p.who || p.name || "Katilimci";
-    var lang = String(p.lang || "").slice(0, 2).toLowerCase();
+    var lang = String(p.lang || "").trim().slice(0, 2).toLowerCase();
+    if (!/^[a-z]{2}$/.test(lang)) lang = "";
     var interimKey = "peer:" + (p.from || p.id);
     if (!p.final) {
       S.interim[interimKey] = { text: String(p.original || ""), who: who };
@@ -389,19 +418,17 @@
     var seg = { id: p.id, seq: p.seq || 0, who: who, lang: lang || "?", original: String(p.original), translated: "", toLang: "", at: Date.now(), final: true };
     if (p.translated) {
       var tl = String(p.toLang || "").slice(0, 2).toLowerCase();
-      if (!tl || tl === my) { seg.translated = String(p.translated); seg.toLang = tl || my; }
+      if (tl === my && String(p.translated).trim() && String(p.translated).trim() !== seg.original.trim()) { seg.translated = String(p.translated); seg.toLang = my; }
     }
     addSeg(seg);
     try { if (p.lang) S.peerLang = p.lang; } catch (e) {}
-    if (!seg.translated && lang && lang !== my) {
-      try {
-        Promise.resolve(window.P2PTranslate.translate(String(p.original), my)).then(function (res) {
-          var dst = (res && !res.failed && res.text && String(res.text).trim() !== String(p.original)) ? String(res.text) : "";
-          if (!dst) return;
-          for (var i = S.segs.length - 1; i >= 0; i--) if (S.segs[i].id === seg.id) { S.segs[i].translated = dst; S.segs[i].toLang = my; break; }
-          render();
-        }, function () {});
-      } catch (e) {}
+    if (!capIsDel(seg) && !seg.translated && lang !== my) {
+      captionTranslation(seg.original.trim(), lang, my).then(function (dst) {
+        if (S.segs.indexOf(seg) < 0 || capIsDel(seg)) return;
+        if (dst) { seg.translated = dst; seg.toLang = my; }
+        else { seg.translationFailed = true; }
+        render();
+      });
     }
   }
 
