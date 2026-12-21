@@ -13,7 +13,13 @@
   var LOC = { tr: "tr-TR", en: "en-US", ru: "ru-RU", de: "de-DE", zh: "zh-CN" };
   var MAXSEG = 500, MAXINTERIM_SEND_MS = 250;
 
-  var S = { on: false, overlay: null, segs: [], seq: 0, interim: {}, autoScroll: true, unread: 0, del: {},
+  var CAPDEL_KEY = "p2p_cap_del_v1";
+  function capH32(x){ var h=5381; x=String(x||""); for(var i=0;i<x.length;i++) h=((h<<5)+h+x.charCodeAt(i))|0; return (h>>>0).toString(36); }
+  function capDKey(x){ return capH32(String((x&&x.who)||"")+"\u0001"+String((x&&x.original)||"")); }
+  function capDelLoad(){ try{ var a=JSON.parse(localStorage.getItem(CAPDEL_KEY)||"{}"); if(a&&typeof a==="object") return a; }catch(e){} return {}; }
+  function capDelSave(){ try{ var ks=Object.keys(S.del); if(ks.length>600){ ks.sort(function(a,b){ return S.del[a]-S.del[b]; }); for(var i=0;i<ks.length-400;i++) delete S.del[ks[i]]; } localStorage.setItem(CAPDEL_KEY, JSON.stringify(S.del)); }catch(e){} }
+  function capIsDel(x){ try{ return !!(S.del[x.id] || S.del[capDKey(x)]); }catch(e){ return false; } }
+  var S = { on: false, overlay: null, segs: [], seq: 0, interim: {}, autoScroll: true, unread: 0, del: capDelLoad(),
             lastInterimSent: {}, seen: {}, nativeStarted: false, note: "", peerLang: "", sessionActive: false, userClosed: false };
 
   function profile() { try { return JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}; } catch (e) { return {}; } }
@@ -174,7 +180,7 @@
         ev.preventDefault(); ev.stopPropagation(); var a = bt.getAttribute("data-capm"); $("p2pCapMenu").classList.remove("on");
         if (a === "bottom") { var ls = $("p2pCapList"); if (ls) { S.autoScroll = true; ls.scrollTop = ls.scrollHeight; } }
         else if (a === "save") saveTxt();
-        else if (a === "clear") { for (var di = 0; di < S.segs.length; di++) S.del[S.segs[di].id] = 1; S.segs = []; S.interim = {}; S.note = ""; S.unread = 0; render(); }
+        else if (a === "clear") { for (var di = 0; di < S.segs.length; di++) { S.del[S.segs[di].id] = 1; S.del[capDKey(S.segs[di])] = Date.now(); } capDelSave(); S.segs = []; S.interim = {}; S.note = ""; S.unread = 0; render(); }
       };
       if (!window.__p2pCapDocClose) { window.__p2pCapDocClose = true; document.addEventListener("click", function (ev) { try { var m = $("p2pCapMenu"); if (!m || !m.classList.contains("on")) return; if (ev.target.closest && (ev.target.closest("#p2pCapMenu") || ev.target.closest("#p2pCapMenuBtn"))) return; m.classList.remove("on"); } catch (e) {} }, true); }
       $("p2pCapAuto").onclick = function () { setAuto(!autoAllowed()); };
@@ -232,7 +238,7 @@
     list.innerHTML = "";
     if (S.note) { var n = document.createElement("div"); n.className = "cap-note"; n.textContent = S.note; list.appendChild(n); }
     var from = 0;
-    for (var i = from; i < S.segs.length; i++) { if (S.del && S.del[S.segs[i].id]) continue; var el = segEl(S.segs[i]); el.setAttribute("data-i", String(i)); list.appendChild(el); }
+    for (var i = from; i < S.segs.length; i++) { if (capIsDel(S.segs[i])) continue; var el = segEl(S.segs[i]); el.setAttribute("data-i", String(i)); list.appendChild(el); }
     Object.keys(S.interim).forEach(function (id) {
       var it = S.interim[id]; if (!it || !it.text) return;
       var d = document.createElement("div"); d.className = "cap-interim";
@@ -262,7 +268,7 @@
         var txt = (s.who ? s.who + ": " : "") + (s.original || "") + (s.translated ? "\n→ " + s.translated : "");
         try { if (navigator.share) navigator.share({ text: txt }).catch(function () {}); else if (navigator.clipboard) navigator.clipboard.writeText(txt); } catch (e) {}
       }
-      else if (a === "del") { S.del[s.id] = 1; var k = S.segs.indexOf(s); if (k > -1) S.segs.splice(k, 1); render(); }
+      else if (a === "del") { S.del[s.id] = 1; S.del[capDKey(s)] = Date.now(); capDelSave(); var k = S.segs.indexOf(s); if (k > -1) S.segs.splice(k, 1); render(); }
     });
     if (!window.__capLineDocClose) {
       window.__capLineDocClose = true;
@@ -273,7 +279,7 @@
   }
   function addSeg(s) {
     if (!s || !s.original) return;
-    if (S.del && S.del[s.id]) return;
+    if (capIsDel(s)) return;
     var ex = null; for (var i = S.segs.length - 1; i >= Math.max(0, S.segs.length - 20); i--) if (S.segs[i].id === s.id) { ex = S.segs[i]; break; }
     if (ex) { Object.assign(ex, s); } else { S.segs.push(s); if (S.segs.length > MAXSEG) S.segs.splice(0, S.segs.length - MAXSEG); }
     delete S.interim[s.id];
@@ -390,7 +396,10 @@
       }
     };
     r.onend = function () { if (myTok !== W.tok) return; W.rec = null; if (!W.want || !S.on) return; setTimeout(function () { if (myTok === W.tok && W.want && S.on) { try { startWeb(); } catch (e) {} } }, 350); };
-    try { r.start(); W.rec = r; } catch (e) {}
+    try { r.start(); W.rec = r; } catch (e) {
+      W.errs = (W.errs || 0) + 1;
+      if (W.errs >= 2) { W.want = false; S.note = "Konuşma tanıma bu cihazda başlatılamadı. Aşağıdaki kutuya yazarak ekleyebilirsiniz (çeviri yine yapılır)."; showType(true); render(); }
+    }
   }
   function handleFinal(txt) {
     if (!S.on) return;
@@ -535,7 +544,7 @@
       css(); hideOld(); ensureUi();
       var ov = visibleOverlay(); var vis = !!ov;
       if (vis && !wasVisible) {
-        S.sessionActive = true; S.segs = []; S.seq = 0; S.interim = {}; S.seen = {}; S.note = ""; S.autoScroll = true; S.unread = 0; S.del = {};
+        S.sessionActive = true; S.segs = []; S.seq = 0; S.interim = {}; S.seen = {}; S.note = ""; S.autoScroll = true; S.unread = 0;
         S.peerLang = ""; S.on = false; S.nativeStarted = false; S.userClosed = false;
         RT.ensure(); bindOnce();
         render();

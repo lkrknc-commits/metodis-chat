@@ -118,6 +118,12 @@
   function saveNative(url, blob, name) {
     name = safeName(name);
     var D = capPlugin("Downloader"), F = capPlugin("Filesystem");
+    if (D && typeof D.saveAs === "function" && isHttp(url)) {
+      return Promise.resolve(D.saveAs({ url: url, name: name })).then(function (r) { if (r && r.cancelled) return "cancelled"; return "downloader"; }).catch(function () { return ""; });
+    }
+    if (D && typeof D.saveBase64As === "function" && blob && blob.size) {
+      return blobB64(blob).then(function (b64) { return D.saveBase64As({ data: b64, name: name }); }).then(function (r) { if (r && r.cancelled) return "cancelled"; return "downloader"; }).catch(function () { return ""; });
+    }
     if (D && typeof D.download === "function" && isHttp(url)) {
       return Promise.resolve(D.download({ url: url, name: name })).then(function () { return "downloader"; }).catch(function () { return ""; });
     }

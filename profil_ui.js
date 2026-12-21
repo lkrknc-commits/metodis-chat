@@ -1304,6 +1304,6 @@
 
 ;(function(){try{if(document.getElementById("egressFixLoader"))return;var s=document.createElement("script");s.id="egressFixLoader";s.src="egress_fix.js?v=1";document.body.appendChild(s);}catch(e){}})();
 
-;(function(){try{if(document.getElementById("oturumMedyaFixLoader"))return;var s=document.createElement("script");s.id="oturumMedyaFixLoader";s.src="oturum_medya_fix.js?v=1";document.body.appendChild(s);}catch(e){}})();
+;(function(){try{if(document.getElementById("oturumMedyaFixLoader"))return;var s=document.createElement("script");s.id="oturumMedyaFixLoader";s.src="oturum_medya_fix.js?v=2";document.body.appendChild(s);}catch(e){}})();
 
 ;(function(){try{if(!document.querySelector('script[data-p2p-medya="1"]')){var s=document.createElement("script");s.src="medya_onizleme_fix.js?v=2";s.async=false;s.setAttribute("data-p2p-medya","1");document.body.appendChild(s);}}catch(e){}})();

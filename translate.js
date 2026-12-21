@@ -273,6 +273,7 @@
 
   function toggle() {
     ST.on = !ST.on;
+    if (!ST.on) { try { stopListening(); } catch (e) {} }
     try { localStorage.setItem("p2p_call_tr_on", ST.on ? "1" : "0"); } catch (e) {}
     css(); inject();
     if (ST.on) { ST.sig = ""; ST.lastTry = 0; startListening(); }
@@ -297,7 +298,51 @@
     addLine("Sen", txt, "", sl, "voice");
     sendCaption(txt);
   }
+  var NAT = { active: false, bound: false };
+  function bindNativeCaptions() {
+    if (NAT.bound) return; NAT.bound = true;
+    var N = window.P2PSpeechCaptions; if (!N || !N.on) return;
+    N.on("onPartial", function (d) {
+      if (!ST.on || !NAT.active) return;
+      var x = String((d && d.text) || "").trim(); if (!x) return;
+      ST.tmp = (ST.buf ? ST.buf + " " : "") + x; paint();
+    });
+    N.on("onFinal", function (d) {
+      if (!ST.on || !NAT.active) return;
+      var x = String((d && d.text) || "").trim(); if (!x) return;
+      ST.tmp = ""; pushFinal(x); paint();
+    });
+    N.on("onError", function (d) {
+      if (!ST.on || !NAT.active) return;
+      var code = String((d && d.code) || "");
+      if (code === "permission_denied") { NAT.active = false; ST.want = false; showNote("Mikrofon izni verilmedi."); return; }
+      if (code === "start_failed" || code === "recognizer_unavailable") {
+        NAT.active = false;
+        try { if (window.P2PSpeechCaptions) window.P2PSpeechCaptions.stop(); } catch (e) {}
+        startWebListening();
+      }
+    });
+  }
   function startListening() {
+    if (!callVisible() || !ST.on) return;
+    if (NAT.active) return;
+    var N = window.P2PSpeechCaptions;
+    if (N && N.hasNative && N.hasNative()) {
+      try {
+        bindNativeCaptions();
+        NAT.active = true;
+        Promise.resolve(N.isAvailable()).then(function (ok) {
+          if (!ST.on) { NAT.active = false; return; }
+          if (!ok) { NAT.active = false; startWebListening(); return; }
+          ST.want = true; ST.lastTry = Date.now(); ST.backoff = 0;
+          Promise.resolve(N.start({ lang: LOC[myLang()] || "tr-TR" })).then(function () {}, function () { NAT.active = false; startWebListening(); });
+        }, function () { NAT.active = false; startWebListening(); });
+        return;
+      } catch (e) { NAT.active = false; }
+    }
+    startWebListening();
+  }
+  function startWebListening() {
     if (!callVisible() || !ST.on) return;
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
@@ -318,14 +363,16 @@
         var res = ev.results[i];
         if (res.isFinal) fin += res[0].transcript; else interim += res[0].transcript;
       }
-      ST.backoff = 0; ST.lastOk = Date.now();
+      ST.backoff = 0; ST.errN = 0; ST.lastOk = Date.now();
       if (interim.trim()) { ST.tmp = (ST.buf ? ST.buf + " " : "") + interim.trim(); paint(); }
       if (fin.trim()) { ST.tmp = ""; pushFinal(fin.trim()); paint(); }
     };
     r.onerror = function (e) {
       if (myTok !== ST.tok || !ST.want) return;
       if (e.error === "not-allowed" || e.error === "service-not-allowed") { ST.want = false; showNote("Mikrofon izni verilmedi."); return; }
+      ST.errN = (ST.errN || 0) + 1;
       if (e.error === "network" || e.error === "audio-capture") ST.backoff = Math.min(4000, (ST.backoff || 400) * 2);
+      if (ST.errN >= 3) { ST.want = false; showNote("Konuşma tanıma bu cihazda başlatılamadı (" + e.error + "). Karşı tarafın konuşması yine de çevrilir."); return; }
     };
     r.onend = function () {
       if (myTok !== ST.tok) return;
@@ -346,6 +393,8 @@
   function stopListening() {
     ST.tok = (ST.tok || 0) + 1;
     ST.want = false; ST.listening = false; ST.tmp = "";
+    try { if (NAT.active && window.P2PSpeechCaptions) window.P2PSpeechCaptions.stop(); } catch (e) {}
+    NAT.active = false;
     try { if (ST.rec) { ST.rec.onend = null; ST.rec.onerror = null; ST.rec.onresult = null; ST.rec.stop(); } } catch (e) {}
     ST.rec = null;
   }
@@ -489,7 +538,7 @@
         if (!$("trToggle")) inject();
         if (!wasVisible) { ST.lines = []; ST.note = ""; ST.tmp = ""; ST.buf = ""; ST.sig = ""; ST.langIdx = Math.max(0, ROT.indexOf(myLang())); ST.lastOk = Date.now(); ST.lastTry = 0; }
         if (ST.on) {
-          if (!ST.want || (!ST.listening && !ST.rec && (Date.now() - (ST.lastTry || 0)) > 3000)) startListening();
+          if (!ST.want || (!NAT.active && !ST.listening && !ST.rec && (Date.now() - (ST.lastTry || 0)) > 3000)) startListening();
         } else if (ST.want) { stopListening(); }
         paint(); place();
       } else if (wasVisible) {
@@ -531,16 +580,37 @@
   try { var dj = JSON.parse(localStorage.getItem(DEL_KEY) || "{}"); if (dj && typeof dj === "object") deleted = dj; } catch (e) {}
   function saveDel() { try { var ks = Object.keys(deleted); if (ks.length > 800) { ks.sort(function (a, b) { return deleted[a] - deleted[b]; }); for (var i = 0; i < ks.length - 600; i++) delete deleted[ks[i]]; } localStorage.setItem(DEL_KEY, JSON.stringify(deleted)); } catch (e) {} }
   function h32(s) { var h = 5381; s = String(s || ""); for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
-  function lineKey(cid, who, src) { return String(cid || "") + "|" + h32(String(who || "") + "\u0001" + String(src || "")); }
+  function lineKey(cid, who, src) { return h32(String(who || "") + "\u0001" + String(src || "")); }
+  function lineKeyCid(cid, who, src) { return String(cid || "") + "|" + h32(String(who || "") + "\u0001" + String(src || "")); }
+  function isDeleted(cid, who, src) { try { return !!(deleted[lineKey(cid, who, src)] || deleted[lineKeyCid(cid, who, src)]); } catch (e) { return false; } }
+  function markDeleted(cid, who, src) { try { var t = Date.now(); deleted[lineKey(cid, who, src)] = t; deleted[lineKeyCid(cid, who, src)] = t; } catch (e) {} }
   function saveHist() { try { localStorage.setItem(HIST_KEY, JSON.stringify(lines.slice(-200))); } catch (e) {} }
   function loadHist() { try { var a = JSON.parse(localStorage.getItem(HIST_KEY) || "[]"); if (Array.isArray(a)) lines = a.filter(function (l) { return l && l.srcText; }).slice(-200); } catch (e) {} }
+  function markAllVisible() {
+    try {
+      var cid = activeCid();
+      var rows = document.querySelectorAll("#messages .msg-row");
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        var tx = r.querySelector(".txt");
+        var txt = tx ? String(tx.innerText || tx.textContent || "").trim() : "";
+        if (!txt) continue;
+        markDeleted(cid, whoOf(r, r.classList.contains("me")), txt);
+      }
+    } catch (e) {}
+  }
   function clearHist() {
-    try { var cid = activeCid(); for (var i = 0; i < lines.length; i++) deleted[lineKey(lines[i].cid || cid, lines[i].who, lines[i].srcText)] = Date.now(); saveDel(); } catch (e) {}
+    try {
+      var cid = activeCid();
+      for (var i = 0; i < lines.length; i++) markDeleted(lines[i].cid || cid, lines[i].who, lines[i].srcText);
+      markAllVisible();
+      saveDel();
+    } catch (e) {}
     lines = []; saveHist(); render(true);
   }
   function deleteLine(idx) {
     var ln = lines[idx]; if (!ln) return;
-    deleted[lineKey(ln.cid || activeCid(), ln.who, ln.srcText)] = Date.now();
+    markDeleted(ln.cid || activeCid(), ln.who, ln.srcText);
     saveDel();
     lines.splice(idx, 1); saveHist(); render();
   }
@@ -602,6 +672,16 @@
       var Cap = window.Capacitor;
       if (Cap && Cap.isNativePlatform && Cap.isNativePlatform()) {
         var D = Cap.Plugins && Cap.Plugins.Downloader;
+        if (D && typeof D.saveBase64As === "function") {
+          var fr0 = new FileReader();
+          fr0.onload = function () {
+            var b64 = String(fr0.result || "").split(",")[1] || "";
+            Promise.resolve(D.saveBase64As({ data: b64, name: name })).then(function (r) { if (r && r.cancelled) return; done(true); }).catch(function () { done(false); });
+          };
+          fr0.onerror = function () { done(false); };
+          fr0.readAsDataURL(blob);
+          return;
+        }
         if (D && typeof D.saveBase64 === "function") {
           var fr = new FileReader();
           fr.onload = function () {
@@ -811,7 +891,7 @@
     if (!srcText) return;
     if (dstText && srcText.trim() === dstText.trim()) return;
     var cid = activeCid();
-    if (deleted[lineKey(cid, who, srcText)]) return;
+    if (isDeleted(cid, who, srcText)) return;
     var lastL = lines[lines.length - 1];
     if (lastL && lastL.srcText === srcText && lastL.who === who && (lastL.dstText || "") === (dstText || "")) return;
     lines.push({ who: who, srcText: srcText, dstText: dstText, srcLang: srcLang || guessLang(srcText), kind: kind || "text", ts: Date.now(), cid: cid });
