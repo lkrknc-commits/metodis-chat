@@ -5,6 +5,7 @@ on:
     paths:
       - 'apk-hazir/**'
       - '.github/workflows/build-apk.yml'
+      - 'plugins/android/**'
   workflow_dispatch:
 
 permissions:
