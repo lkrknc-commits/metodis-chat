@@ -25,10 +25,10 @@
   async function inflate(u, f) { if (!f) return u; try { var ds = new DecompressionStream("deflate-raw"); var w = ds.writable.getWriter(); w.write(u); w.close(); var ab = await new Response(ds.readable).arrayBuffer(); return new Uint8Array(ab); } catch (e) { throw new Error("DEFLATE"); } }
 
   /* Zarf: "P2PB1" | ver(1) | flags(1) | iters(4 BE) | salt(16) | iv(12) | sifreli veri */
-  async function encryptBytes(pw, plain, key) {
-    var salt = crypto.getRandomValues(new Uint8Array(16));
+  async function encryptBytes(pw, plain, key, saltIn, itersIn) {
+    var salt = saltIn || crypto.getRandomValues(new Uint8Array(16));
     var iv = crypto.getRandomValues(new Uint8Array(12));
-    var iters = 600000;
+    var iters = itersIn || 600000;
     var k = key || await deriveKey(pw, salt, iters);
     var comp = await deflate(plain);
     var ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, k, comp.d));
@@ -39,16 +39,25 @@
     out.set(salt, o); o += 16; out.set(iv, o); o += 12; out.set(ct, o);
     return out;
   }
-  async function decryptBytes(pw, buf) {
+  function envHeader(buf) {
     var u = new Uint8Array(buf);
     if (u.length < 40 || new TextDecoder().decode(u.subarray(0, 5)) !== "P2PB1") throw new Error("FORMAT");
     var dv = new DataView(u.buffer, u.byteOffset, u.byteLength);
-    var flags = u[6], iters = dv.getUint32(7, false);
-    var salt = u.subarray(11, 27), iv = u.subarray(27, 39), ct = u.subarray(39);
-    var k = await deriveKey(pw, salt, iters);
-    var pt; try { pt = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, k, ct)); } catch (e) { throw new Error("BAD_PASSWORD"); }
-    pt = await inflate(pt, flags & 1);
+    return { flags: u[6], iters: dv.getUint32(7, false), salt: u.subarray(11, 27), iv: u.subarray(27, 39), ct: u.subarray(39) };
+  }
+  async function decWithKey(k, h) {
+    var pt; try { pt = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: h.iv }, k, h.ct)); } catch (e) { throw new Error("BAD_PASSWORD"); }
+    pt = await inflate(pt, h.flags & 1);
     return new TextDecoder().decode(pt);
+  }
+  async function decryptBytes(pw, buf) {
+    var h = envHeader(buf);
+    var k = await deriveKey(pw, h.salt, h.iters);
+    return decWithKey(k, h);
+  }
+  async function decryptBytesKey(key, buf) {
+    var h = envHeader(buf);
+    return decWithKey(key, h);
   }
 
   /* ---------- Toplama ---------- */
@@ -151,7 +160,8 @@
     var snap = await collectAll();
     p(10, "Veriler toplandi");
     var js = JSON.stringify(snap);
-    var enc = await encryptBytes(pw || "", new TextEncoder().encode(js), key || null);
+    var ks0 = null; try { ks0 = await kvGet("keySalt"); } catch (e) {}
+    var enc = await encryptBytes(pw || "", new TextEncoder().encode(js), key || null, ks0 && ks0.salt ? ub64(ks0.salt) : null, ks0 && ks0.iters ? ks0.iters : 600000);
     p(30, "Sifrelendi (" + Math.round(enc.length / 1024) + " KB)");
     var hash = await sha256hex(enc);
     var cfg = (await kvGet("cfg")) || {};
@@ -170,7 +180,7 @@
     return { ok: true, hash: hash, bytes: enc.length };
   }
 
-  async function doRestore(pw) {
+  async function fetchBackupBytes() {
     var mr = await wreq("GET", "/backup/manifest"); if (!mr) throw new Error("NO_BACKUP");
     var man = await mr.json();
     var bufs = [];
@@ -178,7 +188,19 @@
     var total = bufs.reduce(function (a, b) { return a + b.length; }, 0), enc = new Uint8Array(total), off = 0;
     bufs.forEach(function (b) { enc.set(b, off); off += b.length; });
     if (await sha256hex(enc) !== man.sha256) throw new Error("CORRUPT");
-    var js; try { js = await decryptBytes(pw, enc); } catch (e) { throw new Error(e.message === "BAD_PASSWORD" || e.message === "FORMAT" ? "BAD_PASSWORD" : e.message); }
+    return enc;
+  }
+  async function doRestore(pw, saveKey) {
+    var enc = await fetchBackupBytes();
+    var h = null, js;
+    try { h = envHeader(enc); js = await decryptBytes(pw, enc); } catch (e) { throw new Error(e.message === "BAD_PASSWORD" || e.message === "FORMAT" ? "BAD_PASSWORD" : e.message); }
+    if (saveKey && h) { try { var k2 = await deriveKey(pw, h.salt, h.iters); await kvSet("key", k2); await kvSet("keySalt", { salt: b64(h.salt), iters: h.iters }); } catch (e) {} }
+    var snap; try { snap = JSON.parse(js); } catch (e) { throw new Error("BAD_DATA"); }
+    return snap;
+  }
+  async function doRestoreKey(key) {
+    var enc = await fetchBackupBytes();
+    var js; try { js = await decryptBytesKey(key, enc); } catch (e) { throw new Error(e.message === "BAD_PASSWORD" || e.message === "FORMAT" ? "BAD_PASSWORD" : e.message); }
     var snap; try { snap = JSON.parse(js); } catch (e) { throw new Error("BAD_DATA"); }
     return snap;
   }
@@ -208,12 +230,15 @@
       '<label style="display:block;font-size:13px;margin:8px 0 4px">Bilgilerimi buluta kaydet</label>' +
       '<select id="cbPeriod" style="width:100%;padding:10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff"><option value="hourly">Her saat</option><option value="daily">Her gun</option><option value="weekly">Her hafta</option><option value="yearly">Yilda bir</option></select>' +
       '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:10px 0"><input type="checkbox" id="cbEnable"> <span>Zaman araligi yedeklemesi acik</span></label>' +
-      '<label style="display:block;font-size:13px;margin:8px 0 4px">Yedek sifresi</label>' +
+      '<div id="cbPwBox">' +
+      '<label style="display:block;font-size:13px;margin:8px 0 4px">Yedek sifresi (bir kez belirlenir)</label>' +
       '<div style="position:relative"><input type="text" id="cbPw1" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="En az 8 karakter" style="width:100%;box-sizing:border-box;padding:10px 48px 10px 10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff;-webkit-text-security:disc;text-security:disc">' +
       '<button type="button" class="cb-eye" data-eye="cbPw1" title="Sifreyi goster" aria-label="Sifreyi goster" aria-pressed="false" style="position:absolute;right:2px;top:50%;transform:translateY(-50%);width:40px;height:40px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:8px;color:#9aa9c2;cursor:pointer;padding:0">' + EYE_ON + '</button></div>' +
       '<div style="position:relative;margin-top:6px"><input type="text" id="cbPw2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Sifre tekrar" style="width:100%;box-sizing:border-box;padding:10px 48px 10px 10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff;-webkit-text-security:disc;text-security:disc">' +
       '<button type="button" class="cb-eye" data-eye="cbPw2" title="Sifreyi goster" aria-label="Sifreyi goster" aria-pressed="false" style="position:absolute;right:2px;top:50%;transform:translateY(-50%);width:40px;height:40px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:8px;color:#9aa9c2;cursor:pointer;padding:0">' + EYE_ON + '</button></div>' +
-      '<p style="font-size:12px;color:#9aa9c2;margin:6px 0 0">Giris parolanizdan ayridir. Unutulan yedek sifresi geri alinamaz.</p>' +
+      '<p style="font-size:12px;color:#9aa9c2;margin:6px 0 0">Bu sifre bu cihazda bir kez girilir; sonraki kayitlarda tekrar sorulmaz. Giris parolanizdan ayridir. Unutulan yedek sifresi geri alinamaz.</p>' +
+      '</div>' +
+      '<p id="cbPwSet" style="display:none;font-size:12px;color:#4ade80;margin:6px 0 0">Bulut sifresi bu cihazda kayitli. Tekrar sorulmaz.</p>' +
       '<label style="display:block;font-size:13px;margin:10px 0 4px">Telefon numarasi (yedek kimligi icin)</label>' +
       '<input type="tel" id="cbPhone" placeholder="+90 5xx xxx xx xx" style="width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff">' +
       '<button id="cbSave" style="margin-top:12px;width:100%;padding:11px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-weight:600">Kaydet</button>' +
@@ -242,6 +267,7 @@
       };
     });
     kvGet("cfg").then(function (c) { if (c) { box.querySelector("#cbPeriod").value = c.period || "daily"; box.querySelector("#cbEnable").checked = !!c.enabled; } });
+    kvGet("key").then(function (k) { var pb = box.querySelector("#cbPwBox"), ps = box.querySelector("#cbPwSet"); if (k) { if (pb) pb.style.display = "none"; if (ps) ps.style.display = "block"; } });
     paintState();
     phone().then(function (ph) { var e = box.querySelector("#cbPhone"); if (e && ph) e.value = ph; });
   }
@@ -251,39 +277,49 @@
     if (l && l.at) { var d = Date.now() - l.at; st.textContent = "Son yedek: " + (d < 60000 ? "az once" : d < 3600000 ? Math.round(d / 60000) + " dk once" : Math.round(d / 3600000) + " saat once") + (cfg && cfg.period ? " - " + cfg.period : ""); } else st.textContent = "Henuz yedek yok.";
   }
   async function saveSettings() {
-    var box = modal, p1 = box.querySelector("#cbPw1").value, p2 = box.querySelector("#cbPw2").value;
+    var box = modal, st = box.querySelector("#cbState");
     var period = box.querySelector("#cbPeriod").value, en = box.querySelector("#cbEnable").checked;
-    var st = box.querySelector("#cbState");
-    if (p1.length < 8) { st.textContent = "Sifre en az 8 karakter olmali."; return; }
-    if (p1 !== p2) { st.textContent = "Sifreler eslesmiyor."; return; }
     var phEl = box.querySelector("#cbPhone");
     var ph = normPh((phEl && phEl.value) || "");
     if (!/^\+[1-9]\d{7,14}$/.test(ph)) { st.textContent = "Telefon numarasi gerekli (or. +90 5xx xxx xx xx)."; return; }
     try { await kvSet("backup_phone", ph); } catch (e) {}
-    try {
+    var key = null; try { key = await kvGet("key"); } catch (e) {}
+    if (!key) {
+      var p1 = box.querySelector("#cbPw1").value, p2 = box.querySelector("#cbPw2").value;
+      if (p1.length < 8) { st.textContent = "Sifre en az 8 karakter olmali."; return; }
+      if (p1 !== p2) { st.textContent = "Sifreler eslesmiyor."; return; }
+      try { var mr = await wreq("GET", "/backup/manifest"); if (mr) { var ok = confirm("Bulutta bu numaraya ait bir yedek var. Bu cihazdaki verilerle uzerine yazilsin mi?\nTamam = uzerine yaz\nIptal = vazgec (once 'Buluttan bilgilerimi indir'e basin)"); if (!ok) { st.textContent = "Iptal edildi. Once 'Buluttan bilgilerimi indir'e basin."; return; } } } catch (e0) {}
       st.textContent = "Anahtar uretiliyor (PBKDF2 600.000)...";
       var salt = crypto.getRandomValues(new Uint8Array(16));
-      var key = await deriveKey(p1, salt, 600000);
+      key = await deriveKey(p1, salt, 600000);
       await kvSet("key", key); await kvSet("keySalt", { salt: b64(salt), iters: 600000 });
-      await kvSet("cfg", { enabled: en, period: period, lastAt: Date.now(), parts: {}, lastHash: "" });
-      await kvSet("last", null);
-      st.textContent = "Ilk yedek aliniyor...";
-      var r = await doBackup(p1, key, function (p, t) { st.textContent = t + " (" + p + "%)"; });
-      box.querySelector("#cbPw1").value = ""; box.querySelector("#cbPw2").value = ""; box.querySelectorAll("button[data-eye]").forEach(function (b) { var inp = box.querySelector("#" + b.getAttribute("data-eye")); if (inp) inp.type = "password"; b.innerHTML = EYE_ON; b.style.color = "#9aa9c2"; });
-      st.textContent = r && r.ok ? "Yedek tamamlandi." : "Yedek durumu: " + JSON.stringify(r);
+    }
+    var cfg0 = (await kvGet("cfg")) || {};
+    await kvSet("cfg", { enabled: en, period: period, lastAt: cfg0.lastAt || 0, parts: cfg0.parts || {}, lastHash: cfg0.lastHash || "" });
+    st.textContent = "Yedek aliniyor...";
+    try {
+      var r = await doBackup("", key, function (p, t) { st.textContent = t + " (" + p + "%)"; });
+      try { box.querySelector("#cbPw1").value = ""; box.querySelector("#cbPw2").value = ""; } catch (e) {}
+      st.textContent = r && r.ok ? "Yedek tamamlandi." : r && r.unchanged ? "Degisiklik yok, yedek guncel." : "Yedek durumu: " + JSON.stringify(r);
+      var pb = box.querySelector("#cbPwBox"), ps = box.querySelector("#cbPwSet"); if (pb) pb.style.display = "none"; if (ps) ps.style.display = "block";
     } catch (e) { var m0 = String((e && e.message) || e); st.textContent = m0.indexOf("HTTP_400") === 0 ? "Hata: telefon numarasi eksik/gecersiz (400)." : "Hata: " + m0; }
   }
   async function restoreUi() {
-    var pw = prompt("Yedek sifrenizi girin:");
-    if (!pw) return;
-    if (!(await phone())) { modal.querySelector("#cbState").textContent = "Once telefon numarasini girip Kaydet'e basin."; return; }
     var st = modal.querySelector("#cbState");
+    if (!(await phone())) { st.textContent = "Once telefon numarasini girip Kaydet'e basin."; return; }
+    var key = null; try { key = await kvGet("key"); } catch (e) {}
+    var pw = "";
+    if (!key) { pw = prompt("Yedek sifrenizi girin:"); if (!pw) return; }
     var hasData = false; try { hasData = !!(localStorage.getItem("p2p_contacts") || localStorage.getItem("p2p_groups")); } catch (e) {}
     var mode = "overwrite";
     if (hasData) { mode = confirm("Cihazdaki mevcut veri silinsin mi? Tamam = uzerine yaz, Iptal = birlestir.") ? "overwrite" : "merge"; }
     try {
       st.textContent = "Indiriliyor ve cozuluyor...";
-      var snap = await doRestore(pw);
+      var snap;
+      if (key) {
+        try { snap = await doRestoreKey(key); }
+        catch (e4) { if ((e4 && e4.message) === "BAD_PASSWORD") { pw = prompt("Yedek sifrenizi girin:"); if (!pw) return; snap = await doRestore(pw, true); } else throw e4; }
+      } else { snap = await doRestore(pw, true); }
       await restoreAll(snap, mode);
       st.textContent = "Geri yuklendi. Yeniden baslatiliyor...";
       setTimeout(function () { location.reload(); }, 600);
@@ -308,5 +344,5 @@
   try { window.addEventListener("online", function () { runPeriodic(false); }); } catch (e) {}
   try { setInterval(function () { runPeriodic(false); }, 60000); } catch (e) {}
 
-  window.P2PCloudBackup = { open: openModal, collectAll: collectAll, restoreAll: restoreAll, encryptBytes: encryptBytes, decryptBytes: decryptBytes, doBackup: doBackup, doRestore: doRestore, runPeriodic: runPeriodic, _setWorker: function (u) { localStorage.setItem("p2p_backup_worker", u); }, _b64: b64, _ub64: ub64 };
+  window.P2PCloudBackup = { open: openModal, collectAll: collectAll, restoreAll: restoreAll, encryptBytes: encryptBytes, decryptBytes: decryptBytes, decryptBytesKey: decryptBytesKey, doBackup: doBackup, doRestore: doRestore, doRestoreKey: doRestoreKey, runPeriodic: runPeriodic, _setWorker: function (u) { localStorage.setItem("p2p_backup_worker", u); }, _b64: b64, _ub64: ub64 };
 })();
