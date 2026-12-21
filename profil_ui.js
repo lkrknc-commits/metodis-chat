@@ -761,7 +761,7 @@
   var G = window;
   var STORE_SEEN = "p2p_upd_seen";
   var LANGK = ["p2p_lang","p2pLang","lang","i18n_lang","metodis_lang","dil","p2p_lang_saved"];
-  var S = { rows: [], latest: null, cur: "", update: false, count: 0, ok: false, busy: false };
+  var S = { rows: [], latest: null, cur: "", rel: "", update: false, count: 0, ok: false, busy: false };
 
   function ls(k, v) { try { if (arguments.length > 1) localStorage.setItem(k, v); else return localStorage.getItem(k); } catch (e) { return null; } }
   function ss(k, v) { try { if (arguments.length > 1) sessionStorage.setItem(k, v); else return sessionStorage.getItem(k); } catch (e) { return null; } }
@@ -805,6 +805,25 @@
   function urlApkNum(u) {
     var m = String(u || "").match(/apk[\s._-]*(\d+)/i);
     return m ? parseInt(m[1], 10) : null;
+  }
+  var STORE_REL = "p2p_upd_rel";
+  var STORE_RELB = "p2p_upd_relbase";
+  function relbGet() { try { return parseInt(ls(STORE_RELB) || "", 10) || 0; } catch (e) { return 0; } }
+  function relbSet(n) { try { ls(STORE_RELB, String(n)); } catch (e) {} }
+  function relCache() { try { var o = JSON.parse(ls(STORE_REL) || "null"); return (o && typeof o === "object") ? o : null; } catch (e) { return null; } }
+  function relSave(tag) { try { ls(STORE_REL, JSON.stringify({ tag: String(tag || ""), ts: Date.now() })); } catch (e) {} }
+  function fetchRelease() {
+    var c = relCache();
+    if (c && c.tag && (Date.now() - (c.ts || 0) < 600000)) return Promise.resolve(String(c.tag));
+    return fetch("https://api.github.com/repos/lkrknc-commits/metodis-chat/releases/latest", { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+      .then(function (j) {
+        var tag = String((j && (j.tag_name || j.name)) || "");
+        var m = tag.match(/apk[\s._-]*(\d+)/i);
+        if (m) { var t = "apk-" + m[1]; relSave(t); return t; }
+        return (c && c.tag) || "";
+      })
+      .catch(function () { return (c && c.tag) || ""; });
   }
   function native() { try { return !!(G.Capacitor && G.Capacitor.isNativePlatform && G.Capacitor.isNativePlatform()); } catch (e) { return false; } }
 
@@ -887,15 +906,29 @@
     if (!native()) { S.update = false; S.count = 0; return; }
     var cur = norm(S.cur), ln = norm(latest.version);
     if (!ln) { S.update = false; S.count = 0; return; }
-    if (!cur) { S.update = true; S.count = 1; return; }
-    /* 1) yayin baglantisinda apk-N varsa kurulu APK numarasiyla kiyasla */
-    var curN = apkNum(cur), urlN = urlApkNum(latest.url);
-    if (curN !== null && urlN !== null) {
-      if (curN >= urlN) { instClear(); baseClear(); S.update = false; S.count = 0; return; }
-      var b1 = baseGet();
-      if (!b1 || norm(b1.ver) !== ln || !b1.apk || norm(b1.apk) !== cur) baseSet(cur, ln);
-      S.update = true; S.count = 1;
-      return;
+    /* 1) kurulu APK numarasi (apk-N) hedef APK numarasiyla kiyaslanir.
+          Hedef: yayin baglantisindaki apk-N; yoksa GitHub son release etiketi (apk-N). */
+    var curN = apkNum(cur), urlN = urlApkNum(latest.url), relN = apkNum(S.rel || "");
+    if (curN !== null) {
+      var tgt = (urlN !== null) ? urlN : relN;
+      if (tgt !== null) {
+        if (curN >= tgt) { instClear(); baseClear(); S.update = false; S.count = 0; return; }
+        var b1 = baseGet();
+        if (!b1 || norm(b1.ver) !== ln || !b1.apk || norm(b1.apk) !== cur) baseSet(cur, ln);
+        S.update = true; S.count = 1;
+        return;
+      }
+    }
+    /* kurulu surum okunamadi (eski APK): taban cizgisi = ilk gorulen son release etiketi;
+       yeni APK etiketi cikinca bildirim gosterilir, sonsuza kadar tekrarlamaz */
+    if (!cur) {
+      if (relN !== null) {
+        var rb = relbGet();
+        if (!rb) { relbSet(relN); S.update = false; S.count = 0; return; }
+        if (relN > rb) { S.update = true; S.count = 1; return; }
+        S.update = false; S.count = 0; return;
+      }
+      S.update = false; S.count = 0; return;
     }
     var rec = instGet();
     if (rec && rec.ver && norm(rec.ver) === ln && rec.apk && norm(rec.apk) !== cur) {
@@ -1197,9 +1230,10 @@
     S.busy = true;
     return curVersion().then(function (v) {
       if (v) S.cur = v;
-      return fetchRows();
-    }).then(function (rows) {
-      S.rows = rows || [];
+      return Promise.all([fetchRows(), fetchRelease()]);
+    }).then(function (a) {
+      S.rows = (a && a[0]) || [];
+      S.rel = (a && a[1]) || S.rel || "";
       compute(); refreshView();
       if (S.update) notify();
     }).catch(function () {}).then(function () { S.busy = false; });
