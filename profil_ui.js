@@ -798,6 +798,14 @@
     for (var i = 0; i < n; i++) { var x = A[i] || 0, y = B[i] || 0; if (x < y) return -1; if (x > y) return 1; }
     return 0;
   }
+  function apkNum(v) {
+    var m = norm(v).match(/apk[\s._-]*(\d+)/);
+    return m ? parseInt(m[1], 10) : null;
+  }
+  function urlApkNum(u) {
+    var m = String(u || "").match(/apk[\s._-]*(\d+)/i);
+    return m ? parseInt(m[1], 10) : null;
+  }
   function native() { try { return !!(G.Capacitor && G.Capacitor.isNativePlatform && G.Capacitor.isNativePlatform()); } catch (e) { return false; } }
 
   function uaVer() {
@@ -880,11 +888,27 @@
     var cur = norm(S.cur), ln = norm(latest.version);
     if (!ln) { S.update = false; S.count = 0; return; }
     if (!cur) { S.update = true; S.count = 1; return; }
+    /* 1) yayin baglantisinda apk-N varsa kurulu APK numarasiyla kiyasla */
+    var curN = apkNum(cur), urlN = urlApkNum(latest.url);
+    if (curN !== null && urlN !== null) {
+      if (curN >= urlN) { instClear(); baseClear(); S.update = false; S.count = 0; return; }
+      var b1 = baseGet();
+      if (!b1 || norm(b1.ver) !== ln || !b1.apk || norm(b1.apk) !== cur) baseSet(cur, ln);
+      S.update = true; S.count = 1;
+      return;
+    }
     var rec = instGet();
     if (rec && rec.ver && norm(rec.ver) === ln && rec.apk && norm(rec.apk) !== cur) {
       /* bu yayin kuruldu, APK surumu degisti -> guncel say */
       instClear(); S.update = false; S.count = 0; return;
     }
+    /* 2) bildirim goruldugunde kurulu APK ile yayin surumu kaydedildi;
+          APK surumu degisti ve yayin ayni kaldiysa guncellendi say */
+    var base = baseGet();
+    if (base && base.ver && norm(base.ver) === ln && base.apk && norm(base.apk) !== cur) {
+      baseClear(); instClear(); S.update = false; S.count = 0; return;
+    }
+    if (base && base.ver && norm(base.ver) !== ln) baseClear();
     var vc = vcmp(cur, ln);
     if (vc !== null) {
       if (vc >= 0) { S.update = false; S.count = 0; return; }
@@ -896,6 +920,7 @@
       }
       S.update = true; S.count = cnt || 1;
       if (S.count > 9) S.count = 9;
+      var b2 = baseGet(); if (!b2 || norm(b2.ver) !== ln || !b2.apk) baseSet(cur, ln);
       return;
     }
     if (cur === ln) { S.update = false; S.count = 0; return; }
@@ -904,12 +929,17 @@
     S.update = true;
     S.count = idx > 0 ? idx : 1;
     if (S.count > 9) S.count = 9;
+    var b3 = baseGet(); if (!b3 || norm(b3.ver) !== ln || !b3.apk) baseSet(cur, ln);
   }
 
   var STORE_INST = "p2p_upd_inst";
   function instGet() { try { var o = JSON.parse(ls(STORE_INST) || "null"); return (o && typeof o === "object") ? o : null; } catch (e) { return null; } }
   function instSet(apk, ver) { try { ls(STORE_INST, JSON.stringify({ apk: String(apk || ""), ver: String(ver || "") })); } catch (e) {} }
   function instClear() { try { localStorage.removeItem(STORE_INST); } catch (e) {} }
+  var STORE_BASE = "p2p_upd_base";
+  function baseGet() { try { var o = JSON.parse(ls(STORE_BASE) || "null"); return (o && typeof o === "object") ? o : null; } catch (e) { return null; } }
+  function baseSet(apk, ver) { try { ls(STORE_BASE, JSON.stringify({ apk: String(apk || ""), ver: String(ver || "") })); } catch (e) {} }
+  function baseClear() { try { localStorage.removeItem(STORE_BASE); } catch (e) {} }
   function seenVal() { return ls(STORE_SEEN) || ""; }
   function markSeen() {
     if (S.latest && S.latest.version) ls(STORE_SEEN, String(S.latest.version));
