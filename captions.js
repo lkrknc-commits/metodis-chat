@@ -13,16 +13,16 @@
   var LOC = { tr: "tr-TR", en: "en-US", ru: "ru-RU", de: "de-DE", zh: "zh-CN" };
   var MAXSEG = 500, MAXINTERIM_SEND_MS = 250;
 
-  var S = { on: false, overlay: null, segs: [], seq: 0, interim: {}, autoScroll: true, unread: 0,
+  var S = { on: false, overlay: null, segs: [], seq: 0, interim: {}, autoScroll: true, unread: 0, del: {},
             lastInterimSent: {}, seen: {}, nativeStarted: false, note: "", peerLang: "", sessionActive: false, userClosed: false };
 
   function profile() { try { return JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}; } catch (e) { return {}; } }
   function myId() { var p = profile(); return p.id || p.profileId || ""; }
   function myName() { var p = profile(); return p.nick || p.fullName || p.full_name || "Katilimci"; }
   function myLang() {
+    try { var p = profile(); var pl = String(p.lang || p.profLang || p.language || p.dil || "").slice(0, 2).toLowerCase(); if (NAME[pl]) return pl; } catch (e) {}
     try { var s = String(localStorage.getItem("p2p_lang") || "").slice(0, 2).toLowerCase(); if (NAME[s]) return s; } catch (e) {}
     try { if (window.I18N && typeof window.I18N.getLang === "function") { var l = String(window.I18N.getLang() || "").slice(0, 2).toLowerCase(); if (NAME[l]) return l; } } catch (e) {}
-    try { var p = profile(); var pl = String(p.lang || p.profLang || "").slice(0, 2).toLowerCase(); if (NAME[pl]) return pl; } catch (e) {}
     var n = String(navigator.language || "tr").slice(0, 2).toLowerCase();
     return NAME[n] ? n : "tr";
   }
@@ -94,12 +94,23 @@
     st.textContent =
       "#capToggle{position:fixed;right:12px;bottom:88px;z-index:100001;width:46px;height:46px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(15,23,42,.92);color:#e6edf7;font-size:19px;cursor:pointer;display:none}" +
       "#capToggle.on{background:#15803d;border-color:#22c55e;color:#fff}" +
-      "#p2pCapPanel{position:fixed;left:8px;top:56px;bottom:96px;width:min(340px,44vw);height:auto;max-height:none;z-index:100000;display:none;flex-direction:column;border-radius:12px;border:1px solid rgba(34,197,94,.32);background:rgba(11,18,32,.97);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:0 14px 40px rgba(0,0,0,.55);color:#fff;overflow:hidden;isolation:isolate}" +
+      "#p2pCapPanel{position:fixed;left:8px;bottom:96px;top:auto;right:auto;width:40vw;height:20vh;min-width:170px;min-height:96px;max-width:none;max-height:none;z-index:100000;display:none;flex-direction:column;border-radius:12px;border:1px solid rgba(34,197,94,.32);background:rgba(11,18,32,.97);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:0 14px 40px rgba(0,0,0,.55);color:#fff;overflow:hidden;isolation:isolate}" +
       "#p2pCapPanel.on{display:flex}" +
       "#p2pCapHead{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.12);background:rgba(12,12,16,.98);flex:none}" +
       "#p2pCapTitle{flex:1;font-size:12px;letter-spacing:.04em;color:#4ade80;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
       "#p2pCapPanel button.capbtn{font-size:11px;padding:5px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:#fff;cursor:pointer;flex:none}" +
-      "#p2pCapList{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 10px 10px;display:flex;flex-direction:column;gap:8px;-webkit-overflow-scrolling:touch;background:rgba(12,12,16,.96)}" +
+      "#p2pCapList{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 10px 10px;display:flex;flex-direction:column;gap:8px;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain;background:rgba(12,12,16,.96);scrollbar-width:thin;scrollbar-color:#2f8f5b rgba(255,255,255,.06)}" +
+      "#p2pCapList::-webkit-scrollbar{width:7px}" +
+      "#p2pCapList::-webkit-scrollbar-thumb{background:#2f8f5b;border-radius:6px}" +
+      "#p2pCapList::-webkit-scrollbar-track{background:rgba(255,255,255,.06)}" +
+      "#p2pCapType{display:none;align-items:center;gap:6px;padding:6px 8px;border-top:1px solid rgba(255,255,255,.12);background:rgba(12,12,16,.98);flex:none}" +
+      "#p2pCapType.on{display:flex}" +
+      "#p2pCapTypeIn{flex:1;min-width:0;font-size:13px;padding:6px 8px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#e6edf7}" +
+      "#p2pCapTypeSend{font-size:13px;padding:6px 10px;border-radius:8px;border:0;background:#2563eb;color:#fff;cursor:pointer;flex:none}" +
+      ".cap-liked{border-left-color:#fbbf24}" +
+      ".cap-liked .cap-dst{color:#fde68a}" +
+      ".cap-line-menu{position:fixed;z-index:100003;display:flex;flex-direction:column;min-width:170px;background:#101a2a;border:1px solid #2b3b57;border-radius:10px;padding:4px;box-shadow:0 8px 24px rgba(0,0,0,.55)}" +
+      ".cap-line-menu button{background:transparent;border:0;color:#e6edf7;text-align:left;padding:9px 12px;font-size:13px;border-radius:8px;cursor:pointer;white-space:nowrap}" +
       ".cap-seg{border-left:2px solid #22c55e;padding:2px 0 2px 8px;flex:none}" +
       ".cap-who{font-size:10.5px;color:#4ade80;margin-bottom:1px}" +
       ".cap-src{font-size:13px;line-height:1.35;color:#c7d2e0}" +
@@ -112,8 +123,8 @@
       "#p2pCapMenu.on{display:flex}" +
       "#p2pCapMenu button{background:transparent;border:0;color:#e6edf7;text-align:left;padding:9px 12px;font-size:13px;border-radius:8px;cursor:pointer;white-space:nowrap}" +
       "#p2pCapMenu button:hover{background:rgba(255,255,255,.08)}" +
-      "@media(max-width:720px){#p2pCapPanel{left:8px;right:8px;width:auto;top:64px;bottom:120px}}" +
-      "@media(max-height:480px){#p2pCapPanel{top:52px;bottom:96px}}";
+      "@media(max-width:720px){#p2pCapPanel{left:8px;right:auto;width:40vw;top:auto;bottom:120px;height:20vh}}" +
+      "@media(max-height:480px){#p2pCapPanel{top:auto;bottom:96px;height:20vh}}";
     document.head.appendChild(st);
   }
 
@@ -154,6 +165,7 @@
           '<button type="button" data-capm="clear">🗑 Geçmişi temizle</button>' +
         '</div>' +
         '<div id="p2pCapList"></div>' +
+        '<div id="p2pCapType"><input id="p2pCapTypeIn" type="text" placeholder="Yazarak ekle..." /><button id="p2pCapTypeSend" type="button">➤</button></div>' +
         '<button id="p2pCapJump" type="button">Yeni altyazilar ↓</button>';
       document.body.appendChild(p);
       $("p2pCapMenuBtn").onclick = function (ev) { ev.preventDefault(); ev.stopPropagation(); $("p2pCapMenu").classList.toggle("on"); };
@@ -162,7 +174,7 @@
         ev.preventDefault(); ev.stopPropagation(); var a = bt.getAttribute("data-capm"); $("p2pCapMenu").classList.remove("on");
         if (a === "bottom") { var ls = $("p2pCapList"); if (ls) { S.autoScroll = true; ls.scrollTop = ls.scrollHeight; } }
         else if (a === "save") saveTxt();
-        else if (a === "clear") { S.segs = []; S.interim = {}; S.note = ""; S.unread = 0; render(); }
+        else if (a === "clear") { for (var di = 0; di < S.segs.length; di++) S.del[S.segs[di].id] = 1; S.segs = []; S.interim = {}; S.note = ""; S.unread = 0; render(); }
       };
       if (!window.__p2pCapDocClose) { window.__p2pCapDocClose = true; document.addEventListener("click", function (ev) { try { var m = $("p2pCapMenu"); if (!m || !m.classList.contains("on")) return; if (ev.target.closest && (ev.target.closest("#p2pCapMenu") || ev.target.closest("#p2pCapMenuBtn"))) return; m.classList.remove("on"); } catch (e) {} }, true); }
       $("p2pCapAuto").onclick = function () { setAuto(!autoAllowed()); };
@@ -175,6 +187,24 @@
         if (near) { S.unread = 0; $("p2pCapJump").classList.remove("on"); }
       });
       $("p2pCapJump").onclick = function () { S.autoScroll = true; S.unread = 0; $("p2pCapJump").classList.remove("on"); list.scrollTop = list.scrollHeight; };
+      (function () {
+        if (list.__lpBound) return; list.__lpBound = true;
+        var lp = null, sx = 0, sy = 0;
+        list.addEventListener("pointerdown", function (ev) {
+          var seg = ev.target.closest ? ev.target.closest(".cap-seg") : null; if (!seg) return;
+          if (ev.pointerType === "mouse" && ev.button !== 0) return;
+          sx = ev.clientX; sy = ev.clientY; var idx = parseInt(seg.getAttribute("data-i"), 10);
+          if (lp) clearTimeout(lp);
+          lp = setTimeout(function () { lp = null; try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) {} capLineMenu(idx, sx - 30, sy - 70); }, 520);
+        });
+        list.addEventListener("pointermove", function (ev) { if (lp && (Math.abs(ev.clientX - sx) > 12 || Math.abs(ev.clientY - sy) > 12)) { clearTimeout(lp); lp = null; } });
+        list.addEventListener("pointerup", function () { if (lp) { clearTimeout(lp); lp = null; } });
+        list.addEventListener("pointercancel", function () { if (lp) { clearTimeout(lp); lp = null; } });
+        list.addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
+        var ti = $("p2pCapTypeIn"), tsb = $("p2pCapTypeSend");
+        if (tsb) tsb.onclick = function (ev) { ev.preventDefault(); ev.stopPropagation(); var v = ti ? String(ti.value || "").trim() : ""; if (!v) return; if (ti) ti.value = ""; handleFinal(v); };
+        if (ti) ti.onkeydown = function (ev) { if (ev.key === "Enter") { ev.preventDefault(); if (tsb) tsb.click(); } };
+      })();
     }
     var t = $("capToggle"); if (t) t.style.display = "block";
     var pn = $("p2pCapPanel"); if (pn) pn.classList.toggle("on", !!S.on || !!S.note);
@@ -188,7 +218,7 @@
     el.textContent = "Canli altyazi · " + (NAME[myLang()] || myLang()) + (pl ? " → " + (NAME[pl] || pl) : "");
   }
   function segEl(s) {
-    var d = document.createElement("div"); d.className = "cap-seg";
+    var d = document.createElement("div"); d.className = "cap-seg" + (s.liked ? " cap-liked" : "");
     var w = document.createElement("div"); w.className = "cap-who";
     w.textContent = (s.who || "Katilimci") + " (" + (s.lang || "?") + ") · " + ts(s.at ? new Date(s.at) : new Date());
     var o = document.createElement("div"); o.className = "cap-src"; o.textContent = s.original || "";
@@ -202,7 +232,7 @@
     list.innerHTML = "";
     if (S.note) { var n = document.createElement("div"); n.className = "cap-note"; n.textContent = S.note; list.appendChild(n); }
     var from = 0;
-    for (var i = from; i < S.segs.length; i++) list.appendChild(segEl(S.segs[i]));
+    for (var i = from; i < S.segs.length; i++) { if (S.del && S.del[S.segs[i].id]) continue; var el = segEl(S.segs[i]); el.setAttribute("data-i", String(i)); list.appendChild(el); }
     Object.keys(S.interim).forEach(function (id) {
       var it = S.interim[id]; if (!it || !it.text) return;
       var d = document.createElement("div"); d.className = "cap-interim";
@@ -211,8 +241,39 @@
     if (S.autoScroll) list.scrollTop = list.scrollHeight;
     else if (S.unread > 0) { var j = $("p2pCapJump"); if (j) j.classList.add("on"); }
   }
+  function closeCapMenu() { var m = $("capLineMenu"); if (m) try { m.remove(); } catch (e) {} }
+  function showType(on) { var t = $("p2pCapType"); if (t) t.classList.toggle("on", !!on); }
+  function capLineMenu(idx, x, y) {
+    closeCapMenu();
+    var s = S.segs[idx]; if (!s) return;
+    var m = document.createElement("div"); m.id = "capLineMenu"; m.className = "cap-line-menu";
+    m.innerHTML = '<button type="button" data-clm="like">' + (s.liked ? "💔 Beğeniyi kaldır" : "👍 Beğen") + '</button>' +
+                  '<button type="button" data-clm="share">📤 Paylaş</button>' +
+                  '<button type="button" data-clm="del">🗑 Sil</button>';
+    m.style.left = Math.max(8, Math.min((window.innerWidth || 360) - 190, x || 12)) + "px";
+    m.style.top = Math.max(8, Math.min((window.innerHeight || 640) - 160, y || 80)) + "px";
+    document.body.appendChild(m);
+    m.addEventListener("click", function (ev) {
+      var b = ev.target.closest ? ev.target.closest("button[data-clm]") : null; if (!b) return;
+      ev.preventDefault(); ev.stopPropagation();
+      var a = b.getAttribute("data-clm"); closeCapMenu();
+      if (a === "like") { s.liked = !s.liked; render(); }
+      else if (a === "share") {
+        var txt = (s.who ? s.who + ": " : "") + (s.original || "") + (s.translated ? "\n→ " + s.translated : "");
+        try { if (navigator.share) navigator.share({ text: txt }).catch(function () {}); else if (navigator.clipboard) navigator.clipboard.writeText(txt); } catch (e) {}
+      }
+      else if (a === "del") { S.del[s.id] = 1; var k = S.segs.indexOf(s); if (k > -1) S.segs.splice(k, 1); render(); }
+    });
+    if (!window.__capLineDocClose) {
+      window.__capLineDocClose = true;
+      document.addEventListener("pointerdown", function (ev) {
+        try { var mm = $("capLineMenu"); if (!mm) return; if (ev.target.closest && ev.target.closest("#capLineMenu")) return; mm.remove(); } catch (e) {}
+      }, true);
+    }
+  }
   function addSeg(s) {
     if (!s || !s.original) return;
+    if (S.del && S.del[s.id]) return;
     var ex = null; for (var i = S.segs.length - 1; i >= Math.max(0, S.segs.length - 20); i--) if (S.segs[i].id === s.id) { ex = S.segs[i]; break; }
     if (ex) { Object.assign(ex, s); } else { S.segs.push(s); if (S.segs.length > MAXSEG) S.segs.splice(0, S.segs.length - MAXSEG); }
     delete S.interim[s.id];
@@ -308,18 +369,26 @@
   function startWeb() {
     if (!S.on) return;
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { S.note = "Bu cihazda ücretsiz konuşma tanıma desteklenmiyor."; render(); return; }
+    if (!SR) { S.note = "Tarayıcı konuşma tanıması bu cihazda yok. Aşağıdaki kutuya yazarak ekleyebilirsiniz (çeviri yine yapılır)."; showType(true); render(); return; }
     S.note = ""; var myTok = (W.tok = (W.tok || 0) + 1); W.want = true;
     try { if (W.rec) { W.rec.onend = null; W.rec.onerror = null; W.rec.onresult = null; W.rec.stop(); } } catch (e) {}
     var r = new SR(); r.lang = loc(myLang()); r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
     r.onresult = function (ev) {
       if (myTok !== W.tok || !S.on) return;
+      W.errs = 0;
       var interim = "", fin = "";
       for (var i = ev.resultIndex; i < ev.results.length; i++) { var res = ev.results[i]; if (res.isFinal) fin += res[0].transcript; else interim += res[0].transcript; }
       if (interim.trim()) { S.interim["local"] = { text: interim.trim(), who: "Sen" }; render(); }
       if (fin.trim()) { delete S.interim["local"]; handleFinal(fin.trim()); }
     };
-    r.onerror = function (e) { if (myTok !== W.tok) return; if (e.error === "not-allowed" || e.error === "service-not-allowed") { W.want = false; S.note = "Mikrofon izni verilmedi."; render(); } };
+    r.onerror = function (e) { if (myTok !== W.tok) return;
+      var er = (e && e.error) || "";
+      if (er === "not-allowed") { W.want = false; S.note = "Mikrofon izni verilmedi."; render(); return; }
+      if (er === "network" || er === "service-not-allowed" || er === "language-not-supported" || er === "audio-capture") {
+        W.errs = (W.errs || 0) + 1;
+        if (W.errs >= 2) { W.want = false; S.note = "Konuşma tanıma bu cihazda çalışmıyor (" + er + "). Aşağıdaki kutuya yazarak ekleyebilirsiniz."; showType(true); render(); }
+      }
+    };
     r.onend = function () { if (myTok !== W.tok) return; W.rec = null; if (!W.want || !S.on) return; setTimeout(function () { if (myTok === W.tok && W.want && S.on) { try { startWeb(); } catch (e) {} } }, 350); };
     try { r.start(); W.rec = r; } catch (e) {}
   }
@@ -350,7 +419,7 @@
       if (!ok) { return startWeb(); }
       S.note = "";
       var pn = $("p2pCapPause"); if (pn) pn.style.display = "none";
-      N.start({ lang: loc(myLang()) }).then(function () { S.nativeStarted = true; render(); }, function () { S.note = "Konuşma tanıma başlatılamadı."; render(); });
+      N.start({ lang: loc(myLang()) }).then(function () { S.nativeStarted = true; render(); }, function () { try { if (window.P2PSpeechCaptions) window.P2PSpeechCaptions.stop(); } catch (e) {} S.nativeStarted = false; startWeb(); });
     });
   }
   function bindNative() {
@@ -380,6 +449,7 @@
       if (code === "permission_denied") { S.note = "Mikrofon izni verilmedi."; stop(); render(); return; }
       if (code === "restart_limit") { S.note = "Altyazı duraklatıldı — Tekrar Başlat"; render(); var pn = $("p2pCapPause"); if (pn) pn.style.display = "inline-block"; return; }
       if (code === "network") { S.note = "Konuşma tanıma ağ hatası."; render(); }
+      if (code === "start_failed" || code === "recognizer_unavailable") { try { if (window.P2PSpeechCaptions) window.P2PSpeechCaptions.stop(); } catch (e) {} S.nativeStarted = false; startWeb(); }
     });
   }
 
@@ -391,7 +461,7 @@
     S.on = want;
     S.userClosed = !want;
     if (S.on) {
-      S.note = ""; S.autoScroll = true; S.unread = 0; S.seen = {}; S.lastInterimSent = {};
+      S.note = ""; S.autoScroll = true; S.unread = 0; S.seen = {}; S.lastInterimSent = {}; W.errs = 0; showType(false);
       startNative();
     } else {
       nativeStop(); S.interim = {}; S.note = ""; var pn = $("p2pCapPause"); if (pn) pn.style.display = "none";
@@ -465,7 +535,7 @@
       css(); hideOld(); ensureUi();
       var ov = visibleOverlay(); var vis = !!ov;
       if (vis && !wasVisible) {
-        S.sessionActive = true; S.segs = []; S.seq = 0; S.interim = {}; S.seen = {}; S.note = ""; S.autoScroll = true; S.unread = 0;
+        S.sessionActive = true; S.segs = []; S.seq = 0; S.interim = {}; S.seen = {}; S.note = ""; S.autoScroll = true; S.unread = 0; S.del = {};
         S.peerLang = ""; S.on = false; S.nativeStarted = false; S.userClosed = false;
         RT.ensure(); bindOnce();
         render();
