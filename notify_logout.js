@@ -31,10 +31,35 @@
   }
   window.P2PRefreshBadge = refreshBadge;
 
+
+  /* ---------- merkezi bildirim kapisi: arama her zaman; mesaj/medya/reaksiyon sadece sohbet ekrani kapaliyken ---------- */
+  function p2pTrPanelOpen() {
+    try {
+      var tf = document.getElementById("trFlow");
+      if (tf && tf.classList.contains("on")) return true;
+      var tfc = document.getElementById("trFlowCall");
+      if (tfc && !tfc.classList.contains("hidden") && (tfc.offsetWidth || tfc.offsetHeight || (tfc.getClientRects && tfc.getClientRects().length))) return true;
+    } catch (e) {}
+    return false;
+  }
+  window.__p2pNotifGate = function (kind, data) {
+    try {
+      var d = data || {};
+      var kd = String(d.kind || d.type || d.group_kind || "");
+      var isCall = String(kind || "").toLowerCase() === "call" || kd === "call" || /(^|[_:|])call($|[_:|])/i.test(kd) || !!d.call_room;
+      if (isCall) return true;
+      if (document.hidden) return true;
+      if (p2pTrPanelOpen()) return false;
+      if (window.__p2pChatScreenOpen && window.__p2pChatScreenOpen()) return false;
+      if (data && window.__p2pChatOpenFor && window.__p2pChatOpenFor(d)) return false;
+      return true;
+    } catch (e) { return true; }
+  };
+
   /* ---------- bildirim ---------- */
   async function notify(title, body, tag) {
     if (!notifyOn()) return false;
-    try { if (tag !== "call" && window.__p2pChatScreenOpen && window.__p2pChatScreenOpen()) return false; } catch (e) {}
+    try { if (tag !== "call" && window.__p2pNotifGate && !window.__p2pNotifGate("msg", {})) return false; } catch (e) {}
     try {
       if (window.NativeBridge && window.NativeBridge.notify) { window.NativeBridge.notify(title, body); return true; }
       if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications) {
@@ -53,7 +78,10 @@
     } catch (e) {}
     return false;
   }
-  window.P2PNotify = notify;
+  window.P2PNotify = function (title, body, tag) {
+    try { if (String(tag || "") !== "call" && window.__p2pNotifGate && !window.__p2pNotifGate("msg", {})) return Promise.resolve(false); } catch (e) {}
+    return notify(title, body, tag);
+  };
 
   /* ---------- sessiz mod ---------- */
   function applySilent() {
@@ -63,7 +91,7 @@
   }
   window.addEventListener("p2p-message", e => {
     const d = e.detail || {};
-    if ((window.__p2pChatMutedPush && window.__p2pChatMutedPush(d)) || (window.__p2pChatOpenFor && window.__p2pChatOpenFor(d)) || (window.__p2pChatScreenOpen && window.__p2pChatScreenOpen())) { refreshBadge(); return; }
+    if ((window.__p2pChatMutedPush && window.__p2pChatMutedPush(d)) || (window.__p2pChatOpenFor && window.__p2pChatOpenFor(d)) || (window.__p2pChatScreenOpen && window.__p2pChatScreenOpen()) || (window.__p2pNotifGate && !window.__p2pNotifGate("msg", d))) { refreshBadge(); return; }
     const _t = d.title || "Yeni mesaj", _b = d.body || "";
     if (window.P2PPushCevir) window.P2PPushCevir(_t, _b, function (tt, bb) { notify(tt || _t, bb || _b, d.tag); refreshBadge(); });
     else { notify(_t, _b, d.tag); refreshBadge(); }

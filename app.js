@@ -2299,8 +2299,8 @@ window.__mkRec = window.__mkRec || function (stream) {
     delete S.inc[d.tid];
     pushMsg(cid, { id: m.mid || uid(), me: false, type: "file", name: m.name, size: m.size, mime: m.mime, fileId: fid, mediaPath: m.mediaPath || "",
       ts: Date.now(), senderName: m.gid ? (contacts[rid] ? contacts[rid].nick : rid) : "", reply: m.reply || null });
-    if (!isChatMuted(cid)) SND.msg(P.sounds && P.sounds.msg);
-    toast(T("recvFile") + ": " + m.name, "ok");
+    if (S.activeChat !== cid && !isChatMuted(cid)) SND.msg(P.sounds && P.sounds.msg);
+    if (S.activeChat !== cid) toast(T("recvFile") + ": " + m.name, "ok");
     if (S.activeChat === cid) renderMessages();
   }
 

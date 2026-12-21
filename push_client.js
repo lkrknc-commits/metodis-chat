@@ -304,6 +304,7 @@
     return sembol + " " + (t || "Metodis Chat");
   }
   function yerelBildirim(title, body, extra) {
+    try { if (window.__p2pNotifGate && !window.__p2pNotifGate("push", extra || {})) return Promise.resolve(false); } catch (e) {}
     return kanalOnar().then(function (ok) {
       var id = crypto.getRandomValues(new Uint32Array(1))[0] % 2147483646 + 1;
       var n = { id: id, title: title || "Metodis Chat", body: body || "", autoCancel: true };
