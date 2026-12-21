@@ -603,12 +603,18 @@
   window.__p2pAvailLoaded = true;
 
   var C = { available: "#22c55e", busy: "#eab308", occupied: "#f97316",
-            dnd: "#ef4444", bg: "#f59e0b", off: "#9ca3af" };
+            dnd: "#ef4444", bg: "#ef4444", off: "#9ca3af" };
   var NAMES = { available: "Müsait", busy: "Yoğun", occupied: "Meşgul", dnd: "Rahatsız Etmeyin" };
   var OFF_MS = 90000;
 
   function rpc(fn, args) {
     try { if (window.P2PCloud && typeof P2PCloud.rpc === "function") return P2PCloud.rpc(fn, args); } catch (e) {}
+    try {
+      if (window.P2PCloud && typeof P2PCloud.client === "function") {
+        var c = P2PCloud.client();
+        if (c && typeof c.rpc === "function") return c.rpc(fn, args);
+      }
+    } catch (e) {}
     return Promise.resolve(null);
   }
   function prof() { try { return JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}; } catch (e) { return {}; } }
@@ -1284,7 +1290,7 @@
   };
   window.__p2pAutoState = function () {
     if (inCall()) return { avail: "dnd", bg: false, color: "#ef4444", label: "Görüşmede" };
-    if (document.visibilityState === "hidden") return { avail: "available", bg: true, color: "#f59e0b", label: "Arka planda" };
+    if (document.visibilityState === "hidden") return { avail: "available", bg: true, color: "#ef4444", label: "Arka planda" };
     if (navigator.onLine === false) return { avail: "available", bg: false, color: "#9ca3af", label: "Çevrimdışı" };
     if (typing()) return { avail: "busy", bg: false, color: "#eab308", label: "Yazıyor" };
     return { avail: "available", bg: false, color: "#22c55e", label: "Çevrimiçi" };
