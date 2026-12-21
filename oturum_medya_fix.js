@@ -99,19 +99,76 @@
     }
   }
 
-  /* indirme dugmesi: href yoksa medyayi cek, sonra indir */
+  /* ---- 3) APK (Capacitor) icinde indirme: Downloader eklentisi / Filesystem ---- */
+  function capNative() { try { return !!(G.Capacitor && G.Capacitor.isNativePlatform && G.Capacitor.isNativePlatform()); } catch (e) { return false; } }
+  function capPlugin(n) { try { return (G.Capacitor && G.Capacitor.Plugins && G.Capacitor.Plugins[n]) || null; } catch (e) { return null; } }
+  function isHttp(u) { return /^https?:\/\//i.test(String(u || "")); }
+  function safeName(n) { n = String(n || "").trim() || "dosya"; return n.replace(/[\\/:*?"<>|]/g, "_").slice(0, 120); }
+  function blobB64(blob) {
+    return new Promise(function (res, rej) {
+      try {
+        var fr = new FileReader();
+        fr.onload = function () { var s = String(fr.result || ""); var i = s.indexOf(","); res(i >= 0 ? s.slice(i + 1) : s); };
+        fr.onerror = function () { rej(new Error("okunamadi")); };
+        fr.readAsDataURL(blob);
+      } catch (e) { rej(e); }
+    });
+  }
+  /* APK icinde kaydet: once DownloadManager (https URL), olmazsa base64 ile cihaza yaz */
+  function saveNative(url, blob, name) {
+    name = safeName(name);
+    var D = capPlugin("Downloader"), F = capPlugin("Filesystem");
+    if (D && typeof D.download === "function" && isHttp(url)) {
+      return Promise.resolve(D.download({ url: url, name: name })).then(function () { return "downloader"; }).catch(function () { return ""; });
+    }
+    if (D && typeof D.saveBase64 === "function" && blob && blob.size) {
+      return blobB64(blob).then(function (b64) { return D.saveBase64({ data: b64, name: name }); }).then(function () { return "downloader"; }).catch(function () { return ""; });
+    }
+    if (F && typeof F.writeFile === "function" && blob && blob.size) {
+      return blobB64(blob).then(function (b64) {
+        return F.writeFile({ path: name, data: b64, directory: "DOCUMENTS", recursive: true });
+      }).then(function () { return "filesystem"; }).catch(function () { return ""; });
+    }
+    return Promise.resolve("");
+  }
+
+  /* indirme dugmesi: APK'da yerel indirme, tarayicida eskisi gibi */
   function bindDl() {
     if (G.__omDlBound) return; G.__omDlBound = true;
     document.addEventListener("click", function (ev) {
       var a = ev.target && ev.target.closest ? ev.target.closest(".dl-btn") : null;
       if (!a) return;
       var href = a.getAttribute("href") || "";
+      var mp = a.getAttribute("data-mp") || "";
+      var name = a.getAttribute("download") || "dosya";
+
+      if (capNative() && (capPlugin("Downloader") || capPlugin("Filesystem"))) {
+        ev.preventDefault(); ev.stopPropagation();
+        (async function () {
+          var url = "";
+          if (mp && G.P2PCloud && typeof G.P2PCloud.chatMediaUrl === "function") {
+            try { url = await G.P2PCloud.chatMediaUrl(mp); } catch (e) { url = ""; }
+          }
+          if (!isHttp(url) && isHttp(href)) url = href;
+          var blob = null;
+          if (!(capPlugin("Downloader") && isHttp(url))) {
+            try {
+              var src = URLMAP[mp] || (href.indexOf("blob:") === 0 ? href : "");
+              if (!src && mp) src = await fetchMedia(mp);
+              if (src) { var rr = await fetch(src); if (rr && rr.ok) blob = await rr.blob(); }
+            } catch (e) { blob = null; }
+          }
+          var how = await saveNative(url, blob, name);
+          if (!how) { try { alert("Dosya indirilemedi."); } catch (e) {} }
+        })();
+        return;
+      }
+
       if (href) return;
-      var mp = a.getAttribute("data-mp") || ""; if (!mp) return;
+      if (!mp) return;
       ev.preventDefault(); ev.stopPropagation();
       fetchMedia(mp).then(function (u) {
         if (!u) { try { alert("Dosya bulunamadi veya silinmis."); } catch (e) {} return; }
-        var name = a.getAttribute("download") || "dosya";
         var tmp = document.createElement("a");
         tmp.href = u; tmp.download = name; document.body.appendChild(tmp); tmp.click(); tmp.remove();
         a.setAttribute("href", u);

@@ -1074,6 +1074,36 @@ jobs:
           PY
 
 
+      - name: Dosya indirme eklentisi ekle (APK indirilenler)
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          src = pathlib.Path("plugins/android/DownloaderPlugin.java")
+          base = pathlib.Path("apk-hazir/android/app/src/main/java/com/metodis/chat")
+          base.mkdir(parents=True, exist_ok=True)
+          (base / "DownloaderPlugin.java").write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+          ma = base / "MainActivity.java"
+          if ma.exists():
+              x = ma.read_text(encoding="utf-8")
+              if "DownloaderPlugin" not in x:
+                  if "registerPlugin(SpeechCaptionsPlugin.class);" in x:
+                      x = x.replace("registerPlugin(SpeechCaptionsPlugin.class);", "registerPlugin(SpeechCaptionsPlugin.class);\n        registerPlugin(DownloaderPlugin.class);", 1)
+                  elif "registerPlugin(PhoneIdentityPlugin.class);" in x:
+                      x = x.replace("registerPlugin(PhoneIdentityPlugin.class);", "registerPlugin(PhoneIdentityPlugin.class);\n        registerPlugin(DownloaderPlugin.class);", 1)
+                  elif "registerPlugin(AppUpdaterPlugin.class);" in x:
+                      x = x.replace("registerPlugin(AppUpdaterPlugin.class);", "registerPlugin(AppUpdaterPlugin.class);\n        registerPlugin(DownloaderPlugin.class);", 1)
+                  else:
+                      x = x.replace("super.onCreate(savedInstanceState);", "registerPlugin(DownloaderPlugin.class);\n        super.onCreate(savedInstanceState);", 1)
+                  ma.write_text(x, encoding="utf-8")
+          mp = pathlib.Path("apk-hazir/android/app/src/main/AndroidManifest.xml")
+          m = mp.read_text(encoding="utf-8")
+          if "WRITE_EXTERNAL_STORAGE" not in m:
+              perm = '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />'
+              m = m.replace("<application", "    " + perm + "\n    <application", 1)
+              mp.write_text(m, encoding="utf-8")
+          print("Downloader:", (base / "DownloaderPlugin.java").exists(), "| MainActivity:", "DownloaderPlugin" in ma.read_text(encoding="utf-8") if ma.exists() else False, "| izin:", "WRITE_EXTERNAL_STORAGE" in m)
+          PY
+
       - name: APK derle
         working-directory: apk-hazir/android
         run: ./gradlew assembleRelease --no-daemon --stacktrace
