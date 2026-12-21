@@ -26,7 +26,14 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
-import java.io.FileOutputStream;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+
+import java.io.FileDescriptor;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -43,58 +50,69 @@ public class SpeechCaptionsPlugin extends Plugin {
     private boolean stoppedByUser = false;
     private boolean onDevice = false;
     private boolean usePcm = false;
-    private boolean pcmTried = false;
     private int consecutiveErrors = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable restartTask;
 
-    /* PCM kaynagi (Android 13+ EXTRA_AUDIO_SOURCE) */
-    private ParcelFileDescriptor pcmRead;
-    private ParcelFileDescriptor pcmWrite;
-    private AudioRecord audioRecord;
-    private Thread pcmThread;
-    private volatile boolean pcmRunning = false;
+    // State and all SpeechRecognizer calls belong to the main looper.
+    private static final int MAX_ERRORS = 5;
+    private final ThreadPoolExecutor pcmExecutor = new ThreadPoolExecutor(
+            1, 1, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(1));
+    private PcmCapture pcm;
+    private PluginCall pendingStart;
+    private boolean permissionPending;
+    private Runnable supportTimeout;
+    private int generation;
+    private boolean destroyed;
 
     @PluginMethod
     public void isAvailable(PluginCall call) {
-        boolean ok = false;
-        try { ok = SpeechRecognizer.isRecognitionAvailable(getContext()); } catch (Exception e) { ok = false; }
-        JSObject r = new JSObject();
-        r.put("available", ok);
-        r.put("onDeviceSupported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S);
-        r.put("pcmSupported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU);
-        call.resolve(r);
+        handler.post(() -> {
+            boolean ok = false;
+            try { ok = !destroyed && SpeechRecognizer.isRecognitionAvailable(getContext()); }
+            catch (Exception e) { Log.w(TAG, "availability", e); }
+            JSObject r = new JSObject();
+            r.put("available", ok);
+            r.put("onDeviceSupported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S);
+            r.put("pcmSupported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU);
+            call.resolve(r);
+        });
     }
 
     @PluginMethod
     public void start(PluginCall call) {
-        String lang = call.getString("lang", "tr-TR");
-        boolean wantPcm = true;
-        try { Boolean b = call.getBoolean("pcm", true); wantPcm = (b != null) && b.booleanValue(); } catch (Exception e) { wantPcm = true; }
-        if (getPermissionState("microphone") != PermissionState.GRANTED) {
-            requestPermissionForAlias("microphone", call, "micPermCallback");
-            return;
-        }
-        startNow(call, lang, wantPcm);
+        handler.post(() -> {
+            if (destroyed) { call.reject("plugin destroyed"); return; }
+            stopInternal(false);
+            pendingStart = call;
+            try {
+                if (getPermissionState("microphone") != PermissionState.GRANTED) {
+                    permissionPending = true;
+                    requestPermissionForAlias("microphone", call, "micPermCallback");
+                } else {
+                    startNow(call);
+                }
+            } catch (Exception e) { fail("start_failed", e); }
+        });
     }
 
     @PermissionCallback
     private void micPermCallback(PluginCall call) {
-        if (getPermissionState("microphone") == PermissionState.GRANTED) {
-            boolean wantPcm = true;
-            try { Boolean b = call.getBoolean("pcm", true); wantPcm = (b != null) && b.booleanValue(); } catch (Exception e) { wantPcm = true; }
-            startNow(call, call.getString("lang", "tr-TR"), wantPcm);
-        } else {
-            emitError("permission_denied");
-            call.reject("microphone permission denied");
-        }
+        handler.post(() -> {
+            if (pendingStart != call || destroyed) return;
+            permissionPending = false;
+            try {
+                if (getPermissionState("microphone") == PermissionState.GRANTED) startNow(call);
+                else fail("permission_denied", null);
+            } catch (Exception e) { fail("start_failed", e); }
+        });
     }
 
-    private void startNow(final PluginCall call, String lang, boolean wantPcm) {
+    private void startNow(PluginCall call) {
         try {
-            stopInternal(false);
             stoppedByUser = false;
             consecutiveErrors = 0;
+            final String lang = call.getString("lang", "tr-TR");
             final String locale = (lang == null || lang.isEmpty()) ? "tr-TR" : lang;
             recIntent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             recIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
@@ -102,45 +120,34 @@ public class SpeechCaptionsPlugin extends Plugin {
             recIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, locale);
             recIntent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
             recIntent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-            try { recIntent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true); } catch (Exception e) {}
-            try {
-                recIntent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L);
-                recIntent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1000L);
-            } catch (Exception e) {}
+            recIntent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L);
+            recIntent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1000L);
             recognizer = createRecognizer();
-            if (recognizer == null) { emitError("recognizer_unavailable"); call.reject("recognizer unavailable"); return; }
+            if (recognizer == null) { fail("recognizer_unavailable", null); return; }
+            recIntent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, onDevice);
             running = true;
-            usePcm = wantPcm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU;
-            pcmTried = false;
-            call.setKeepAlive(true);
-            maybeCheckLangPack(locale, new Runnable() {
-                @Override public void run() {
-                    try {
-                        if (!running || stoppedByUser) { return; }
-                        if (recognizer == null) { call.setKeepAlive(false); emitError("recognizer_unavailable"); call.reject("recognizer unavailable"); return; }
-                        recognizer.setRecognitionListener(listener);
-                        if (usePcm) {
-                            if (!openPcm()) { usePcm = false; clearPcmExtras(); }
-                            pcmTried = true;
-                        }
-                        emitState("listening");
-                        recognizer.startListening(recIntent);
-                        JSObject r = new JSObject(); r.put("started", true); r.put("pcm", usePcm);
-                        call.setKeepAlive(false);
-                        call.resolve(r);
-                    } catch (Exception e) {
-                        Log.e(TAG, "begin: " + e.getMessage());
-                        call.setKeepAlive(false);
-                        emitError("start_failed");
-                        call.reject("start failed: " + e.getMessage());
-                    }
-                }
+            usePcm = !Boolean.FALSE.equals(call.getBoolean("pcm", true))
+                    && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU;
+            final int session = generation;
+            maybeCheckLangPack(locale, session, () -> {
+                if (session != generation || pendingStart != call || !running) return;
+                try {
+                    if (recognizer == null) { fail("recognizer_unavailable", null); return; }
+                    listen();
+                    pendingStart = null;
+                    JSObject r = new JSObject(); r.put("started", true); r.put("pcm", usePcm);
+                    call.resolve(r);
+                } catch (Exception e) { fail("start_failed", e); }
             });
-        } catch (Exception e) {
-            Log.e(TAG, "start: " + e.getMessage());
-            emitError("start_failed");
-            call.reject("start failed: " + e.getMessage());
-        }
+        } catch (Exception e) { fail("start_failed", e); }
+    }
+
+    private void listen() {
+        final SpeechRecognizer engine = recognizer;
+        engine.setRecognitionListener(makeListener(generation, engine));
+        if (usePcm && !openPcm()) usePcm = false;
+        engine.startListening(recIntent);
+        emitState("listening");
     }
 
     private SpeechRecognizer createRecognizer() {
@@ -155,112 +162,137 @@ public class SpeechCaptionsPlugin extends Plugin {
         return SpeechRecognizer.createSpeechRecognizer(ctx);
     }
 
-    /* Android 13+: on-device dil paketi var mi? Yoksa indirmeyi tetikle ve cevrimici tanimaya dus. */
-    private void maybeCheckLangPack(final String locale, final Runnable onReady) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !onDevice || recognizer == null) { onReady.run(); return; }
-        final boolean[] done = { false };
-        final Runnable finish = new Runnable() {
-            @Override public void run() {
-                if (done[0]) return;
-                done[0] = true;
-                onReady.run();
-            }
+    /* Ignore support/model callbacks from an earlier session or after the timeout. */
+    private void maybeCheckLangPack(String locale, int session, Runnable onReady) {
+        final SpeechRecognizer candidate = recognizer;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !onDevice || candidate == null) {
+            onReady.run(); return;
+        }
+        final Runnable finish = () -> {
+            if (generation != session || supportTimeout == null) return;
+            handler.removeCallbacks(supportTimeout);
+            supportTimeout = null;
+            onReady.run();
         };
+        supportTimeout = finish;
+        handler.postDelayed(finish, 1500);
         try {
-            java.util.concurrent.Executor ex = new java.util.concurrent.Executor() {
-                @Override public void execute(Runnable r) { handler.post(r); }
-            };
-            recognizer.checkRecognitionSupport(recIntent, ex, new RecognitionSupportCallback() {
+            candidate.checkRecognitionSupport(recIntent, handler::post, new RecognitionSupportCallback() {
                 @Override public void onSupportResult(RecognitionSupport support) {
-                    boolean have = false;
-                    try {
-                        List<String> ins = support.getInstalledOnDeviceLanguages();
-                        if (ins != null) {
-                            for (String s : ins) { if (s != null && s.equalsIgnoreCase(locale)) { have = true; break; } }
-                        }
-                    } catch (Exception e) {}
+                    if (generation != session || supportTimeout != finish || recognizer != candidate) return;
+                    List<String> ins = support.getInstalledOnDeviceLanguages();
+                    boolean have = ins != null && ins.stream().anyMatch(locale::equalsIgnoreCase);
                     if (!have) {
-                        try { recognizer.triggerModelDownload(recIntent); } catch (Exception e) {}
-                        try { recognizer.cancel(); recognizer.destroy(); } catch (Exception e) {}
-                        onDevice = false;
-                        try {
-                            recognizer = SpeechRecognizer.createSpeechRecognizer(getContext());
-                            recognizer.setRecognitionListener(listener);
-                        } catch (Exception e) { recognizer = null; }
+                        try { candidate.triggerModelDownload(recIntent); } catch (Exception e) { Log.w(TAG, "model download", e); }
+                        try { switchToDefaultRecognizer(); }
+                        catch (Exception e) { fail("start_failed", e); return; }
                     }
                     finish.run();
                 }
                 @Override public void onError(int error) { finish.run(); }
             });
-            handler.postDelayed(finish, 1500);
-        } catch (Exception e) {
-            finish.run();
+        } catch (Exception e) { finish.run(); }
+    }
+
+    private void switchToDefaultRecognizer() {
+        destroyRecognizer();
+        onDevice = false;
+        recIntent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false);
+        recognizer = SpeechRecognizer.createSpeechRecognizer(getContext());
+    }
+
+    /* The worker owns the writer and AudioRecord. The UI never joins this worker. */
+    private final class PcmCapture implements Runnable {
+        final ParcelFileDescriptor input, output;
+        volatile boolean cancelled;
+
+        PcmCapture(ParcelFileDescriptor[] pipe) { input = pipe[0]; output = pipe[1]; }
+
+        @Override public void run() {
+            AudioRecord record = null;
+            try {
+                if (cancelled) return;
+                FileDescriptor fd = output.getFileDescriptor();
+                Os.fcntlInt(fd, OsConstants.F_SETFL, OsConstants.O_NONBLOCK);
+                int size = AudioRecord.getMinBufferSize(PCM_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+                record = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, PCM_RATE,
+                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(size * 2, 8192));
+                if (cancelled) return;
+                if (record.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("PCM unavailable");
+                record.startRecording();
+                if (record.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException("PCM not recording");
+                byte[] buf = new byte[1024];
+                while (!cancelled) {
+                    int n = record.read(buf, 0, buf.length, AudioRecord.READ_NON_BLOCKING);
+                    if (n < 0) throw new IllegalStateException("PCM read " + n);
+                    if (n == 0) { Thread.sleep(10); continue; }
+                    for (int off = 0; off < n && !cancelled;) {
+                        try {
+                            int written = Os.write(fd, buf, off, n - off);
+                            if (written == 0) Thread.sleep(10);
+                            off += written;
+                        } catch (ErrnoException e) {
+                            if (e.errno != OsConstants.EAGAIN && e.errno != OsConstants.EINTR) throw e;
+                            Thread.sleep(10);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                if (!cancelled) handler.post(() -> {
+                    if (pcm == this && running) {
+                        Log.w(TAG, "PCM capture", e);
+                        usePcm = false;
+                        stopPcm();
+                        try {
+                            // Recreate before fallback; no listening session overlaps the failed one.
+                            switchToDefaultRecognizer();
+                            scheduleRestart(350);
+                        } catch (Exception ex) { fail("start_failed", ex); }
+                    }
+                });
+            } finally {
+                closePipe(output);
+                if (record != null) {
+                    try { record.stop(); } catch (Exception ignored) {}
+                    try { record.release(); } catch (Exception ignored) {}
+                }
+            }
         }
     }
 
-    /* ---- PCM besleme (Android 13+) ---- */
+    private static void closePipe(ParcelFileDescriptor fd) {
+        try { fd.close(); } catch (Exception ignored) {}
+    }
+
     private boolean openPcm() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || recIntent == null) return false;
+        stopPcm();
+        PcmCapture capture = null;
         try {
-            stopPcm();
-            ParcelFileDescriptor[] fds = ParcelFileDescriptor.createPipe();
-            pcmRead = fds[0];
-            pcmWrite = fds[1];
-            recIntent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pcmRead);
+            capture = new PcmCapture(ParcelFileDescriptor.createPipe());
+            recIntent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, capture.input);
             recIntent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1);
             recIntent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT);
             recIntent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, PCM_RATE);
-            int minBuf = AudioRecord.getMinBufferSize(PCM_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-            if (minBuf <= 0) minBuf = 4096;
-            audioRecord = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, PCM_RATE,
-                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(minBuf * 2, 8192));
-            if (audioRecord.getState() != AudioRecord.STATE_INITIALIZED) {
-                try { audioRecord.release(); } catch (Exception e) {}
-                audioRecord = null;
-                stopPcm();
-                return false;
-            }
-            audioRecord.startRecording();
-            pcmRunning = true;
-            final ParcelFileDescriptor wfd = pcmWrite;
-            final AudioRecord ar = audioRecord;
-            pcmThread = new Thread(new Runnable() {
-                @Override public void run() {
-                    byte[] buf = new byte[1024];
-                    FileOutputStream out = null;
-                    try {
-                        out = new FileOutputStream(wfd.getFileDescriptor());
-                        while (pcmRunning) {
-                            int n = ar.read(buf, 0, buf.length);
-                            if (n > 0) out.write(buf, 0, n);
-                        }
-                        out.flush();
-                    } catch (Exception e) {
-                        Log.w(TAG, "pcm okuma: " + e.getMessage());
-                    } finally {
-                        try { if (out != null) out.close(); } catch (Exception e) {}
-                    }
-                }
-            }, "capPcm");
-            pcmThread.start();
+            pcm = capture;
+            pcmExecutor.execute(capture);
             return true;
         } catch (Exception e) {
-            Log.w(TAG, "openPcm: " + e.getMessage());
             stopPcm();
+            if (capture != null) { closePipe(capture.input); closePipe(capture.output); }
+            Log.w(TAG, "openPcm", e);
             return false;
         }
     }
 
     private void stopPcm() {
-        pcmRunning = false;
-        try { if (audioRecord != null) { try { audioRecord.stop(); } catch (Exception e) {} audioRecord.release(); } } catch (Exception e) {}
-        audioRecord = null;
-        try { if (pcmThread != null) pcmThread.join(300); } catch (Exception e) {}
-        pcmThread = null;
-        try { if (pcmWrite != null) pcmWrite.close(); } catch (Exception e) {}
-        try { if (pcmRead != null) pcmRead.close(); } catch (Exception e) {}
-        pcmWrite = null;
-        pcmRead = null;
+        PcmCapture capture = pcm;
+        pcm = null;
+        if (capture != null) {
+            capture.cancelled = true;
+            closePipe(capture.input);
+            if (pcmExecutor.remove(capture)) closePipe(capture.output);
+        }
+        clearPcmExtras();
     }
 
     private void clearPcmExtras() {
@@ -272,73 +304,71 @@ public class SpeechCaptionsPlugin extends Plugin {
         } catch (Exception e) {}
     }
 
-    private final RecognitionListener listener = new RecognitionListener() {
-        @Override public void onReadyForSpeech(android.os.Bundle params) {}
-        @Override public void onBeginningOfSpeech() {}
-        @Override public void onRmsChanged(float rmsdB) {}
-        @Override public void onBufferReceived(byte[] buffer) {}
-        @Override public void onEndOfSpeech() {}
-        @Override public void onEvent(int eventType, android.os.Bundle params) {}
+    private RecognitionListener activeListener;
 
-        @Override public void onPartialResults(android.os.Bundle partialResults) {
-            if (stoppedByUser) return;
-            String txt = firstResult(partialResults);
-            if (txt != null && !txt.isEmpty()) {
-                JSObject o = new JSObject(); o.put("text", txt); notifyListeners("onPartial", o);
+    private RecognitionListener makeListener(int session, SpeechRecognizer engine) {
+        RecognitionListener listener = new RecognitionListener() {
+            private boolean current() {
+                return generation == session && running && !stoppedByUser
+                        && recognizer == engine && activeListener == this;
             }
-        }
+            @Override public void onReadyForSpeech(android.os.Bundle params) {}
+            @Override public void onBeginningOfSpeech() {}
+            @Override public void onRmsChanged(float rmsdB) {}
+            @Override public void onBufferReceived(byte[] buffer) {}
+            @Override public void onEndOfSpeech() {}
+            @Override public void onEvent(int eventType, android.os.Bundle params) {}
 
-        @Override public void onResults(android.os.Bundle results) {
-            if (stoppedByUser) return;
-            consecutiveErrors = 0;
-            stopPcm();
-            String txt = firstResult(results);
-            if (txt != null && !txt.isEmpty()) {
-                JSObject o = new JSObject(); o.put("text", txt); notifyListeners("onFinal", o);
+            @Override public void onPartialResults(android.os.Bundle results) {
+                if (!current()) return;
+                String txt = firstResult(results);
+                if (txt != null && !txt.isEmpty()) {
+                    JSObject o = new JSObject(); o.put("text", txt); notifyListeners("onPartial", o);
+                }
             }
-            scheduleRestart(220);
-        }
 
-        @Override public void onError(int error) {
-            if (stoppedByUser) return;
-            if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                stopPcm(); scheduleRestart(180); return;
-            }
-            if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) { stopPcm(); scheduleRestart(500); return; }
-            if (usePcm && pcmTried && (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_AUDIO)) {
-                /* PCM kaynagi desteklenmiyor: standart tanimaya bir kez dus */
-                usePcm = false; pcmTried = false; stopPcm(); clearPcmExtras();
-                scheduleRestart(200); return;
-            }
-            if (error == SpeechRecognizer.ERROR_CLIENT) {
-                emitError("client"); finishStop(); return;
-            }
-            if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-                emitError("permission_denied"); finishStop(); return;
-            }
-            if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
-                emitError("network"); finishStop(); return;
-            }
-            if (onDevice && (error == 12 || error == 13)) {
-                /* dil paketi yok / desteklenmiyor: normal tanimaya dus */
-                onDevice = false;
+            @Override public void onResults(android.os.Bundle results) {
+                if (!current()) return;
+                activeListener = null;
+                consecutiveErrors = 0;
                 stopPcm();
-                try { if (recognizer != null) { recognizer.cancel(); recognizer.destroy(); } } catch (Exception e) {}
-                try { recognizer = SpeechRecognizer.createSpeechRecognizer(getContext()); recognizer.setRecognitionListener(this); } catch (Exception e) { recognizer = null; }
-                scheduleRestart(200); return;
+                String txt = firstResult(results);
+                if (txt != null && !txt.isEmpty()) {
+                    JSObject o = new JSObject(); o.put("text", txt); notifyListeners("onFinal", o);
+                }
+                scheduleRestart(220);
             }
-            consecutiveErrors++;
-            if (consecutiveErrors >= 5) {
-                emitError("restart_limit");
-                running = false;
+
+            @Override public void onError(int error) {
+                if (!current()) return;
+                activeListener = null;
                 stopPcm();
-                emitState("paused");
-                return;
+                if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                    consecutiveErrors = 0;
+                    scheduleRestart(300); return;
+                }
+                if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { fail("permission_denied", null); return; }
+                if (usePcm && (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_AUDIO
+                        || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY)) {
+                    usePcm = false;
+                    scheduleRestart(350); return;
+                }
+                if (onDevice && (error == 12 || error == 13)) {
+                    try { switchToDefaultRecognizer(); scheduleRestart(350); }
+                    catch (Exception e) { fail("start_failed", e); }
+                    return;
+                }
+                if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_AUDIO
+                        || error == 12 || error == 13) { fail("start_failed", null); return; }
+                if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
+                    fail("network", null); return;
+                }
+                retry();
             }
-            stopPcm();
-            scheduleRestart(320);
-        }
-    };
+        };
+        activeListener = listener;
+        return listener;
+    }
 
     private String firstResult(android.os.Bundle b) {
         if (b == null) return null;
@@ -347,53 +377,77 @@ public class SpeechCaptionsPlugin extends Plugin {
         return list.get(0);
     }
 
+    private void retry() {
+        if (++consecutiveErrors >= MAX_ERRORS) {
+            fail("restart_limit", null);
+        } else {
+            scheduleRestart(400L * consecutiveErrors);
+        }
+    }
+
     private void scheduleRestart(long ms) {
         if (stoppedByUser || !running) return;
-        try { if (restartTask != null) handler.removeCallbacks(restartTask); } catch (Exception e) {}
-        restartTask = new Runnable() {
-            @Override public void run() {
-                if (stoppedByUser || !running || recognizer == null || recIntent == null) return;
-                try {
-                    emitState("restarting");
-                    if (usePcm) {
-                        if (!openPcm()) { usePcm = false; clearPcmExtras(); }
-                        pcmTried = true;
-                    }
-                    recognizer.startListening(recIntent);
-                    emitState("listening");
-                } catch (Exception e) {
-                    Log.w(TAG, "restart: " + e.getMessage());
-                    scheduleRestart(400);
-                }
+        if (restartTask != null) handler.removeCallbacks(restartTask);
+        final int session = generation;
+        restartTask = () -> {
+            if (session != generation || stoppedByUser || !running) return;
+            restartTask = null;
+            if (recognizer == null || recIntent == null) { fail("recognizer_unavailable", null); return; }
+            try {
+                emitState("restarting");
+                listen();
+            } catch (Exception e) {
+                Log.w(TAG, "restart", e);
+                activeListener = null;
+                stopPcm();
+                retry();
             }
         };
         handler.postDelayed(restartTask, ms);
     }
 
-    private void finishStop() {
-        running = false;
-        stoppedByUser = true;
-        try { if (restartTask != null) handler.removeCallbacks(restartTask); } catch (Exception e) {}
-        stopPcm();
-        try { if (recognizer != null) { recognizer.stopListening(); recognizer.cancel(); recognizer.destroy(); } } catch (Exception e) {}
+    private void destroyRecognizer() {
+        activeListener = null;
+        SpeechRecognizer engine = recognizer;
         recognizer = null;
-        emitState("stopped");
+        if (engine == null) return;
+        try { engine.cancel(); } catch (Exception e) { Log.w(TAG, "cancel", e); }
+        try { engine.destroy(); } catch (Exception e) { Log.w(TAG, "destroy", e); }
+    }
+
+    private void fail(String code, Exception error) {
+        if (error != null) Log.w(TAG, code, error);
+        PluginCall call = pendingStart;
+        pendingStart = null;
+        stopInternal(false);
+        emitState("restart_limit".equals(code) ? "paused" : "stopped");
+        emitError(code);
+        if (call != null) call.reject(code);
     }
 
     private void stopInternal(boolean emit) {
+        ++generation;
+        permissionPending = false;
         stoppedByUser = true;
         running = false;
-        try { if (restartTask != null) handler.removeCallbacks(restartTask); } catch (Exception e) {}
+        if (restartTask != null) handler.removeCallbacks(restartTask);
+        if (supportTimeout != null) handler.removeCallbacks(supportTimeout);
+        restartTask = supportTimeout = null;
+        PluginCall call = pendingStart;
+        pendingStart = null;
         stopPcm();
-        try { if (recognizer != null) { recognizer.stopListening(); recognizer.cancel(); recognizer.destroy(); } } catch (Exception e) {}
-        recognizer = null;
+        destroyRecognizer();
+        recIntent = null;
+        if (call != null) call.reject("start cancelled");
         if (emit) emitState("stopped");
     }
 
     @PluginMethod
     public void stop(PluginCall call) {
-        try { stopInternal(true); JSObject r = new JSObject(); r.put("stopped", true); call.resolve(r); }
-        catch (Exception e) { call.reject("stop: " + e.getMessage()); }
+        handler.post(() -> {
+            stopInternal(true);
+            JSObject r = new JSObject(); r.put("stopped", true); call.resolve(r);
+        });
     }
 
     private void emitState(String state) {
@@ -405,13 +459,21 @@ public class SpeechCaptionsPlugin extends Plugin {
 
     @Override
     protected void handleOnPause() {
-        try { stopInternal(true); } catch (Exception e) {}
+        if (!permissionPending) stopInternal(true);
         super.handleOnPause();
     }
 
     @Override
+    protected void handleOnStop() {
+        if (permissionPending || running) stopInternal(true);
+        super.handleOnStop();
+    }
+
+    @Override
     protected void handleOnDestroy() {
-        try { stopInternal(false); } catch (Exception e) {}
+        destroyed = true;
+        stopInternal(false);
+        pcmExecutor.shutdown();
         super.handleOnDestroy();
     }
 }
