@@ -115,6 +115,7 @@
   function profile() { try { return JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}; } catch (e) { return {}; } }
   function myName() { var p = profile(); return p.nick || p.fullName || p.full_name || "Katılımcı"; }
   function myLang() {
+    try { var pj0 = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}; var pl0 = String(pj0.lang || pj0.profLang || pj0.language || pj0.dil || "").slice(0, 2).toLowerCase(); if (pl0 && NAME[pl0]) return pl0; } catch (e) {}
     try { var s = String(localStorage.getItem("p2p_lang") || "").slice(0, 2).toLowerCase(); if (NAME[s]) return s; } catch (e) {}
     try { if (window.I18N && typeof window.I18N.getLang === "function") { var l = String(window.I18N.getLang() || "").slice(0, 2).toLowerCase(); if (NAME[l]) return l; } } catch (e) {}
     try { var p = profile(); var pl = String(p.lang || p.profLang || "").slice(0, 2).toLowerCase(); if (NAME[pl]) return pl; } catch (e) {}
@@ -147,7 +148,7 @@
     st.id = "trCallCss";
     st.textContent =
       "#trFlowCall{position:absolute;left:8px;right:8px;bottom:96px;z-index:6;display:none;flex-direction:column;gap:5px;justify-content:flex-end;pointer-events:none;max-height:46%;overflow:hidden;padding:10px 10px 12px;border-radius:12px;" +
-        "background:linear-gradient(to top,rgba(5,8,15,.52) 0%,rgba(5,8,15,.24) 55%,rgba(5,8,15,0) 100%);text-shadow:0 1px 2px rgba(0,0,0,.75)}" +
+        "background:rgba(5,8,15,.96);text-shadow:0 1px 2px rgba(0,0,0,.75)}" +
       "#trFlowCall.on{display:flex}" +
       ".call-overlay.grp-on #trFlowCall{right:76px;max-height:48%}" +
       ".call-overlay.tr-on .call-chat{background:rgba(8,13,24,.97)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;z-index:7}" +
@@ -528,6 +529,11 @@
 
   function myLang() {
     try {
+      try {
+        var pj = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {};
+        var pl = String(pj.lang || pj.profLang || pj.language || pj.dil || "").slice(0, 2).toLowerCase();
+        if (pl && LANGS.indexOf(pl) > -1) return pl;
+      } catch (e) {}
       var s0 = String(localStorage.getItem("p2p_lang") || "").slice(0, 2).toLowerCase();
       if (LANGS.indexOf(s0) > -1) return s0;
     } catch (e) {}
@@ -567,7 +573,7 @@
     st.textContent =
       "#chatView{position:relative}" +
       "#trFlow{position:absolute;left:0;right:0;bottom:64px;z-index:6;padding:10px 12px 12px;display:none;flex-direction:column;gap:6px;justify-content:flex-end;pointer-events:none;max-height:52%;overflow:hidden;" +
-        "background:linear-gradient(to top,rgba(11,18,32,.78) 0%,rgba(11,18,32,.42) 55%,rgba(11,18,32,0) 100%);text-shadow:0 1px 2px rgba(0,0,0,.7)}" +
+        "background:rgba(11,18,32,.97);border:1px solid rgba(34,197,94,.32);border-radius:12px;box-shadow:0 8px 26px rgba(0,0,0,.55);text-shadow:none}" +
       "#trFlow.on{display:flex}" +
       ".tr-fl-lbl{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#22c55e;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.28);border-radius:20px;padding:3px 10px;margin-bottom:2px}" +
       ".tr-fl-line{border-left:2px solid #22c55e;padding:2px 0 2px 9px}" +
