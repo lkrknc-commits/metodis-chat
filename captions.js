@@ -36,7 +36,9 @@
   var callSpeechLang = "";
   function speechChoice() { return callSpeechLang; }
   function loc(l) { l = l || myLang(); return LOC[l] || (l + "-" + l.toUpperCase()); }
-  function peerLang() { return String(window.__p2pCapPeerLang || S.peerLang || "").slice(0, 2).toLowerCase(); }
+  function peerLang() { return langCode(S.peerLang || window.__p2pCapPeerLang); }
+  function langCode(v) { return String(v || "").trim().slice(0, 2).toLowerCase(); }
+  function serviceLang(v) { return v === "zh" ? "zh-CN" : v; }
   function autoAllowed() { try { return localStorage.getItem("p2p_cap_auto") !== "0"; } catch (e) { return true; } }
   function updateAutoBtn() { var b = $("p2pCapAuto"); if (b) { var on = autoAllowed(); b.textContent = "Oto ceviri: " + (on ? "Acik" : "Kapali"); b.title = b.textContent; b.setAttribute("aria-pressed", String(on)); } }
   function idbOpen(cb) {
@@ -149,6 +151,15 @@
       "#p2pCapPanel.cap-group #p2pCapMenu button{white-space:normal;padding:4px}" +
       "#p2pCapPanel.cap-group #p2pCapType{gap:3px;padding:2px 3px}" +
       "#p2pCapPanel.cap-group #p2pCapTypeIn,#p2pCapPanel.cap-group #p2pCapTypeSend{padding:2px 4px}" +
+      // Telefonda altyazi kutusu, masaustu yuzdelerinden bagimsiz boyutlanir.
+      "@media (max-width:720px), (pointer:coarse) and (max-height:600px){" +
+        "#p2pCapPanel,#p2pCapPanel.cap-group{box-sizing:border-box;left:max(8px,env(safe-area-inset-left));right:auto;width:min(92vw,calc(100vw - max(8px,env(safe-area-inset-left)) - max(8px,env(safe-area-inset-right))));min-width:0;height:clamp(min(160px,42vh),32vh,300px);height:clamp(min(160px,42dvh),32dvh,300px);min-height:0}" +
+        "#p2pCapPanel.cap-group{bottom:max(8px,env(safe-area-inset-bottom))}" +
+        "#p2pCapPanel #p2pCapTitle{min-width:0}#p2pCapPanel #p2pCapList{padding:6px 8px;gap:6px}" +
+      "}" +
+      "@media (orientation:landscape) and (max-width:720px) and (max-height:600px), (orientation:landscape) and (pointer:coarse) and (max-height:600px){" +
+        "#p2pCapPanel,#p2pCapPanel.cap-group{width:min(max(260px,62vw),calc(100vw - max(8px,env(safe-area-inset-left)) - max(8px,env(safe-area-inset-right))));height:clamp(min(138px,45vh),38vh,230px);height:clamp(min(138px,45dvh),38dvh,230px)}" +
+      "}" +
       "@media (max-width:720px), (pointer:coarse) and (max-height:600px){#p2pCapList .cap-src,#p2pCapList .cap-interim{font-size:16px;line-height:1.35}#p2pCapList .cap-dst{font-size:18px;line-height:1.35}#p2pCapList .cap-who,#p2pCapList .cap-note{font-size:13px}#p2pCapList .cap-seg{padding-left:4px}#p2pCapList{overflow-wrap:anywhere}}";
     document.head.appendChild(st);
   }
@@ -375,43 +386,51 @@
     try { RT.publish(p); } catch (e) {}
   }
 
-  /* Profil dili yalnızca hedeftir. Paket dili bir ipucudur; aynı hedefi
-     bildiren eski/hatalı paketler de otomatik dil tespitinden geçer. */
+  // Canlı altyazı, sohbetin kaynak dilden bağımsız önbelleğini kullanmaz.
   function captionTranslation(text, from, to) {
     var explicit = from && from !== to ? from : "";
-    function backup() {
-      return Promise.resolve().then(function () {
-        var core = window.__P2PTr;
-        return core && core.translate(text, to, explicit || "auto");
-      }).then(function (r) {
-        if (!r || r.failed) return null;
-        var dst = String(r.text || "").trim();
-        if (dst && dst !== text) return { text: dst };
-        return r.src === to && dst === text ? { text: "" } : null;
-      }, function () { return null; });
-    }
-    function google(source) {
-      var url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + encodeURIComponent(source) + "&tl=" + encodeURIComponent(to) + "&dt=t&q=" + encodeURIComponent(text);
+    function json(url, opts, ms) {
       return new Promise(function (resolve) {
         var ctl = window.AbortController ? new AbortController() : null;
-        var timer = setTimeout(function () { resolve(null); if (ctl) ctl.abort(); }, 4000);
-        Promise.resolve().then(function () {
-          var opts = { cache: "no-store" }; if (ctl) opts.signal = ctl.signal;
-          return fetch(url, opts);
-        }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-          var parts = j && j[0];
-          var dst = Array.isArray(parts) ? parts.map(function (p) { return p && typeof p[0] === "string" ? p[0] : ""; }).join("").trim() : "";
-          var detected = source === "auto" && j && String(j[2] || "").toLowerCase().slice(0, 2);
-          if (dst && dst !== text) return { text: dst, detected: detected };
-          if (dst === text && detected === to) return { text: "", detected: detected };
-          return null;
+        var timer = setTimeout(function () { resolve(null); if (ctl) ctl.abort(); }, ms);
+        if (ctl) opts.signal = ctl.signal;
+        Promise.resolve().then(function () { return fetch(url, opts); }).then(function (r) {
+          return r.ok ? r.json() : null;
         }).then(function (r) { clearTimeout(timer); resolve(r); }, function () { clearTimeout(timer); resolve(null); });
+      });
+    }
+    function result(dst, detected, source) {
+      dst = String(dst || "").trim(); detected = langCode(detected);
+      if (dst && dst !== text) return { text: dst, detected: source !== "auto" ? source : detected };
+      // Açıkça farklı bir kaynak varsa değişmemiş sonuç çeviri değildir.
+      if (!explicit && source === "auto" && dst === text && detected === to) return { text: "", detected: detected };
+      return null;
+    }
+    function google(source) {
+      var url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + encodeURIComponent(serviceLang(source)) + "&tl=" + encodeURIComponent(serviceLang(to)) + "&dt=t&q=" + encodeURIComponent(text);
+      return json(url, { cache: "no-store" }, 3200).then(function (j) {
+        var parts = j && j[0];
+        var dst = Array.isArray(parts) ? parts.map(function (p) { return p && typeof p[0] === "string" ? p[0] : ""; }).join("") : "";
+        return result(dst, j && j[2], source);
+      });
+    }
+    function edge() {
+      var c = window.P2P_CONFIG || {};
+      if (!c.url || !c.anonKey) return Promise.resolve(null);
+      var source = explicit || "auto";
+      return json(String(c.url).replace(/\/+$/, "") + "/functions/v1/tr", {
+        method: "POST", cache: "no-store",
+        headers: { "Content-Type": "application/json", apikey: c.anonKey, Authorization: "Bearer " + c.anonKey },
+        body: JSON.stringify({ q: text, to: to, from: source })
+      }, 3200).then(function (j) {
+        var r = j && j.ok && j.results && j.results[0];
+        return r ? result(r.text, r.src || j.from, source) : null;
       });
     }
     return google(explicit || "auto").then(function (r) {
       if (r) return r;
       return explicit ? google("auto") : null;
-    }).then(function (r) { return r || backup(); });
+    }).then(function (r) { return r || edge(); });
   }
 
   // Android bazen ara metin veriyor fakat o söz için onFinal gelmiyor.
@@ -465,7 +484,8 @@
       if (tl === my && String(p.translated).trim() && String(p.translated).trim() !== seg.original.trim()) { seg.translated = String(p.translated); seg.toLang = my; }
     }
     addSeg(seg);
-    try { if (p.lang) S.peerLang = p.lang; } catch (e) {}
+    // Konuşma dili profil dili değildir. Grup üyeleri ortak hedefi değiştiremez.
+    if (!isGroupCall(visibleOverlay()) && NAME[langCode(p.profileLang)] && p.from) S.peerLang = langCode(p.profileLang);
     if (!capIsDel(seg) && !seg.translated) {
       captionTranslation(seg.original.trim(), lang, my).then(function (dst) {
         if (S.segs.indexOf(seg) < 0 || capIsDel(seg) || myLang() !== my) return;
@@ -539,14 +559,25 @@
     var id = "c" + Date.now() + "_" + (++S.seq);
     var seg = { id: id, seq: S.seq, who: myName(), lang: sourceLang, original: txt, translated: "", at: Date.now(), final: true };
     addSeg(seg);
-    broadcastCC({ t: "CC", type: "CC", id: id, seq: seg.seq, from: myId(), who: myName(), lang: sourceLang, original: txt, translated: "", toLang: "", final: true });
-    var to = peerLang();
-    if (to && to !== sourceLang && !capIsDel(seg)) {
-      captionTranslation(txt, sourceLang, to).then(function (dst) {
-        if (!dst || !dst.text || S.segs.indexOf(seg) < 0 || capIsDel(seg)) return;
-        seg.translated = dst.text; seg.toLang = to; render();
-      });
+    var pkt = { t: "CC", type: "CC", id: id, seq: seg.seq, from: myId(), who: myName(), lang: sourceLang, profileLang: myLang(), original: txt, translated: "", toLang: "", final: true };
+    var ov = visibleOverlay(), to = isGroupCall(ov) ? "" : peerLang();
+    if (!to || to === sourceLang || !S.sessionActive || capIsDel(seg)) { broadcastCC(pkt); return; }
+    // Birebirde alıcı tarayıcı servise erişemese bile konuşan cihazın
+    // çevirisini aynı CC paketi taşıyabilir. Kaynak metin süresiz beklemez.
+    var sent = false;
+    function send(dst) {
+      if (sent) return;
+      sent = true;
+      if (!S.sessionActive || visibleOverlay() !== ov || S.segs.indexOf(seg) < 0 || capIsDel(seg)) return;
+      if (dst && dst.text) { pkt.translated = dst.text; pkt.toLang = to; }
+      broadcastCC(pkt);
     }
+    var timer = setTimeout(send, 2000);
+    captionTranslation(txt, sourceLang, to).then(function (dst) {
+      clearTimeout(timer); send(dst);
+      if (!dst || !dst.text || S.segs.indexOf(seg) < 0 || capIsDel(seg)) return;
+      seg.translated = dst.text; seg.toLang = to; render();
+    }, function () { clearTimeout(timer); send(); });
   }
   function startNative(lang, restart) {
     if (!S.on) return;
