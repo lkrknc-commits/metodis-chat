@@ -32,6 +32,11 @@
     var n = String(navigator.language || "tr").slice(0, 2).toLowerCase();
     return NAME[n] ? n : "tr";
   }
+  var speechKey = "p2p_cap_speech_lang";
+  function speechChoice() {
+    try { var l = localStorage.getItem(speechKey); if (Object.prototype.hasOwnProperty.call(LOC, l)) return l; } catch (e) {}
+    return "";
+  }
   function loc(l) { l = l || myLang(); return LOC[l] || (l + "-" + l.toUpperCase()); }
   function peerLang() { return String(window.__p2pCapPeerLang || S.peerLang || "").slice(0, 2).toLowerCase(); }
   function autoAllowed() { try { return localStorage.getItem("p2p_cap_auto") !== "0"; } catch (e) { return true; } }
@@ -100,7 +105,7 @@
     st.textContent =
       "#capToggle{position:fixed;right:12px;bottom:88px;z-index:100001;width:46px;height:46px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(15,23,42,.92);color:#e6edf7;font-size:19px;cursor:pointer;display:none}" +
       "#capToggle.on{background:#15803d;border-color:#22c55e;color:#fff}" +
-      "#p2pCapPanel{position:fixed;left:8px;bottom:96px;top:auto;right:auto;width:40vw;height:20vh;min-width:170px;min-height:96px;max-width:none;max-height:none;z-index:100000;display:none;flex-direction:column;border-radius:12px;border:1px solid rgba(34,197,94,.32);background:rgba(11,18,32,.97);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:0 14px 40px rgba(0,0,0,.55);color:#fff;overflow:hidden;isolation:isolate}" +
+      "#p2pCapPanel{position:fixed;left:8px;bottom:96px;top:auto;right:auto;width:40vw;height:20vh;min-width:170px;min-height:96px;max-width:none;max-height:none;z-index:100000;display:none;flex-direction:column;border-radius:12px;border:1px solid rgba(34,197,94,.32);background:rgba(11,18,32,.97);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:0 14px 40px rgba(0,0,0,.55);color:#fff;overflow:hidden;isolation:isolate;-webkit-text-size-adjust:100%;text-size-adjust:100%}" +
       "#p2pCapPanel.on{display:flex}" +
       "#p2pCapHead{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.12);background:rgba(12,12,16,.98);flex:none}" +
       "#p2pCapTitle{flex:1;font-size:12px;letter-spacing:.04em;color:#4ade80;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
@@ -132,6 +137,8 @@
       "@media(max-width:720px){#p2pCapPanel{left:8px;right:auto;width:40vw;top:auto;bottom:120px;height:20vh}}" +
       "@media(max-height:480px){#p2pCapPanel{top:auto;bottom:96px;height:20vh}}" +
       "#p2pCapPanel.cap-group{box-sizing:border-box;left:0;bottom:0;width:30vw;height:20vh;min-width:0;min-height:0}" +
+      "#p2pCapLangLabel{display:flex;flex-direction:column;gap:4px;padding:5px;font-size:12px;color:#e6edf7}" +
+      "#p2pCapLang{box-sizing:border-box;width:100%;min-width:0;color:#fff;background:#17243a;border:1px solid #50617c;border-radius:4px;font:inherit;padding:3px}" +
       "#p2pCapPanel.cap-group #p2pCapHead{gap:3px;padding:2px 4px}" +
       "#p2pCapPanel.cap-group #p2pCapTitle{min-width:0}" +
       "#p2pCapPanel.cap-group button.capbtn{padding:3px 4px}" +
@@ -153,6 +160,13 @@
     if (a && !a.classList.contains("hidden")) { try { if (a.getClientRects().length) return a; } catch (e) { return a; } }
     var b = $("cv2Wrap"); if (b) return b;
     return null;
+  }
+  function isGroupCall(ov) {
+    if (ov && ov.id === "callOverlay" && ov.classList.contains("grp-on")) return true;
+    try {
+      var g = window.P2PCallGrp && window.P2PCallGrp.durum();
+      return !!(g && g.room && (g.state === "out" || g.state === "live"));
+    } catch (e) { return false; }
   }
   function ensureUi() {
     css(); hideOld();
@@ -179,6 +193,9 @@
           '<button class="capbtn" id="p2pCapMenuBtn" type="button" title="Secenekler" aria-label="Secenekler">⋮</button>' +
         '</div>' +
         '<div id="p2pCapMenu">' +
+          '<label id="p2pCapLangLabel">Konuşma dilim<select id="p2pCapLang"><option value="">Profil dilim</option>' +
+          Object.keys(LOC).map(function (l) { return '<option value="' + l + '">' + NAME[l] + '</option>'; }).join("") +
+          '</select></label>' +
           '<button type="button" data-capm="bottom">⬇ En sona git</button>' +
           '<button type="button" data-capm="save">💾 TXT olarak kaydet</button>' +
           '<button type="button" data-capm="clear">🗑 Geçmişi temizle</button>' +
@@ -187,6 +204,12 @@
         '<div id="p2pCapType"><input id="p2pCapTypeIn" type="text" placeholder="Yazarak ekle..." /><button id="p2pCapTypeSend" type="button">➤</button></div>' +
         '<button id="p2pCapJump" type="button">Yeni altyazilar ↓</button>';
       document.body.appendChild(p);
+      var speechSelect = $("p2pCapLang"); speechSelect.value = speechChoice();
+      speechSelect.onchange = function () {
+        try { localStorage.setItem(speechKey, speechSelect.value); } catch (e) {}
+        $("p2pCapMenu").classList.remove("on");
+        if (S.on) startNative(speechSelect.value || myLang(), true);
+      };
       $("p2pCapMenuBtn").onclick = function (ev) { ev.preventDefault(); ev.stopPropagation(); $("p2pCapMenu").classList.toggle("on"); };
       $("p2pCapMenu").onclick = function (ev) {
         var bt = ev.target.closest ? ev.target.closest("button[data-capm]") : null; if (!bt) return;
@@ -226,15 +249,15 @@
       })();
     }
     var t = $("capToggle"); if (t) t.style.display = "block";
-    var pn = $("p2pCapPanel"); if (pn) { pn.classList.toggle("on", !!S.on || !!S.note); pn.classList.toggle("cap-group", ov.id === "callOverlay" && ov.classList.contains("grp-on")); }
+    var pn = $("p2pCapPanel"); if (pn) { pn.classList.toggle("on", !!S.on || !!S.note); pn.classList.toggle("cap-group", isGroupCall(ov)); }
     t.classList.toggle("on", !!S.on);
   }
 
   /* ---- panel ---- */
   function setTitle() {
     var el = $("p2pCapTitle"); if (!el) return;
-    var pl = peerLang();
-    el.textContent = "Canli altyazi · " + (NAME[myLang()] || myLang()) + (pl ? " → " + (NAME[pl] || pl) : "");
+    el.textContent = "Canlı altyazı · " + (NAME[myLang()] || myLang());
+    el.title = "Altyazı dili: " + (NAME[myLang()] || myLang());
   }
   function segEl(s) {
     var d = document.createElement("div"); d.className = "cap-seg" + (s.liked ? " cap-liked" : "");
@@ -383,7 +406,7 @@
   }
 
   /* ---- native olaylari ---- */
-  var recognition = { mode: "", token: 0 };
+  var recognition = { mode: "", token: 0, lang: "" };
   function stopNativeEngine() {
     try { if (window.P2PSpeechCaptions) return Promise.resolve(window.P2PSpeechCaptions.stop()).catch(function () {}); } catch (e) {}
     return Promise.resolve();
@@ -410,14 +433,14 @@
     S.note = ""; var myTok = (W.tok = (W.tok || 0) + 1); W.want = true;
     var r;
     try { r = new SR(); } catch (e) { webStartFailed(myTok); return; }
-    r.lang = loc(myLang()); r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+    r.lang = loc(recognition.lang); r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
     r.onresult = function (ev) {
       if (myTok !== W.tok || !S.on) return;
       W.errs = 0;
       var interim = "", fin = "";
       for (var i = ev.resultIndex; i < ev.results.length; i++) { var res = ev.results[i]; if (res.isFinal) fin += res[0].transcript; else interim += res[0].transcript; }
       if (interim.trim()) { S.interim["local"] = { text: interim.trim(), who: "Sen" }; render(); }
-      if (fin.trim()) { delete S.interim["local"]; handleFinal(fin.trim()); }
+      if (fin.trim()) { delete S.interim["local"]; handleFinal(fin.trim(), recognition.lang); }
     };
     r.onerror = function (e) { if (myTok !== W.tok) return;
       var er = (e && e.error) || "";
@@ -438,17 +461,18 @@
     if (W.errs >= 2) { W.want = false; S.note = "Konuşma tanıma bu cihazda başlatılamadı. Aşağıdaki kutuya yazarak ekleyebilirsiniz (çeviri yine yapılır)."; showType(true); render(); return; }
     setTimeout(function () { if (token === W.tok && W.want && S.on) startWeb(); }, 350);
   }
-  function handleFinal(txt) {
+  function handleFinal(txt, spokenLang) {
     if (!S.on) return;
+    var sourceLang = spokenLang || myLang();
     var id = "c" + Date.now() + "_" + (++S.seq);
-    var seg = { id: id, seq: S.seq, who: myName(), lang: myLang(), original: txt, translated: "", at: Date.now(), final: true };
+    var seg = { id: id, seq: S.seq, who: myName(), lang: sourceLang, original: txt, translated: "", at: Date.now(), final: true };
     addSeg(seg);
     var to = peerLang();
     var done = function (translated) {
-      var pkt = { t: "CC", type: "CC", id: id, seq: seg.seq, from: myId(), who: myName(), lang: myLang(), original: txt, translated: translated || "", toLang: (translated ? to : ""), final: true };
+      var pkt = { t: "CC", type: "CC", id: id, seq: seg.seq, from: myId(), who: myName(), lang: sourceLang, original: txt, translated: translated || "", toLang: (translated ? to : ""), final: true };
       broadcastCC(pkt);
     };
-    if (to && to !== myLang()) {
+    if (to && to !== sourceLang) {
       try { Promise.resolve(window.P2PTranslate.translate(txt, to)).then(function (res) {
         var dst = (res && !res.failed && String(res.text || "").trim() !== txt) ? String(res.text) : "";
         if (dst) { seg.translated = dst; seg.toLang = to; for (var i = 0; i < S.segs.length; i++) if (S.segs[i].id === id) { S.segs[i].translated = dst; S.segs[i].toLang = to; } render(); }
@@ -456,11 +480,21 @@
       }, function () { done(""); }); } catch (e) { done(""); }
     } else done("");
   }
-  function startNative() {
+  function startNative(lang, restart) {
     if (!S.on) return;
     stopWeb(); W.errs = 0;
     var token = ++recognition.token;
-    recognition.mode = "native";
+    var stopFirst = restart && (recognition.mode === "native" || recognition.mode === "switching");
+    recognition.lang = lang || speechChoice() || myLang();
+    recognition.mode = "switching";
+    S.note = ""; delete S.interim.local; showType(false); render();
+    (stopFirst ? stopNativeEngine() : Promise.resolve()).then(function () {
+      if (!S.on || recognition.token !== token) return;
+      recognition.mode = "native";
+      beginNative(token);
+    });
+  }
+  function beginNative(token) {
     var N = window.P2PSpeechCaptions;
     if (!N || !N.hasNative || !N.hasNative()) { fallbackToWeb(token, false); return; }
     Promise.resolve().then(function () { return N.isAvailable(); }).then(function (ok) {
@@ -468,7 +502,7 @@
       if (!ok) { fallbackToWeb(token, false); return; }
       S.note = "";
       var pn = $("p2pCapPause"); if (pn) pn.style.display = "none";
-      return Promise.resolve(N.start({ lang: loc(myLang()) })).then(function () {
+      return Promise.resolve(N.start({ lang: loc(recognition.lang) })).then(function () {
         if (!S.on || recognition.token !== token || recognition.mode !== "native") return;
         S.nativeStarted = true; render();
       });
@@ -482,13 +516,13 @@
       S.interim["local"] = { text: txt, who: "Sen" }; render();
       var now = Date.now(); if (now - (S.lastInterimSent["local"] || 0) < MAXINTERIM_SEND_MS) return;
       S.lastInterimSent["local"] = now;
-      broadcastCC({ t: "CC", type: "CC", id: "li" + Math.floor(now / 1000), seq: 0, from: myId(), who: myName(), lang: myLang(), original: txt, translated: "", final: false });
+      broadcastCC({ t: "CC", type: "CC", id: "li" + Math.floor(now / 1000), seq: 0, from: myId(), who: myName(), lang: recognition.lang, original: txt, translated: "", final: false });
     });
     N.on("onFinal", function (d) {
       if (!S.on || recognition.mode !== "native") return;
       var txt = String((d && d.text) || "").trim(); if (!txt) return;
       delete S.interim["local"]; render();
-      handleFinal(txt);
+      handleFinal(txt, recognition.lang);
     });
     N.on("onState", function (d) {
       if (!S.on || recognition.mode !== "native") return; var st = (d && d.state) || (d && d.value) || "";
