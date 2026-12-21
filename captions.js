@@ -26,17 +26,15 @@
   function myId() { var p = profile(); return p.id || p.profileId || ""; }
   function myName() { var p = profile(); return p.nick || p.fullName || p.full_name || "Katilimci"; }
   function myLang() {
-    try { if (window.I18N && typeof window.I18N.getLang === "function") { var l = String(window.I18N.getLang() || "").slice(0, 2).toLowerCase(); if (NAME[l]) return l; } } catch (e) {}
     try { var s = String(localStorage.getItem("p2p_lang") || "").slice(0, 2).toLowerCase(); if (NAME[s]) return s; } catch (e) {}
+    try { if (window.I18N && typeof window.I18N.getLang === "function") { var l = String(window.I18N.getLang() || "").slice(0, 2).toLowerCase(); if (NAME[l]) return l; } } catch (e) {}
     try { var p = profile(); var pl = String(p.lang || p.profLang || p.language || p.dil || "").slice(0, 2).toLowerCase(); if (NAME[pl]) return pl; } catch (e) {}
     var n = String(navigator.language || "tr").slice(0, 2).toLowerCase();
     return NAME[n] ? n : "tr";
   }
-  var speechKey = "p2p_cap_speech_lang";
-  function speechChoice() {
-    try { var l = localStorage.getItem(speechKey); if (Object.prototype.hasOwnProperty.call(LOC, l)) return l; } catch (e) {}
-    return "";
-  }
+  // Dil seçimi bu görüşmeye özeldir; eski cihaz ayarı sonraki profili geçersiz kılmaz.
+  var callSpeechLang = "";
+  function speechChoice() { return callSpeechLang; }
   function loc(l) { l = l || myLang(); return LOC[l] || (l + "-" + l.toUpperCase()); }
   function peerLang() { return String(window.__p2pCapPeerLang || S.peerLang || "").slice(0, 2).toLowerCase(); }
   function autoAllowed() { try { return localStorage.getItem("p2p_cap_auto") !== "0"; } catch (e) { return true; } }
@@ -150,7 +148,8 @@
       "#p2pCapPanel.cap-group #p2pCapMenu{inset:0;min-width:0;overflow-y:auto}" +
       "#p2pCapPanel.cap-group #p2pCapMenu button{white-space:normal;padding:4px}" +
       "#p2pCapPanel.cap-group #p2pCapType{gap:3px;padding:2px 3px}" +
-      "#p2pCapPanel.cap-group #p2pCapTypeIn,#p2pCapPanel.cap-group #p2pCapTypeSend{padding:2px 4px}";
+      "#p2pCapPanel.cap-group #p2pCapTypeIn,#p2pCapPanel.cap-group #p2pCapTypeSend{padding:2px 4px}" +
+      "@media (max-width:720px), (pointer:coarse) and (max-height:600px){#p2pCapList .cap-src,#p2pCapList .cap-interim{font-size:16px;line-height:1.35}#p2pCapList .cap-dst{font-size:18px;line-height:1.35}#p2pCapList .cap-who,#p2pCapList .cap-note{font-size:13px}#p2pCapList .cap-seg{padding-left:4px}#p2pCapList{overflow-wrap:anywhere}}";
     document.head.appendChild(st);
   }
 
@@ -206,7 +205,7 @@
       document.body.appendChild(p);
       var speechSelect = $("p2pCapLang"); speechSelect.value = speechChoice();
       speechSelect.onchange = function () {
-        try { localStorage.setItem(speechKey, speechSelect.value); } catch (e) {}
+        callSpeechLang = speechSelect.value;
         $("p2pCapMenu").classList.remove("on");
         if (S.on) startNative(speechSelect.value || myLang(), true);
       };
@@ -221,7 +220,7 @@
       if (!window.__p2pCapDocClose) { window.__p2pCapDocClose = true; document.addEventListener("click", function (ev) { try { var m = $("p2pCapMenu"); if (!m || !m.classList.contains("on")) return; if (ev.target.closest && (ev.target.closest("#p2pCapMenu") || ev.target.closest("#p2pCapMenuBtn"))) return; m.classList.remove("on"); } catch (e) {} }, true); }
       $("p2pCapAuto").onclick = function () { setAuto(!autoAllowed()); };
       updateAutoBtn();
-      $("p2pCapPause").onclick = function () { if (!S.on) return; startNative(); };
+      $("p2pCapPause").onclick = function () { if (!S.on) return; startNative(null, true); };
       var list = $("p2pCapList");
       list.addEventListener("scroll", function () {
         var near = (list.scrollHeight - list.scrollTop - list.clientHeight) < 28;
@@ -257,7 +256,9 @@
   function setTitle() {
     var el = $("p2pCapTitle"); if (!el) return;
     el.textContent = "Canlı altyazı · " + (NAME[myLang()] || myLang());
-    el.title = "Altyazı dili: " + (NAME[myLang()] || myLang());
+    var spoken = speechChoice() || myLang();
+    el.title = "Altyazı dili: " + (NAME[myLang()] || myLang()) + " · Mikrofon: " + (NAME[spoken] || spoken);
+    var label = $("p2pCapLang"); if (label) label.options[0].textContent = "Profil dilim: " + (NAME[myLang()] || myLang());
   }
   function segEl(s) {
     var d = document.createElement("div"); d.className = "cap-seg" + (s.liked ? " cap-liked" : "");
@@ -374,31 +375,43 @@
     try { RT.publish(p); } catch (e) {}
   }
 
-  /* Alınan altyazının kaynak dili pakette, hedef dili alıcının profilindedir.
-     Bilinen kaynakla yapılan istek, ortak otomatik algılama önbelleğini kullanmaz. */
+  /* Profil dili yalnızca hedeftir. Paket dili bir ipucudur; aynı hedefi
+     bildiren eski/hatalı paketler de otomatik dil tespitinden geçer. */
   function captionTranslation(text, from, to) {
+    var explicit = from && from !== to ? from : "";
     function backup() {
       return Promise.resolve().then(function () {
         var core = window.__P2PTr;
-        return core && core.translate(text, to, from || "auto");
+        return core && core.translate(text, to, explicit || "auto");
       }).then(function (r) {
-        var dst = r && !r.failed && !r.same && r.text ? String(r.text).trim() : "";
-        return dst !== text ? dst : "";
-      }, function () { return ""; });
+        if (!r || r.failed) return null;
+        var dst = String(r.text || "").trim();
+        if (dst && dst !== text) return { text: dst };
+        return r.src === to && dst === text ? { text: "" } : null;
+      }, function () { return null; });
     }
-    if (!from) return backup();
-    var url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + encodeURIComponent(from) + "&tl=" + encodeURIComponent(to) + "&dt=t&q=" + encodeURIComponent(text);
-    return new Promise(function (resolve) {
-      var ctl = window.AbortController ? new AbortController() : null;
-      var timer = setTimeout(function () { resolve(""); if (ctl) ctl.abort(); }, 5000);
-      Promise.resolve().then(function () {
-        var opts = { cache: "no-store" }; if (ctl) opts.signal = ctl.signal;
-        return fetch(url, opts);
-      }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-        var parts = j && j[0];
-        return Array.isArray(parts) ? parts.map(function (p) { return p && typeof p[0] === "string" ? p[0] : ""; }).join("").trim() : "";
-      }).then(function (dst) { clearTimeout(timer); resolve(dst !== text ? dst : ""); }, function () { clearTimeout(timer); resolve(""); });
-    }).then(function (dst) { return dst || backup(); });
+    function google(source) {
+      var url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + encodeURIComponent(source) + "&tl=" + encodeURIComponent(to) + "&dt=t&q=" + encodeURIComponent(text);
+      return new Promise(function (resolve) {
+        var ctl = window.AbortController ? new AbortController() : null;
+        var timer = setTimeout(function () { resolve(null); if (ctl) ctl.abort(); }, 4000);
+        Promise.resolve().then(function () {
+          var opts = { cache: "no-store" }; if (ctl) opts.signal = ctl.signal;
+          return fetch(url, opts);
+        }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+          var parts = j && j[0];
+          var dst = Array.isArray(parts) ? parts.map(function (p) { return p && typeof p[0] === "string" ? p[0] : ""; }).join("").trim() : "";
+          var detected = source === "auto" && j && String(j[2] || "").toLowerCase().slice(0, 2);
+          if (dst && dst !== text) return { text: dst, detected: detected };
+          if (dst === text && detected === to) return { text: "", detected: detected };
+          return null;
+        }).then(function (r) { clearTimeout(timer); resolve(r); }, function () { clearTimeout(timer); resolve(null); });
+      });
+    }
+    return google(explicit || "auto").then(function (r) {
+      if (r) return r;
+      return explicit ? google("auto") : null;
+    }).then(function (r) { return r || backup(); });
   }
 
   // Android bazen ara metin veriyor fakat o söz için onFinal gelmiyor.
@@ -414,12 +427,11 @@
     var it = { text: text, who: who, translated: "" };
     S.interim[key] = it;
     var target = myLang();
-    if (lang === target) return;
     it.timer = setTimeout(function () {
       if (S.interim[key] !== it) return;
       captionTranslation(text, lang, target).then(function (dst) {
         if (S.interim[key] !== it || myLang() !== target) return;
-        if (dst) { it.translated = dst; }
+        if (dst) { it.translated = dst.text; }
         else { it.translationFailed = true; }
         render();
       });
@@ -454,11 +466,12 @@
     }
     addSeg(seg);
     try { if (p.lang) S.peerLang = p.lang; } catch (e) {}
-    if (!capIsDel(seg) && !seg.translated && lang !== my) {
+    if (!capIsDel(seg) && !seg.translated) {
       captionTranslation(seg.original.trim(), lang, my).then(function (dst) {
-        if (S.segs.indexOf(seg) < 0 || capIsDel(seg)) return;
-        if (dst) { seg.translated = dst; seg.toLang = my; }
-        else { seg.translationFailed = true; }
+        if (S.segs.indexOf(seg) < 0 || capIsDel(seg) || myLang() !== my) return;
+        if (dst && dst.text) { seg.translated = dst.text; seg.toLang = my; }
+        if (dst && dst.detected) seg.lang = dst.detected;
+        if (!dst) { seg.translationFailed = true; }
         render();
       });
     }
@@ -498,8 +511,8 @@
       W.errs = 0;
       var interim = "", fin = "";
       for (var i = ev.resultIndex; i < ev.results.length; i++) { var res = ev.results[i]; if (res.isFinal) fin += res[0].transcript; else interim += res[0].transcript; }
-      if (interim.trim()) { S.interim["local"] = { text: interim.trim(), who: "Sen" }; render(); }
       if (fin.trim()) { delete S.interim["local"]; handleFinal(fin.trim(), recognition.lang); }
+      if (interim.trim()) handlePartial(interim.trim());
     };
     r.onerror = function (e) { if (myTok !== W.tok) return;
       var er = (e && e.error) || "";
@@ -530,8 +543,8 @@
     var to = peerLang();
     if (to && to !== sourceLang && !capIsDel(seg)) {
       captionTranslation(txt, sourceLang, to).then(function (dst) {
-        if (!dst || S.segs.indexOf(seg) < 0 || capIsDel(seg)) return;
-        seg.translated = dst; seg.toLang = to; render();
+        if (!dst || !dst.text || S.segs.indexOf(seg) < 0 || capIsDel(seg)) return;
+        seg.translated = dst.text; seg.toLang = to; render();
       });
     }
   }
@@ -563,15 +576,18 @@
       });
     }).catch(function () { fallbackToWeb(token, true); });
   }
+  function handlePartial(txt) {
+    S.interim["local"] = { text: txt, who: "Sen" }; render();
+    var now = Date.now(); if (now - (S.lastInterimSent["local"] || 0) < MAXINTERIM_SEND_MS) return;
+    S.lastInterimSent["local"] = now;
+    broadcastCC({ t: "CC", type: "CC", id: "li" + Math.floor(now / 1000), seq: 0, from: myId(), who: myName(), lang: recognition.lang, original: txt, translated: "", final: false });
+  }
   function bindNative() {
     var N = window.P2PSpeechCaptions; if (!N) return;
     N.on("onPartial", function (d) {
       if (!S.on || recognition.mode !== "native") return;
       var txt = String((d && d.text) || "").trim(); if (!txt) return;
-      S.interim["local"] = { text: txt, who: "Sen" }; render();
-      var now = Date.now(); if (now - (S.lastInterimSent["local"] || 0) < MAXINTERIM_SEND_MS) return;
-      S.lastInterimSent["local"] = now;
-      broadcastCC({ t: "CC", type: "CC", id: "li" + Math.floor(now / 1000), seq: 0, from: myId(), who: myName(), lang: recognition.lang, original: txt, translated: "", final: false });
+      handlePartial(txt);
     });
     N.on("onFinal", function (d) {
       if (!S.on || recognition.mode !== "native") return;
@@ -684,6 +700,7 @@
       }
       if (!vis && wasVisible) {
         if (S.on) toggle(false); else nativeStop();
+        callSpeechLang = ""; var sl = $("p2pCapLang"); if (sl) sl.value = "";
         S.sessionActive = false; S.segs = []; S.interim = {}; S.note = ""; render();
         var p = $("p2pCapPanel"); if (p) p.classList.remove("on");
         var t = $("capToggle"); if (t) t.style.display = "none";

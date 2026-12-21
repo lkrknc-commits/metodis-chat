@@ -302,6 +302,7 @@
     addLine("Sen", txt, "", sl, "voice");
     sendCaption(txt);
   }
+  var modernCallCaptions = !!(document.currentScript && document.currentScript.hasAttribute("data-call-captions"));
   var NAT = { active: false, bound: false };
   function bindNativeCaptions() {
     if (NAT.bound) return; NAT.bound = true;
@@ -328,7 +329,7 @@
     });
   }
   function startListening() {
-    if (!callVisible() || !ST.on) return;
+    if (modernCallCaptions || window.P2PCaptions || !callVisible() || !ST.on) return;
     if (NAT.active) return;
     var N = window.P2PSpeechCaptions;
     if (N && N.hasNative && N.hasNative()) {
@@ -347,7 +348,7 @@
     startWebListening();
   }
   function startWebListening() {
-    if (!callVisible() || !ST.on) return;
+    if (modernCallCaptions || window.P2PCaptions || !callVisible() || !ST.on) return;
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
       ST.want = false;
