@@ -1,7 +1,7 @@
 /* ==========================================================
    Canli altyazi + ceviri (native SpeechRecognizer)
    - Opak, kaydirilabilir panel; 500 segment bellek; TXT kaydi
-   - Ceviri: mevcut P2PTranslate.translate() (degistirilmedi)
+   - Ceviri: canli altyazi alicinin profil diline cevrilir
    - Paket: { type:"CC", id, seq, from, lang, original, translated, toLang, final }
    ========================================================== */
 (function () {
@@ -26,9 +26,9 @@
   function myId() { var p = profile(); return p.id || p.profileId || ""; }
   function myName() { var p = profile(); return p.nick || p.fullName || p.full_name || "Katilimci"; }
   function myLang() {
-    try { var p = profile(); var pl = String(p.lang || p.profLang || p.language || p.dil || "").slice(0, 2).toLowerCase(); if (NAME[pl]) return pl; } catch (e) {}
-    try { var s = String(localStorage.getItem("p2p_lang") || "").slice(0, 2).toLowerCase(); if (NAME[s]) return s; } catch (e) {}
     try { if (window.I18N && typeof window.I18N.getLang === "function") { var l = String(window.I18N.getLang() || "").slice(0, 2).toLowerCase(); if (NAME[l]) return l; } } catch (e) {}
+    try { var s = String(localStorage.getItem("p2p_lang") || "").slice(0, 2).toLowerCase(); if (NAME[s]) return s; } catch (e) {}
+    try { var p = profile(); var pl = String(p.lang || p.profLang || p.language || p.dil || "").slice(0, 2).toLowerCase(); if (NAME[pl]) return pl; } catch (e) {}
     var n = String(navigator.language || "tr").slice(0, 2).toLowerCase();
     return NAME[n] ? n : "tr";
   }
@@ -279,7 +279,14 @@
     Object.keys(S.interim).forEach(function (id) {
       var it = S.interim[id]; if (!it || !it.text) return;
       var d = document.createElement("div"); d.className = "cap-interim";
-      d.textContent = (it.who || "Sen") + ": " + it.text + " …"; list.appendChild(d);
+      d.textContent = (it.who || "Sen") + ": " + it.text + " …";
+      if (it.translated || it.translationFailed) {
+        var dst = document.createElement("div");
+        dst.className = it.translated ? "cap-dst" : "cap-note";
+        dst.textContent = it.translated || "Çeviri alınamadı";
+        d.appendChild(dst);
+      }
+      list.appendChild(d);
     });
     if (S.autoScroll) list.scrollTop = list.scrollHeight;
     else if (S.unread > 0) { var j = $("p2pCapJump"); if (j) j.classList.add("on"); }
@@ -390,8 +397,33 @@
       }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
         var parts = j && j[0];
         return Array.isArray(parts) ? parts.map(function (p) { return p && typeof p[0] === "string" ? p[0] : ""; }).join("").trim() : "";
-      }).then(function (dst) { clearTimeout(timer); resolve(dst); }, function () { clearTimeout(timer); resolve(""); });
+      }).then(function (dst) { clearTimeout(timer); resolve(dst !== text ? dst : ""); }, function () { clearTimeout(timer); resolve(""); });
     }).then(function (dst) { return dst || backup(); });
+  }
+
+  // Android bazen ara metin veriyor fakat o söz için onFinal gelmiyor.
+  // Akış durulursa son ara metni çevir; normal final gelirse işini o devralır.
+  function clearPeerInterim(key) {
+    var it = S.interim[key];
+    if (it && it.timer) clearTimeout(it.timer);
+    delete S.interim[key];
+  }
+  function showPeerInterim(key, text, who, lang) {
+    clearPeerInterim(key);
+    if (!text) return;
+    var it = { text: text, who: who, translated: "" };
+    S.interim[key] = it;
+    var target = myLang();
+    if (lang === target) return;
+    it.timer = setTimeout(function () {
+      if (S.interim[key] !== it) return;
+      captionTranslation(text, lang, target).then(function (dst) {
+        if (S.interim[key] !== it || myLang() !== target) return;
+        if (dst) { it.translated = dst; }
+        else { it.translationFailed = true; }
+        render();
+      });
+    }, 900);
   }
 
   /* ---- gelen CC paketi ---- */
@@ -399,20 +431,20 @@
     if (!p || typeof p !== "object") return;
     if (!p.id) p.id = "r" + Date.now() + "_" + (p.seq || Math.random());
     if (p.from && p.from === myId()) return;
-    var k = (p.id || "") + "|" + (p.final ? "F" : "P") + "|" + (p.original || "");
-    if (S.seen[k]) return; S.seen[k] = Date.now();
     var who = p.who || p.name || "Katilimci";
+    var k = JSON.stringify([p.from || who, p.id, !!p.final, p.original || ""]);
+    if (S.seen[k]) return; S.seen[k] = Date.now();
     var lang = String(p.lang || "").trim().slice(0, 2).toLowerCase();
     if (!/^[a-z]{2}$/.test(lang)) lang = "";
     var interimKey = "peer:" + (p.from || p.id);
     if (!p.final) {
-      S.interim[interimKey] = { text: String(p.original || ""), who: who };
+      showPeerInterim(interimKey, String(p.original || "").trim(), who, lang);
       render(); return;
     }
     if (!p.original) return;
-    delete S.interim[interimKey];
+    clearPeerInterim(interimKey);
     if (!p.from) { /* Eski paketlerde gönderen kimliği olmayabilir. */
-      Object.keys(S.interim).forEach(function (id) { if (id.indexOf("peer:") === 0 && S.interim[id].who === who) delete S.interim[id]; });
+      Object.keys(S.interim).forEach(function (id) { if (id.indexOf("peer:") === 0 && S.interim[id].who === who) clearPeerInterim(id); });
     }
     var my = myLang();
     var seg = { id: p.id, seq: p.seq || 0, who: who, lang: lang || "?", original: String(p.original), translated: "", toLang: "", at: Date.now(), final: true };
@@ -494,18 +526,14 @@
     var id = "c" + Date.now() + "_" + (++S.seq);
     var seg = { id: id, seq: S.seq, who: myName(), lang: sourceLang, original: txt, translated: "", at: Date.now(), final: true };
     addSeg(seg);
+    broadcastCC({ t: "CC", type: "CC", id: id, seq: seg.seq, from: myId(), who: myName(), lang: sourceLang, original: txt, translated: "", toLang: "", final: true });
     var to = peerLang();
-    var done = function (translated) {
-      var pkt = { t: "CC", type: "CC", id: id, seq: seg.seq, from: myId(), who: myName(), lang: sourceLang, original: txt, translated: translated || "", toLang: (translated ? to : ""), final: true };
-      broadcastCC(pkt);
-    };
-    if (to && to !== sourceLang) {
-      try { Promise.resolve(window.P2PTranslate.translate(txt, to)).then(function (res) {
-        var dst = (res && !res.failed && String(res.text || "").trim() !== txt) ? String(res.text) : "";
-        if (dst) { seg.translated = dst; seg.toLang = to; for (var i = 0; i < S.segs.length; i++) if (S.segs[i].id === id) { S.segs[i].translated = dst; S.segs[i].toLang = to; } render(); }
-        done(dst);
-      }, function () { done(""); }); } catch (e) { done(""); }
-    } else done("");
+    if (to && to !== sourceLang && !capIsDel(seg)) {
+      captionTranslation(txt, sourceLang, to).then(function (dst) {
+        if (!dst || S.segs.indexOf(seg) < 0 || capIsDel(seg)) return;
+        seg.translated = dst; seg.toLang = to; render();
+      });
+    }
   }
   function startNative(lang, restart) {
     if (!S.on) return;
