@@ -94,7 +94,7 @@
     st.textContent =
       "#capToggle{position:fixed;right:12px;bottom:88px;z-index:100001;width:46px;height:46px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(15,23,42,.92);color:#e6edf7;font-size:19px;cursor:pointer;display:none}" +
       "#capToggle.on{background:#15803d;border-color:#22c55e;color:#fff}" +
-      "#p2pCapPanel{position:fixed;left:8px;right:8px;bottom:142px;height:min(32vh,280px);z-index:100000;display:none;flex-direction:column;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(12,12,16,.96);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:0 14px 40px rgba(0,0,0,.55);color:#fff;overflow:hidden;isolation:isolate}" +
+      "#p2pCapPanel{position:fixed;left:8px;top:56px;bottom:96px;width:min(340px,44vw);height:auto;max-height:none;z-index:100000;display:none;flex-direction:column;border-radius:12px;border:1px solid rgba(34,197,94,.32);background:rgba(11,18,32,.97);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:0 14px 40px rgba(0,0,0,.55);color:#fff;overflow:hidden;isolation:isolate}" +
       "#p2pCapPanel.on{display:flex}" +
       "#p2pCapHead{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.12);background:rgba(12,12,16,.98);flex:none}" +
       "#p2pCapTitle{flex:1;font-size:12px;letter-spacing:.04em;color:#4ade80;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
@@ -108,7 +108,12 @@
       ".cap-note{font-size:12px;color:#fbbf24;padding:4px 2px}" +
       "#p2pCapJump{position:absolute;right:10px;bottom:10px;z-index:2;display:none;font-size:12px;padding:6px 10px;border-radius:20px;border:0;background:#2563eb;color:#fff;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.5)}" +
       "#p2pCapJump.on{display:block}" +
-      "@media(max-height:480px){#p2pCapPanel{height:26vh;bottom:118px}}";
+      "#p2pCapMenu{position:absolute;top:40px;right:10px;z-index:5;display:none;flex-direction:column;min-width:190px;padding:4px;border-radius:10px;border:1px solid #2b3b57;background:#101a2a;box-shadow:0 8px 24px rgba(0,0,0,.55)}" +
+      "#p2pCapMenu.on{display:flex}" +
+      "#p2pCapMenu button{background:transparent;border:0;color:#e6edf7;text-align:left;padding:9px 12px;font-size:13px;border-radius:8px;cursor:pointer;white-space:nowrap}" +
+      "#p2pCapMenu button:hover{background:rgba(255,255,255,.08)}" +
+      "@media(max-width:720px){#p2pCapPanel{left:8px;right:8px;width:auto;top:64px;bottom:120px}}" +
+      "@media(max-height:480px){#p2pCapPanel{top:52px;bottom:96px}}";
     document.head.appendChild(st);
   }
 
@@ -140,13 +145,26 @@
       p.innerHTML =
         '<div id="p2pCapHead"><span id="p2pCapTitle">Canli altyazi</span>' +
           '<button class="capbtn" id="p2pCapAuto" type="button">Oto ceviri: Acik</button>' +
-          '<button class="capbtn" id="p2pCapSave" type="button">Altyazilari kaydet</button>' +
           '<button class="capbtn" id="p2pCapPause" type="button" style="display:none">Tekrar Baslat</button>' +
+          '<button class="capbtn" id="p2pCapMenuBtn" type="button" title="Secenekler" aria-label="Secenekler">⋮</button>' +
+        '</div>' +
+        '<div id="p2pCapMenu">' +
+          '<button type="button" data-capm="bottom">⬇ En sona git</button>' +
+          '<button type="button" data-capm="save">💾 TXT olarak kaydet</button>' +
+          '<button type="button" data-capm="clear">🗑 Geçmişi temizle</button>' +
         '</div>' +
         '<div id="p2pCapList"></div>' +
         '<button id="p2pCapJump" type="button">Yeni altyazilar ↓</button>';
       document.body.appendChild(p);
-      $("p2pCapSave").onclick = function () { saveTxt(); };
+      $("p2pCapMenuBtn").onclick = function (ev) { ev.preventDefault(); ev.stopPropagation(); $("p2pCapMenu").classList.toggle("on"); };
+      $("p2pCapMenu").onclick = function (ev) {
+        var bt = ev.target.closest ? ev.target.closest("button[data-capm]") : null; if (!bt) return;
+        ev.preventDefault(); ev.stopPropagation(); var a = bt.getAttribute("data-capm"); $("p2pCapMenu").classList.remove("on");
+        if (a === "bottom") { var ls = $("p2pCapList"); if (ls) { S.autoScroll = true; ls.scrollTop = ls.scrollHeight; } }
+        else if (a === "save") saveTxt();
+        else if (a === "clear") { S.segs = []; S.interim = {}; S.note = ""; S.unread = 0; render(); }
+      };
+      if (!window.__p2pCapDocClose) { window.__p2pCapDocClose = true; document.addEventListener("click", function (ev) { try { var m = $("p2pCapMenu"); if (!m || !m.classList.contains("on")) return; if (ev.target.closest && (ev.target.closest("#p2pCapMenu") || ev.target.closest("#p2pCapMenuBtn"))) return; m.classList.remove("on"); } catch (e) {} }, true); }
       $("p2pCapAuto").onclick = function () { setAuto(!autoAllowed()); };
       updateAutoBtn();
       $("p2pCapPause").onclick = function () { if (!S.on) return; startNative(); };
@@ -267,20 +285,69 @@
     }
     addSeg(seg);
     try { if (p.lang) S.peerLang = p.lang; } catch (e) {}
+    if (!seg.translated && lang && lang !== my) {
+      try {
+        Promise.resolve(window.P2PTranslate.translate(String(p.original), my)).then(function (res) {
+          var dst = (res && !res.failed && res.text && String(res.text).trim() !== String(p.original)) ? String(res.text) : "";
+          if (!dst) return;
+          for (var i = S.segs.length - 1; i >= 0; i--) if (S.segs[i].id === seg.id) { S.segs[i].translated = dst; S.segs[i].toLang = my; break; }
+          render();
+        }, function () {});
+      } catch (e) {}
+    }
   }
 
   /* ---- native olaylari ---- */
   function nativeStop() {
     try { if (window.P2PSpeechCaptions) window.P2PSpeechCaptions.stop(); } catch (e) {}
+    stopWeb();
     S.nativeStarted = false;
+  }
+  var W = { rec: null, want: false, tok: 0 };
+  function stopWeb() { W.tok = (W.tok || 0) + 1; W.want = false; try { if (W.rec) { W.rec.onend = null; W.rec.onerror = null; W.rec.onresult = null; W.rec.stop(); } } catch (e) {} W.rec = null; }
+  function startWeb() {
+    if (!S.on) return;
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { S.note = "Bu cihazda ücretsiz konuşma tanıma desteklenmiyor."; render(); return; }
+    S.note = ""; var myTok = (W.tok = (W.tok || 0) + 1); W.want = true;
+    try { if (W.rec) { W.rec.onend = null; W.rec.onerror = null; W.rec.onresult = null; W.rec.stop(); } } catch (e) {}
+    var r = new SR(); r.lang = loc(myLang()); r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+    r.onresult = function (ev) {
+      if (myTok !== W.tok || !S.on) return;
+      var interim = "", fin = "";
+      for (var i = ev.resultIndex; i < ev.results.length; i++) { var res = ev.results[i]; if (res.isFinal) fin += res[0].transcript; else interim += res[0].transcript; }
+      if (interim.trim()) { S.interim["local"] = { text: interim.trim(), who: "Sen" }; render(); }
+      if (fin.trim()) { delete S.interim["local"]; handleFinal(fin.trim()); }
+    };
+    r.onerror = function (e) { if (myTok !== W.tok) return; if (e.error === "not-allowed" || e.error === "service-not-allowed") { W.want = false; S.note = "Mikrofon izni verilmedi."; render(); } };
+    r.onend = function () { if (myTok !== W.tok) return; W.rec = null; if (!W.want || !S.on) return; setTimeout(function () { if (myTok === W.tok && W.want && S.on) { try { startWeb(); } catch (e) {} } }, 350); };
+    try { r.start(); W.rec = r; } catch (e) {}
+  }
+  function handleFinal(txt) {
+    if (!S.on) return;
+    var id = "c" + Date.now() + "_" + (++S.seq);
+    var seg = { id: id, seq: S.seq, who: myName(), lang: myLang(), original: txt, translated: "", at: Date.now(), final: true };
+    addSeg(seg);
+    var to = peerLang();
+    var done = function (translated) {
+      var pkt = { t: "CC", type: "CC", id: id, seq: seg.seq, from: myId(), who: myName(), lang: myLang(), original: txt, translated: translated || "", toLang: (translated ? to : ""), final: true };
+      broadcastCC(pkt);
+    };
+    if (to && to !== myLang()) {
+      try { Promise.resolve(window.P2PTranslate.translate(txt, to)).then(function (res) {
+        var dst = (res && !res.failed && String(res.text || "").trim() !== txt) ? String(res.text) : "";
+        if (dst) { seg.translated = dst; seg.toLang = to; for (var i = 0; i < S.segs.length; i++) if (S.segs[i].id === id) { S.segs[i].translated = dst; S.segs[i].toLang = to; } render(); }
+        done(dst);
+      }, function () { done(""); }); } catch (e) { done(""); }
+    } else done("");
   }
   function startNative() {
     if (!S.on) return;
     var N = window.P2PSpeechCaptions;
-    if (!N || !N.hasNative || !N.hasNative()) { S.note = "Bu cihazda ücretsiz konuşma tanıma desteklenmiyor."; render(); return; }
+    if (!N || !N.hasNative || !N.hasNative()) { return startWeb(); }
     N.isAvailable().then(function (ok) {
       if (!S.on) return;
-      if (!ok) { S.note = "Bu cihazda ücretsiz konuşma tanıma desteklenmiyor."; render(); return; }
+      if (!ok) { return startWeb(); }
       S.note = "";
       var pn = $("p2pCapPause"); if (pn) pn.style.display = "none";
       N.start({ lang: loc(myLang()) }).then(function () { S.nativeStarted = true; render(); }, function () { S.note = "Konuşma tanıma başlatılamadı."; render(); });
@@ -300,21 +367,7 @@
       if (!S.on) return;
       var txt = String((d && d.text) || "").trim(); if (!txt) return;
       delete S.interim["local"]; render();
-      var id = "c" + Date.now() + "_" + (++S.seq);
-      var seg = { id: id, seq: S.seq, who: myName(), lang: myLang(), original: txt, translated: "", at: Date.now(), final: true };
-      addSeg(seg);
-      var to = peerLang();
-      var done = function (translated) {
-        var pkt = { t: "CC", type: "CC", id: id, seq: seg.seq, from: myId(), who: myName(), lang: myLang(), original: txt, translated: translated || "", toLang: (translated ? to : ""), final: true };
-        broadcastCC(pkt);
-      };
-      if (to && to !== myLang()) {
-        try { Promise.resolve(window.P2PTranslate.translate(txt, to)).then(function (res) {
-          var dst = (res && !res.failed && String(res.text || "").trim() !== txt) ? String(res.text) : "";
-          if (dst) { seg.translated = dst; seg.toLang = to; for (var i = 0; i < S.segs.length; i++) if (S.segs[i].id === id) { S.segs[i].translated = dst; S.segs[i].toLang = to; } render(); }
-          done(dst);
-        }, function () { done(""); }); } catch (e) { done(""); }
-      } else done("");
+      handleFinal(txt);
     });
     N.on("onState", function (d) {
       if (!S.on) return; var st = (d && d.state) || (d && d.value) || "";
