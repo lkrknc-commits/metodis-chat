@@ -327,7 +327,7 @@ select { cursor: pointer; appearance: none; padding-right: 30px;
   border: 1px solid var(--stroke); border-radius: 10px; padding: 2px; box-shadow: var(--shadow-sm); z-index: 4; }
 .msg-row.me .msg-actions { right: 0; }
 .msg-row:not(.me) .msg-actions { left: 0; }
-.bubble:hover .msg-actions { display: flex; }
+.bubble.menu-open .msg-actions { display: flex; }
 .msg-actions button { border: 0; background: transparent; cursor: pointer; font-size: 12.5px; padding: 4px 6px; border-radius: 7px; color: var(--fg-dim); }
 .msg-actions button:hover { background: var(--surface-3); color: var(--fg); }
 .msg-actions button.danger:hover { color: var(--bad); }

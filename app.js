@@ -1944,6 +1944,20 @@ window.__mkRec = window.__mkRec || function (stream) {
       if (bt) { var e2 = bt.getAttribute("data-e"); el.remove(); applyReaction(x, e2); }
     });
   }
+  /* ---------------- mesaj menüsü: yalnız uzun basma ---------------- */
+  function closeAllMsgMenus() {
+    document.querySelectorAll(".bubble.menu-open").forEach(function (el) { el.classList.remove("menu-open"); });
+  }
+  function openMsgMenu(b) {
+    document.querySelectorAll(".bubble.menu-open").forEach(function (el) { if (el !== b) el.classList.remove("menu-open"); });
+    b.classList.add("menu-open");
+    b.__lpFired = Date.now();
+  }
+  if (!window.__msgMenuDoc) {
+    window.__msgMenuDoc = true;
+    document.addEventListener("touchstart", function (e) { if (!e.target.closest || !e.target.closest(".bubble.menu-open")) closeAllMsgMenus(); }, { passive: true, capture: true });
+    document.addEventListener("mousedown", function (e) { if (!e.target.closest || !e.target.closest(".bubble.menu-open")) closeAllMsgMenus(); });
+  }
   /* ---------------- mesaj çizimi ---------------- */
   function bubble(x, cm) {
     const row = document.createElement("div");
@@ -2000,15 +2014,42 @@ window.__mkRec = window.__mkRec || function (stream) {
       '<button data-act="del" class="danger" title="Sil">🗑</button></div>';
     b.innerHTML = h;
     b.addEventListener("click", e => {
+      if (b.__lpFired && Date.now() - b.__lpFired < 800 && !e.target.closest(".msg-actions")) { b.__lpFired = 0; e.preventDefault(); e.stopPropagation(); return; }
+      if (b.classList.contains("menu-open") && !e.target.closest(".msg-actions")) { b.classList.remove("menu-open"); return; }
       const rpl = e.target.closest("[data-react]");
-      if (rpl) { e.stopPropagation(); applyReaction(x, rpl.dataset.react); return; }
+      if (rpl) { e.stopPropagation(); b.classList.remove("menu-open"); applyReaction(x, rpl.dataset.react); return; }
       const act = e.target.closest("[data-act]");
-      if (act) { e.stopPropagation(); msgAction(act.dataset.act, x, act.dataset.emoji || ""); return; }
+      if (act) { e.stopPropagation(); b.classList.remove("menu-open"); msgAction(act.dataset.act, x, act.dataset.emoji || ""); return; }
       if (e.target.closest("[data-locstop]")) { e.stopPropagation(); stopLiveLocation(x, S.activeChat, false); return; }
       if (e.target.closest(".loc-card")) { if (x.once || (!x.live && !x.expiresAt)) { e.stopPropagation(); openInMapApp(x.lat, x.lng, x.addr); return; } openLocationMap(x); return; }
       const img = e.target.closest("img.media");
       if (img && img.src) { $("lbImg").src = img.src; $("lightbox").classList.remove("hidden"); }
     });
+    b.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); openMsgMenu(b); });
+    (function () {
+      let tmr = null, sx = 0, sy = 0, moved = false;
+      const start = ev => {
+        if (ev.target.closest(".msg-actions")) return;
+        if (ev.target.closest("audio,video,input,textarea,a.dl-btn,[data-locstop]")) return;
+        const p = ev.touches ? ev.touches[0] : ev;
+        sx = p.clientX; sy = p.clientY; moved = false;
+        clearTimeout(tmr);
+        tmr = setTimeout(() => { if (!moved) openMsgMenu(b); }, 480);
+      };
+      const move = ev => {
+        const p = ev.touches ? ev.touches[0] : ev;
+        if (Math.abs(p.clientX - sx) > 10 || Math.abs(p.clientY - sy) > 10) { moved = true; clearTimeout(tmr); }
+      };
+      const end = () => { clearTimeout(tmr); };
+      b.addEventListener("touchstart", start, { passive: true });
+      b.addEventListener("touchmove", move, { passive: true });
+      b.addEventListener("touchend", end);
+      b.addEventListener("touchcancel", end);
+      b.addEventListener("mousedown", start);
+      b.addEventListener("mousemove", move);
+      b.addEventListener("mouseup", end);
+      b.addEventListener("mouseleave", end);
+    })();
     row.appendChild(b);
     return row;
   }
