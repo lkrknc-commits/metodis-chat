@@ -1,7 +1,7 @@
 /* rehber_tab.js  v9  ·  4. ALT SEKME: Sohbetler | Durum | Aramalar | Rehber */
 (function () {
   "use strict";
-  var SURUM = "9";
+  var SURUM = "10";
   var $ = function (id) { return document.getElementById(id); };
   function toast(m, k) { try { if (typeof window.toast === "function") return window.toast(m, k); } catch (e) {} console.log("[rehber]", m); }
 
@@ -142,6 +142,37 @@
     return C.Plugins.Contacts || null;
   }
 
+  async function hamEslestir(tel) {
+    if (!(window.P2PCloud && typeof window.P2PCloud.matchContacts === "function")) return [];
+    var r = null;
+    try { r = await window.P2PCloud.matchContacts(tel); } catch (e) { return []; }
+    if (Array.isArray(r)) return r;
+    if (r && Array.isArray(r.matches)) return r.matches;
+    return [];
+  }
+
+  /* Sunucu eşleşen kullanıcıyı döndürdü ama numarayı döndürmediyse:
+     numara listesini yarıya bölerek hangi numaranın eşleştiğini bul (numara bazlı, isimden değil). */
+  async function numaraCoz(tel) {
+    var out = {}, cagri = 0;
+    async function dal(liste) {
+      if (!liste.length || cagri > 80) return;
+      cagri++;
+      var arr = await hamEslestir(liste);
+      if (!arr.length) return;
+      if (liste.length === 1) { out[anahtar(liste[0])] = arr[0] || {}; return; }
+      if (arr.length >= liste.length) {
+        for (var z = 0; z < liste.length; z++) out[anahtar(liste[z])] = arr[z] || arr[0] || {};
+        return;
+      }
+      var mid = Math.floor(liste.length / 2);
+      await dal(liste.slice(0, mid));
+      await dal(liste.slice(mid));
+    }
+    await dal(tel);
+    return out;
+  }
+
   async function eslestir(tel) {
     var esles = {}, haritaVar = false, donen = 0;
     try {
@@ -153,10 +184,19 @@
           try { r = await window.P2PCloud.matchContacts(dilim); } catch (e1) { console.log("[rehber] eslesme hatasi", e1); continue; }
           var arr = (r && (r.matches || r)) || [];
           donen += arr.length;
+          var eksik = 0;
           for (var k = 0; k < arr.length; k++) {
             var m = arr[k] || {};
             var kk = anahtar(m.phone || m.phone_e164 || m.tel || "");
             if (kk) { esles[kk] = m; haritaVar = true; }
+            else eksik++;
+          }
+          /* numarasız gelen eşleşmeler: numarayı yarıya bölerek bul */
+          if (eksik) {
+            try {
+              var coz = await numaraCoz(dilim);
+              for (var q in coz) { if (coz[q]) { esles[q] = coz[q]; haritaVar = true; } }
+            } catch (e2) { console.log("[rehber] numara cozum hatasi", e2); }
           }
         }
       }
@@ -314,7 +354,7 @@
     var ul = $("rbList"); if (!ul) return;
     var q = ($("rbAra") && $("rbAra").value || "").toLowerCase().trim();
     var list = kayit.filter(function (x) {
-      if (sekme === "app" ? !x.uid : !!x.uid) return false;
+      if (sekme === "app" && !x.uid) return false;
       if (!q) return true;
       return (x.ad || "").toLowerCase().indexOf(q) >= 0 || (x.tel || "").indexOf(q) >= 0 || (x.kullanici || "").toLowerCase().indexOf(q) >= 0;
     });
@@ -330,7 +370,7 @@
       var x = list[i];
       var av = x.avatar ? '<img src="' + x.avatar + '" alt="" />' : (x.ad || "?").slice(0, 1).toUpperCase();
       var act;
-      if (sekme === "app") {
+      if (x.uid) {
         act = '<button class="g" data-sohbet="' + x.uid + '" title="Sohbet" style="display:flex;align-items:center;justify-content:center"><img src="icons/chat.png?v=1" alt="" style="width:20px;height:20px;object-fit:contain;display:block"/></button>' +
               '<button class="g" data-ses="' + x.uid + '" title="Sesli ara">\uD83D\uDCDE</button>' +
               '<button class="v" data-video="' + x.uid + '" title="G\u00F6r\u00FCnt\u00FCl\u00FC ara">\uD83D\uDCF9</button>';
