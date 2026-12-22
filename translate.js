@@ -505,23 +505,31 @@
     var txt = String(d.text || "").trim(); if (!txt) return;
     var myId = ""; try { myId = (profile() || {}).id || ""; } catch (e) {}
     if (myId && rid && rid === myId) return;
+    ST.seen = ST.seen || {};
+    var sk = String(rid || "") + "|" + txt.toLowerCase();
+    var sv = ST.seen[sk];
+    if (sv && (Date.now() - sv) < 8000) return;
+    ST.seen[sk] = Date.now();
+    if (Object.keys(ST.seen).length > 200) ST.seen = {};
     var to = myLang();
     var who = d.name || "Katılımcı";
     var sc = scriptLang(txt);
     if (sc && sc === to) { addLine(who, txt, "", sc, "voice"); return; }
-    trAuto(txt, to).then(function (res) {
+    var handle = function (res) {
       if (!ST.on) return;
+      if ((!res || res.failed) && !handle.retried) {
+        handle.retried = true;
+        setTimeout(function () { trAuto(txt, to).then(handle).catch(function () { handle({ failed: true }); }); }, 600);
+        return;
+      }
       if (!res || res.failed) { addLine(who, txt, "⚠ çevrilemedi", sc || d.src || guessLang(txt), "voice"); place(); return; }
       if (res.same || (res.src && res.src === to)) { addLine(who, txt, "", res.src || sc || guessLang(txt), "voice"); place(); return; }
       var dst = (res.text && res.text.trim() !== txt) ? res.text : "";
       addLine(who, txt, dst, res.src || sc || guessLang(txt), "voice");
       if (dst && ST.speak) speak(dst, to);
       place();
-    }).catch(function () {
-      if (!ST.on) return;
-      addLine(who, txt, "⚠ çevrilemedi", sc || d.src || guessLang(txt), "voice");
-      place();
-    });
+    };
+    trAuto(txt, to).then(handle).catch(function () { handle({ failed: true }); });
   }
 
   /* Sesli okuma: önce cihaz TTS, yoksa Google Translate TTS */

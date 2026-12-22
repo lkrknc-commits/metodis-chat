@@ -122,14 +122,14 @@ public class SpeechCaptionsPlugin extends Plugin {
             recIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, locale);
             recIntent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
             recIntent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-            recIntent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L);
-            recIntent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1000L);
+            recIntent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L);
+            recIntent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 800L);
             recognizer = createRecognizer();
             if (recognizer == null) { fail("recognizer_unavailable", null); return; }
             recIntent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, onDevice);
             running = true;
-            usePcm = !Boolean.FALSE.equals(call.getBoolean("pcm", true))
-                    && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU;
+            // Ham PCM hatti tanima kalitesini dusuruyor; kullanmiyoruz.
+            usePcm = false;
             final int session = generation;
             maybeCheckLangPack(locale, session, () -> {
                 if (session != generation || pendingStart != call || !running) return;
@@ -153,15 +153,10 @@ public class SpeechCaptionsPlugin extends Plugin {
     }
 
     private SpeechRecognizer createRecognizer() {
-        Context ctx = getContext();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            try {
-                SpeechRecognizer sr = SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx);
-                if (sr != null) { onDevice = true; return sr; }
-            } catch (Exception e) { Log.w(TAG, "on-device yok: " + e.getMessage()); }
-        }
+        // Dogruluk: cihaz ustu (on-device) model aksanli/diyalektli konusmada
+        // kelimeleri uyduruyor; standart (Google) tanima motorunu tercih et.
         onDevice = false;
-        return SpeechRecognizer.createSpeechRecognizer(ctx);
+        return SpeechRecognizer.createSpeechRecognizer(getContext());
     }
 
     /* Ignore support/model callbacks from an earlier session or after the timeout. */
@@ -337,11 +332,7 @@ public class SpeechCaptionsPlugin extends Plugin {
                 stopPcm();
                 String txt = firstResult(results);
                 float conf = firstConfidence(results);
-                if ((txt == null || txt.isEmpty()) && lastPartial != null && !lastPartial.isEmpty()) {
-                    // Bazi motorlar final gondermeden kapanir; son ara metni kaybetme.
-                    txt = lastPartial;
-                    conf = 0.45f;
-                }
+                // Yarim/yarim yamalak kelime yayinlamamak icin son ara metni final sayma.
                 lastPartial = null;
                 if (txt != null && !txt.isEmpty()) {
                     JSObject o = new JSObject(); o.put("text", txt); o.put("confidence", (double) conf);
@@ -354,20 +345,7 @@ public class SpeechCaptionsPlugin extends Plugin {
                 if (!current()) return;
                 activeListener = null;
                 stopPcm();
-                // Hata/kesinti aninda biriken ara metni final olarak yayinla; JS tarafi
-                // dusuk guvenle isaretleyip sonraki oturumun parcasiyla birlestirir.
-                if (lastPartial != null && !lastPartial.isEmpty()
-                        && error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS
-                        && error != SpeechRecognizer.ERROR_CLIENT
-                        && error != SpeechRecognizer.ERROR_AUDIO
-                        && error != SpeechRecognizer.ERROR_NETWORK
-                        && error != SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
-                    JSObject co = new JSObject();
-                    co.put("text", lastPartial);
-                    co.put("confidence", 0.25);
-                    co.put("carry", true);
-                    notifyListeners("onFinal", co);
-                }
+                // Kesintide ara metni yayinlama (yarim kelime / bozuk cumle uretiyor).
                 lastPartial = null;
                 if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                     consecutiveErrors = 0;
@@ -453,10 +431,6 @@ public class SpeechCaptionsPlugin extends Plugin {
 
     private void fail(String code, Exception error) {
         if (error != null) Log.w(TAG, code, error);
-        if (lastPartial != null && !lastPartial.isEmpty()) {
-            JSObject co = new JSObject(); co.put("text", lastPartial); co.put("confidence", 0.25); co.put("carry", true);
-            notifyListeners("onFinal", co);
-        }
         lastPartial = null;
         PluginCall call = pendingStart;
         pendingStart = null;

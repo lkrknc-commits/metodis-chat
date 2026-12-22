@@ -459,6 +459,7 @@
   }
 
   /* ---- gelen CC paketi ---- */
+  var capRecvTextSeen = {};
   function receive(p) {
     if (!p || typeof p !== "object") return;
     if (!p.id) p.id = "r" + Date.now() + "_" + (p.seq || Math.random());
@@ -466,6 +467,13 @@
     var who = p.who || p.name || "Katilimci";
     var k = JSON.stringify([p.from || who, p.id, !!p.final, p.original || ""]);
     if (S.seen[k]) return; S.seen[k] = Date.now();
+    if (p.final && p.original) {
+      var ck = String(p.from || who) + "|" + String(p.original).replace(/\s+/g, " ").trim().toLowerCase();
+      var prevTs = capRecvTextSeen[ck];
+      if (prevTs && (Date.now() - prevTs) < 6000) return;
+      capRecvTextSeen[ck] = Date.now();
+      if (Object.keys(capRecvTextSeen).length > 300) capRecvTextSeen = {};
+    }
     var lang = String(p.lang || "").trim().slice(0, 2).toLowerCase();
     if (!/^[a-z]{2}$/.test(lang)) lang = "";
     var interimKey = "peer:" + (p.from || p.id);
@@ -488,13 +496,17 @@
     // Konuşma dili profil dili değildir. Grup üyeleri ortak hedefi değiştiremez.
     if (!isGroupCall(visibleOverlay()) && NAME[langCode(p.profileLang)] && p.from) S.peerLang = langCode(p.profileLang);
     if (!capIsDel(seg) && !seg.translated) {
-      captionTranslation(seg.original.trim(), lang, my).then(function (dst) {
-        if (S.segs.indexOf(seg) < 0 || capIsDel(seg) || myLang() !== my) return;
-        if (dst && dst.text) { seg.translated = dst.text; seg.toLang = my; }
-        if (dst && dst.detected) seg.lang = dst.detected;
-        if (!dst) { seg.translationFailed = true; }
-        render();
-      });
+      var tryTr = function (attempt) {
+        captionTranslation(seg.original.trim(), lang, my).then(function (dst) {
+          if (S.segs.indexOf(seg) < 0 || capIsDel(seg) || myLang() !== my) return;
+          if ((!dst || !dst.text) && attempt < 2) { setTimeout(function () { tryTr(attempt + 1); }, 700); return; }
+          if (dst && dst.text) { seg.translated = dst.text; seg.toLang = my; seg.translationFailed = false; }
+          if (dst && dst.detected) seg.lang = dst.detected;
+          if (!dst || !dst.text) { seg.translationFailed = true; }
+          render();
+        }, function () { if (attempt < 2) { setTimeout(function () { tryTr(attempt + 1); }, 700); } else { seg.translationFailed = true; render(); } });
+      };
+      tryTr(0);
     }
   }
 
@@ -612,7 +624,7 @@
   function emitFinal(txt, spokenLang) {
     if (!S.on) return;
     S.lastEmit = String(txt || "").trim().toLowerCase(); S.lastEmitAt = Date.now();
-    var sourceLang = spokenLang || myLang();
+    var sourceLang = spokenLang || recognition.lang || speechChoice() || myLang();
     var id = "c" + Date.now() + "_" + (++S.seq);
     var seg = { id: id, seq: S.seq, who: myName(), lang: sourceLang, original: txt, translated: "", at: Date.now(), final: true };
     addSeg(seg);
@@ -630,11 +642,15 @@
       broadcastCC(pkt);
     }
     var timer = setTimeout(send, 2000);
-    captionTranslation(txt, sourceLang, to).then(function (dst) {
-      clearTimeout(timer); send(dst);
-      if (!dst || !dst.text || S.segs.indexOf(seg) < 0 || capIsDel(seg)) return;
-      seg.translated = dst.text; seg.toLang = to; render();
-    }, function () { clearTimeout(timer); send(); });
+    var trOnce = function (attempt) {
+      captionTranslation(txt, sourceLang, to).then(function (dst) {
+        if ((!dst || !dst.text) && attempt < 1) { trOnce(attempt + 1); return; }
+        clearTimeout(timer); send(dst);
+        if (!dst || !dst.text || S.segs.indexOf(seg) < 0 || capIsDel(seg)) return;
+        seg.translated = dst.text; seg.toLang = to; render();
+      }, function () { if (attempt < 1) { trOnce(attempt + 1); return; } clearTimeout(timer); send(); });
+    };
+    trOnce(0);
   }
   function startNative(lang, restart) {
     if (!S.on) return;
