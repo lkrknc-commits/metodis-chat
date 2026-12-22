@@ -257,7 +257,7 @@
       if (ln.dstText) { var t = document.createElement("div"); t.className = "tr-fl-dst"; t.textContent = ln.dstText; d.appendChild(t); }
       list.appendChild(d);
     });
-    if (ST.tmp) {
+    if (false && ST.tmp) {
       var td = document.createElement("div"); td.className = "tr-fl-line";
       var tw = document.createElement("div"); tw.className = "tr-fl-who"; tw.textContent = "Sen · dinleniyor…";
       var ts = document.createElement("div"); ts.className = "tr-fl-src"; ts.textContent = ST.tmp;

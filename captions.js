@@ -487,10 +487,7 @@
     var lang = String(p.lang || "").trim().slice(0, 2).toLowerCase();
     if (!/^[a-z]{2}$/.test(lang)) lang = "";
     var interimKey = "peer:" + (p.from || p.id);
-    if (!p.final) {
-      showPeerInterim(interimKey, String(p.original || "").trim(), who, lang);
-      render(); return;
-    }
+    if (!p.final) { return; } // gecici (anlik) metin yok sayilir
     if (!p.original) return;
     clearPeerInterim(interimKey);
     if (!p.from) { /* Eski paketlerde gönderen kimliği olmayabilir. */
@@ -873,10 +870,9 @@
     }).catch(function () { fallbackToWeb(token, true); });
   }
   function handlePartial(txt) {
-    S.interim["local"] = { text: txt, who: "Sen" }; render();
-    var now = Date.now(); if (now - (S.lastInterimSent["local"] || 0) < MAXINTERIM_SEND_MS) return;
-    S.lastInterimSent["local"] = now;
-    broadcastCC({ t: "CC", type: "CC", id: "li" + Math.floor(now / 1000), seq: 0, from: myId(), who: myName(), lang: recognition.lang, original: txt, translated: "", final: false });
+    // Anlik (gecici) metin artik gosterilmez ve karsi tarafa gonderilmez.
+    // Yalniz cumle tamamlaninca (pushFinalPart) tek satir yayinlanir.
+    return;
   }
   function bindNative() {
     var N = window.P2PSpeechCaptions; if (!N) return;
