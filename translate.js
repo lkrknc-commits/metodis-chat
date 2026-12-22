@@ -345,7 +345,7 @@
     if (sp > TR_MAX * 0.5) { tail = head.slice(sp) + tail; head = head.slice(0, sp); }
     return [head.trim(), tail.trim()];
   }
-  function pushFinal(txt) {
+  function pushFinal(txt, conf) {
     txt = trClean(txt); if (!txt) return;
     // ayni finalin yeniden gelmesini engelle (tanima yeniden baslarken sik olur)
     var now = Date.now();
@@ -354,8 +354,10 @@
     ST.buf = trJoin(ST.buf, txt);
     if (ST.buf.length >= TR_MAX) { flushFinal(true); return; }
     try { clearTimeout(ST.flushTm); } catch (e) {}
+    // Dusuk guvenli kisa parca: hemen kapatma, devami gelirse birlestir (tum diller).
+    var low = (typeof conf === "number" && conf > 0 && conf < 0.30 && txt.length < 26 && ST.buf.length < 60);
     var punct = TR_END.test(ST.buf) && ST.buf.length >= TR_MIN_PUNCT;
-    ST.flushTm = setTimeout(function () { flushFinal(false); }, punct ? TR_PUNCT : TR_SILENCE);
+    ST.flushTm = setTimeout(function () { flushFinal(false); }, (punct && !low) ? TR_PUNCT : TR_SILENCE);
   }
   function flushFinal(force) {
     try { clearTimeout(ST.flushTm); } catch (e) {}
@@ -386,7 +388,7 @@
     N.on("onFinal", function (d) {
       if (!ST.on || !NAT.active) return;
       var x = String((d && d.text) || "").trim(); if (!x) return;
-      ST.tmp = ""; pushFinal(x); paint();
+      ST.tmp = ""; pushFinal(x, (typeof d.confidence === "number" ? d.confidence : 0)); paint();
     });
     N.on("onError", function (d) {
       if (!ST.on || !NAT.active) return;
@@ -443,8 +445,8 @@
       if (interim.trim()) { ST.tmp = (ST.buf ? ST.buf + " " : "") + interim.trim(); paint(); }
       if (fin.trim()) {
         var c0 = 1; try { for (var q = ev.resultIndex; q < ev.results.length; q++) { var rr = ev.results[q]; if (rr.isFinal && rr[0] && typeof rr[0].confidence === "number" && rr[0].confidence > 0) c0 = Math.min(c0, rr[0].confidence); } } catch (e) {}
-        if (c0 < 0.30 && fin.trim().length < 26 && (ST.buf || "").length < 60) { ST.tmp = trJoin(ST.buf, fin.trim()); }
-        else { ST.tmp = ""; pushFinal(fin.trim()); }
+        if (c0 < 0.30 && fin.trim().length < 26 && (ST.buf || "").length < 60) { ST.tmp = trJoin(ST.buf, fin.trim()); pushFinal(fin.trim(), c0); }
+        else { ST.tmp = ""; pushFinal(fin.trim(), c0); }
         paint();
       }
     };

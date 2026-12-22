@@ -53,6 +53,8 @@ public class SpeechCaptionsPlugin extends Plugin {
     private int consecutiveErrors = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable restartTask;
+    // Son ara (partial) metin: tanima oturumu kapaninca kelime kaybolmasin diye tasinir.
+    private String lastPartial = null;
 
     // State and all SpeechRecognizer calls belong to the main looper.
     private static final int MAX_ERRORS = 5;
@@ -323,6 +325,7 @@ public class SpeechCaptionsPlugin extends Plugin {
                 if (!current()) return;
                 String txt = firstResult(results);
                 if (txt != null && !txt.isEmpty()) {
+                    lastPartial = txt;
                     JSObject o = new JSObject(); o.put("text", txt); notifyListeners("onPartial", o);
                 }
             }
@@ -333,8 +336,16 @@ public class SpeechCaptionsPlugin extends Plugin {
                 consecutiveErrors = 0;
                 stopPcm();
                 String txt = firstResult(results);
+                float conf = firstConfidence(results);
+                if ((txt == null || txt.isEmpty()) && lastPartial != null && !lastPartial.isEmpty()) {
+                    // Bazi motorlar final gondermeden kapanir; son ara metni kaybetme.
+                    txt = lastPartial;
+                    conf = 0.45f;
+                }
+                lastPartial = null;
                 if (txt != null && !txt.isEmpty()) {
-                    JSObject o = new JSObject(); o.put("text", txt); notifyListeners("onFinal", o);
+                    JSObject o = new JSObject(); o.put("text", txt); o.put("confidence", (double) conf);
+                    notifyListeners("onFinal", o);
                 }
                 scheduleRestart(220);
             }
@@ -343,6 +354,21 @@ public class SpeechCaptionsPlugin extends Plugin {
                 if (!current()) return;
                 activeListener = null;
                 stopPcm();
+                // Hata/kesinti aninda biriken ara metni final olarak yayinla; JS tarafi
+                // dusuk guvenle isaretleyip sonraki oturumun parcasiyla birlestirir.
+                if (lastPartial != null && !lastPartial.isEmpty()
+                        && error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS
+                        && error != SpeechRecognizer.ERROR_CLIENT
+                        && error != SpeechRecognizer.ERROR_AUDIO
+                        && error != SpeechRecognizer.ERROR_NETWORK
+                        && error != SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
+                    JSObject co = new JSObject();
+                    co.put("text", lastPartial);
+                    co.put("confidence", 0.25);
+                    co.put("carry", true);
+                    notifyListeners("onFinal", co);
+                }
+                lastPartial = null;
                 if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                     consecutiveErrors = 0;
                     scheduleRestart(300); return;
@@ -375,6 +401,16 @@ public class SpeechCaptionsPlugin extends Plugin {
         ArrayList<String> list = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
         if (list == null || list.isEmpty()) return null;
         return list.get(0);
+    }
+
+    /* Motorun bildirdigi guven (0..1); yoksa 0 = bilinmiyor. */
+    private float firstConfidence(android.os.Bundle b) {
+        if (b == null) return 0f;
+        try {
+            float[] c = b.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES);
+            if (c != null && c.length > 0 && c[0] >= 0f) return c[0];
+        } catch (Exception e) {}
+        return 0f;
     }
 
     private void retry() {
@@ -417,6 +453,11 @@ public class SpeechCaptionsPlugin extends Plugin {
 
     private void fail(String code, Exception error) {
         if (error != null) Log.w(TAG, code, error);
+        if (lastPartial != null && !lastPartial.isEmpty()) {
+            JSObject co = new JSObject(); co.put("text", lastPartial); co.put("confidence", 0.25); co.put("carry", true);
+            notifyListeners("onFinal", co);
+        }
+        lastPartial = null;
         PluginCall call = pendingStart;
         pendingStart = null;
         stopInternal(false);
@@ -437,6 +478,7 @@ public class SpeechCaptionsPlugin extends Plugin {
         pendingStart = null;
         stopPcm();
         destroyRecognizer();
+        lastPartial = null;
         recIntent = null;
         if (call != null) call.reject("start cancelled");
         if (emit) emitState("stopped");
