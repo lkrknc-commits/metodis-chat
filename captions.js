@@ -20,7 +20,8 @@
   function capDelSave(){ try{ var ks=Object.keys(S.del); if(ks.length>600){ ks.sort(function(a,b){ return S.del[a]-S.del[b]; }); for(var i=0;i<ks.length-400;i++) delete S.del[ks[i]]; } localStorage.setItem(CAPDEL_KEY, JSON.stringify(S.del)); }catch(e){} }
   function capIsDel(x){ try{ return !!(S.del[x.id] || S.del[capDKey(x)]); }catch(e){ return false; } }
   var S = { on: false, overlay: null, segs: [], seq: 0, interim: {}, autoScroll: true, unread: 0, del: capDelLoad(),
-            lastInterimSent: {}, seen: {}, nativeStarted: false, note: "", peerLang: "", sessionActive: false, userClosed: false };
+            lastInterimSent: {}, seen: {}, nativeStarted: false, note: "", peerLang: "", sessionActive: false, userClosed: false,
+            buf: "", bufLang: "", flushTm: null, lastEmit: "", lastEmitAt: 0 };
 
   function profile() { try { return JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}; } catch (e) { return {}; } }
   function myId() { var p = profile(); return p.id || p.profileId || ""; }
@@ -529,9 +530,9 @@
     r.onresult = function (ev) {
       if (myTok !== W.tok || !S.on) return;
       W.errs = 0;
-      var interim = "", fin = "";
-      for (var i = ev.resultIndex; i < ev.results.length; i++) { var res = ev.results[i]; if (res.isFinal) fin += res[0].transcript; else interim += res[0].transcript; }
-      if (fin.trim()) { delete S.interim["local"]; handleFinal(fin.trim(), recognition.lang); }
+      var interim = "", fin = "", fconf = 0;
+      for (var i = ev.resultIndex; i < ev.results.length; i++) { var res = ev.results[i]; if (res.isFinal) { fin += res[0].transcript; if (typeof res[0].confidence === "number") fconf = res[0].confidence; } else interim += res[0].transcript; }
+      if (fin.trim()) { delete S.interim["local"]; pushFinalPart(fin.trim(), recognition.lang, fconf); }
       if (interim.trim()) handlePartial(interim.trim());
     };
     r.onerror = function (e) { if (myTok !== W.tok) return;
@@ -553,8 +554,64 @@
     if (W.errs >= 2) { W.want = false; S.note = "Konuşma tanıma bu cihazda başlatılamadı. Aşağıdaki kutuya yazarak ekleyebilirsiniz (çeviri yine yapılır)."; showType(true); render(); return; }
     setTimeout(function () { if (token === W.tok && W.want && S.on) startWeb(); }, 350);
   }
-  function handleFinal(txt, spokenLang) {
+  /* ---- cumle birlestirme (tum diller): gecici parcalar tek cumlede toplanir ---- */
+  var CAP_TERM_RE = /[.!?\u2026\u3002\uff01\uff1f\u061f\u06d4\u0964\n]\s*$/;
+  var CAP_CJK_RE = /[\u3040-\u30ff\u3400-\u9fff\u0e00-\u0e7f]/;
+  function capDedup(prev, txt) {
+    txt = String(txt || "").replace(/\s+/g, " ").trim();
+    if (!txt) return "";
+    // ardisik kelime tekrari: "bakiyoruz bakiyoruz" -> "bakiyoruz"
+    txt = txt.replace(/\b(\S+)(\s+\1\b)+/gi, "$1");
+    // bosluksuz dillerde (CJK/Tay) ayni kisa blok tekrari
+    txt = txt.replace(/^(.{2,12})\1+$/, "$1");
+    prev = String(prev || "").trim();
+    if (!prev) return txt;
+    var a = prev.split(/\s+/), b = txt.split(/\s+/);
+    // yeni parca onceki kelimenin tekrariyla basliyorsa at
+    if (b.length && a.length && b[0].toLowerCase() === a[a.length - 1].toLowerCase()) return b.slice(1).join(" ");
+    // yeni parcanin basi oncekinin sonuyla ortusuyorsa (tanima yeniden baslarken) at
+    var tail = prev.slice(-Math.min(prev.length, 40)).toLowerCase(), low = txt.toLowerCase();
+    for (var n = Math.min(low.length, tail.length, 24); n >= 4; n--) {
+      if (tail.slice(-n) === low.slice(0, n)) { txt = txt.slice(n).trim(); break; }
+    }
+    return txt;
+  }
+  function capLastSpace(x) { for (var i = x.length - 1; i > 0; i--) if (/\s/.test(x[i])) return i; return -1; }
+  function capFlushFinal() {
+    try { clearTimeout(S.flushTm); } catch (e) {}
+    S.flushTm = null;
+    var txt = String(S.buf || "").trim(), lg = S.bufLang || recognition.lang || "";
+    S.buf = ""; S.bufLang = "";
+    if (!txt || !S.on) return;
+    emitFinal(txt, lg);
+  }
+  function pushFinalPart(txt, spokenLang, conf) {
     if (!S.on) return;
+    var t = capDedup(S.buf, txt);
+    if (!t) return;
+    if (spokenLang) S.bufLang = spokenLang;
+    if (S.buf) S.buf += (CAP_CJK_RE.test(S.buf.slice(-1)) && CAP_CJK_RE.test(t.slice(0, 1))) ? t : (" " + t);
+    else S.buf = t;
+    var now = Date.now(), low = S.buf.trim().toLowerCase();
+    if (S.lastEmit && low === S.lastEmit && now - S.lastEmitAt < 12000) return;
+    try { clearTimeout(S.flushTm); } catch (e) {}
+    if (S.buf.length >= 180) {
+      var cut = CAP_CJK_RE.test(S.buf) ? -1 : capLastSpace(S.buf.slice(0, 180));
+      var head, rest;
+      if (cut > 60) { head = S.buf.slice(0, cut); rest = S.buf.slice(cut).trim(); }
+      else { head = S.buf.slice(0, 180); rest = S.buf.slice(180).trim(); }
+      S.buf = rest; S.bufLang = rest ? S.bufLang : "";
+      emitFinal(head.trim(), spokenLang || recognition.lang || myLang());
+      if (S.buf) S.flushTm = setTimeout(capFlushFinal, 1100);
+      return;
+    }
+    var weak = (typeof conf === "number" && conf > 0 && conf < 0.30 && S.buf.length < 15);
+    if (CAP_TERM_RE.test(S.buf) && !weak) S.flushTm = setTimeout(capFlushFinal, 220);
+    else S.flushTm = setTimeout(capFlushFinal, 1100);
+  }
+  function emitFinal(txt, spokenLang) {
+    if (!S.on) return;
+    S.lastEmit = String(txt || "").trim().toLowerCase(); S.lastEmitAt = Date.now();
     var sourceLang = spokenLang || myLang();
     var id = "c" + Date.now() + "_" + (++S.seq);
     var seg = { id: id, seq: S.seq, who: myName(), lang: sourceLang, original: txt, translated: "", at: Date.now(), final: true };
@@ -624,7 +681,7 @@
       if (!S.on || recognition.mode !== "native") return;
       var txt = String((d && d.text) || "").trim(); if (!txt) return;
       delete S.interim["local"]; render();
-      handleFinal(txt, recognition.lang);
+      pushFinalPart(txt, recognition.lang, (typeof d.confidence === "number" ? d.confidence : 0));
     });
     N.on("onState", function (d) {
       if (!S.on || recognition.mode !== "native") return; var st = (d && d.state) || (d && d.value) || "";
@@ -650,8 +707,10 @@
     S.userClosed = !want;
     if (S.on) {
       S.note = ""; S.autoScroll = true; S.unread = 0; S.seen = {}; S.lastInterimSent = {}; W.errs = 0; showType(false);
+      try { clearTimeout(S.flushTm); } catch (e) {} S.flushTm = null; S.buf = ""; S.bufLang = ""; S.lastEmit = ""; S.lastEmitAt = 0;
       startNative();
     } else {
+      try { clearTimeout(S.flushTm); } catch (e) {} S.flushTm = null; S.buf = ""; S.bufLang = "";
       nativeStop(); S.interim = {}; S.note = ""; var pn = $("p2pCapPause"); if (pn) pn.style.display = "none";
     }
     try { localStorage.setItem("p2p_cap_on", S.on ? "1" : "0"); } catch (e) {}

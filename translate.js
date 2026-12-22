@@ -109,8 +109,11 @@
   var $ = function (id) { return document.getElementById(id); };
   var NAME = { tr: "Türkçe", en: "English", ru: "Русский", de: "Deutsch", zh: "中文", fr: "Français", es: "Español", it: "Italiano", pt: "Português", nl: "Nederlands", pl: "Polski", uk: "Українська", ar: "العربية", fa: "فارسی", ja: "日本語", ko: "한국어", hi: "हिन्दी", id: "Indonesia", az: "Azərbaycan", kk: "Қазақша", uz: "Oʻzbek", bg: "Български", ro: "Română", el: "Ελληνικά", he: "עברית", th: "ไทย", vi: "Tiếng Việt", sv: "Svenska", cs: "Čeština", hu: "Magyar", da: "Dansk", fi: "Suomi", no: "Norsk", hr: "Hrvatski", sr: "Српски", sk: "Slovenčina", sl: "Slovenščina" };
   var LOC = { tr: "tr-TR", en: "en-US", ru: "ru-RU", de: "de-DE", zh: "zh-CN" };
+  function locOf(l) { return LOC[l] || (l ? (l + "-" + String(l).toUpperCase()) : "tr-TR"); }
   var ROT = ["tr", "en", "de", "ru", "zh"];
   var ST = { on: false, want: false, rec: null, listening: false, cache: {}, lines: [], speak: false, tmp: "", note: "", backoff: 0, langIdx: -1, lastOk: 0, tok: 0, buf: "", flushTm: null, sig: "", lastTry: 0 };
+  ST.lastFin = ""; ST.lastFinTs = 0; ST.sBuf = "";
+  function recLang() { try { var x = String(localStorage.getItem("p2p_tr_reclang") || "").toLowerCase(); if (x && NAME[x]) return x; } catch (e) {} return myLang(); }
   try { ST.on = localStorage.getItem("p2p_call_tr_on") === "1"; } catch (e) {}
   try { ST.speak = localStorage.getItem("p2p_tr_speak") === "1"; } catch (e) {}
 
@@ -190,6 +193,7 @@
       f.id = "trFlowCall";
       f.innerHTML =
         '<div class="tr-fl-lbl" id="trFlowLbl">Canlı çeviri</div>' +
+        '<div class="tr-fl-mrow"><select id="trRecLang" title="Konuşma tanıma dili" style="flex:1;min-width:0;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:#eaf2fb;border-radius:10px;padding:6px 8px;font-size:12px">' + trLangOpts() + '</select></div>' +
         '<div id="trFlowList"></div>' +
         '<div class="tr-fl-mrow">' +
           '<input id="trManual" maxlength="240" placeholder="⌨️ Yazarak çevir ve gönder…" autocomplete="off" enterkeyhint="send">' +
@@ -199,11 +203,18 @@
       ov.appendChild(f);
       $("trManualSend").onclick = manualSend;
       $("trManual").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); manualSend(); } });
+      var slx = $("trRecLang");
+      if (slx) { try { slx.value = localStorage.getItem("p2p_tr_reclang") || ""; } catch (e) {} slx.onchange = function () { try { if (slx.value) localStorage.setItem("p2p_tr_reclang", slx.value); else localStorage.removeItem("p2p_tr_reclang"); } catch (e) {} try { stopListening(); } catch (e) {} if (ST.on) startListening(); }; }
       $("trSpeak").onclick = function () { ST.speak = !ST.speak; try { localStorage.setItem("p2p_tr_speak", ST.speak ? "1" : "0"); } catch (e) {} paint(); };
     }
     paint();
   }
 
+  function trLangOpts() {
+    var o = '<option value="">Otomatik (' + (NAME[myLang()] || myLang()) + ')</option>';
+    Object.keys(NAME).forEach(function (k) { o += '<option value="' + k + '">' + NAME[k] + '</option>'; });
+    return o;
+  }
   function place() {
     var ov = $("callOverlay"), f = $("trFlowCall");
     if (!ov || !f) return;
@@ -288,18 +299,76 @@
   }
 
   /* Konuşma tanıma: kullanıcının kendi dilinde, kesintisiz; dil döndürme yok */
-  function pushFinal(txt) {
-    txt = String(txt || "").trim(); if (!txt) return;
-    ST.buf = (ST.buf ? ST.buf + " " : "") + txt;
-    if (ST.buf.length >= 160) { flushFinal(); return; }
-    try { clearTimeout(ST.flushTm); } catch (e) {}
-    ST.flushTm = setTimeout(flushFinal, 700);
+  var TR_SILENCE = 1100, TR_PUNCT = 220, TR_MAX = 180, TR_MIN_PUNCT = 12;
+  var TR_END = /[.!?…。！？؟۔।。！？]+["'”’)\]]*\s*$/;
+  function trClean(t) {
+    t = String(t || "").replace(/\s+/g, " ").trim();
+    // ardisik ayni kelime tekrari (tum bosluklu diller): "bakıyoruz bakıyoruz" -> "bakıyoruz"
+    t = t.replace(/\b([\p{L}\p{N}'’-]{2,})(?:\s+\1\b)+/giu, "$1");
+    // ardisik ayni ikili kelime grubu
+    t = t.replace(/\b((?:[\p{L}\p{N}'’-]{2,})\s+(?:[\p{L}\p{N}'’-]{2,}))(?:\s+\1\b)+/giu, "$1");
+    // bosluksuz yazilarda (zh/ja/th) ayni karakter tekrari 4+ -> 1
+    t = t.replace(/([\u4e00-\u9fff\u3040-\u30ff\u0e00-\u0e7f])\1{3,}/g, "$1");
+    return t.trim();
   }
-  function flushFinal() {
+  function trOverlap(a, b) {
+    // b'nin basi a'nin sonuyla ortusuyorsa tekrar eden parcayi b'den at
+    var A = String(a || "").trim(), B = String(b || "").trim();
+    if (!A || !B) return B;
+    var al = A.toLowerCase().split(/\s+/), bl = B.toLowerCase().split(/\s+/);
+    var max = Math.min(al.length, bl.length, 8);
+    for (var n = max; n >= 1; n--) {
+      var la = al.slice(al.length - n).join(" "), lb = bl.slice(0, n).join(" ");
+      if (la === lb) { return B.split(/\s+/).slice(n).join(" ").trim(); }
+    }
+    // bosluksuz diller: son 4-12 karakter ortusmesi
+    if (bl.length === 1 && bl[0].length > 8) {
+      var bb = bl[0];
+      for (var k = Math.min(12, A.length, bb.length); k >= 4; k--) {
+        if (A.toLowerCase().endsWith(bb.slice(0, k))) return bb.slice(k);
+      }
+    }
+    return B;
+  }
+  function trJoin(tail, head) {
+    var h = trOverlap(tail, head);
+    if (!h) return String(tail || "");
+    if (!tail) return h;
+    var cjk = /[\u4e00-\u9fff\u3040-\u30ff\u0e00-\u0e7f]$/.test(tail) && /^[\u4e00-\u9fff\u3040-\u30ff\u0e00-\u0e7f]/.test(h);
+    return tail + (cjk ? "" : " ") + h;
+  }
+  function trCutBoundary(t) {
+    // kelime sinirindan keser; bosluksuz dillerde karakter sinirindan
+    if (t.length <= TR_MAX) return [t, ""];
+    var head = t.slice(0, TR_MAX), tail = t.slice(TR_MAX);
+    var sp = head.lastIndexOf(" ");
+    if (sp > TR_MAX * 0.5) { tail = head.slice(sp) + tail; head = head.slice(0, sp); }
+    return [head.trim(), tail.trim()];
+  }
+  function pushFinal(txt) {
+    txt = trClean(txt); if (!txt) return;
+    // ayni finalin yeniden gelmesini engelle (tanima yeniden baslarken sik olur)
+    var now = Date.now();
+    if (ST.lastFin && txt.toLowerCase() === ST.lastFin.toLowerCase() && (now - ST.lastFinTs) < 12000) return;
+    ST.lastFin = txt; ST.lastFinTs = now;
+    ST.buf = trJoin(ST.buf, txt);
+    if (ST.buf.length >= TR_MAX) { flushFinal(true); return; }
+    try { clearTimeout(ST.flushTm); } catch (e) {}
+    var punct = TR_END.test(ST.buf) && ST.buf.length >= TR_MIN_PUNCT;
+    ST.flushTm = setTimeout(function () { flushFinal(false); }, punct ? TR_PUNCT : TR_SILENCE);
+  }
+  function flushFinal(force) {
     try { clearTimeout(ST.flushTm); } catch (e) {}
     ST.flushTm = null;
-    var txt = String(ST.buf || "").trim(); ST.buf = "";
+    var txt = trClean(ST.buf); ST.buf = "";
     if (!txt || !ST.on) return;
+    if (txt.length > TR_MAX) {
+      var parts = trCutBoundary(txt);
+      txt = parts[0]; ST.buf = parts[1] || "";
+      if (ST.buf) { try { clearTimeout(ST.flushTm); } catch (e) {} ST.flushTm = setTimeout(function () { flushFinal(false); }, TR_SILENCE); }
+    }
+    if (!txt) return;
+    if (txt.split(/\s+/).length === 1 && txt.length < 2) return; // tek harfli gurultu
     var sl = scriptLang(txt) || guessLang(txt);
     addLine("Sen", txt, "", sl, "voice");
     sendCaption(txt);
@@ -342,7 +411,7 @@
           if (!ST.on) { NAT.active = false; return; }
           if (!ok) { NAT.active = false; startWebListening(); return; }
           ST.want = true; ST.lastTry = Date.now(); ST.backoff = 0;
-          Promise.resolve(N.start({ lang: LOC[myLang()] || "tr-TR" })).then(function () {}, function () { NAT.active = false; startWebListening(); });
+          Promise.resolve(N.start({ lang: locOf(recLang()) })).then(function () {}, function () { NAT.active = false; startWebListening(); });
         }, function () { NAT.active = false; startWebListening(); });
         return;
       } catch (e) { NAT.active = false; }
@@ -361,7 +430,7 @@
     var myTok = (ST.tok = (ST.tok || 0) + 1);
     try { if (ST.rec) { ST.rec.onend = null; ST.rec.onerror = null; ST.rec.onresult = null; ST.rec.stop(); } } catch (e) {}
     var r = new SR();
-    r.lang = LOC[myLang()] || "tr-TR";
+    r.lang = locOf(recLang());
     r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
     r.onresult = function (ev) {
       if (myTok !== ST.tok) return;
@@ -372,7 +441,12 @@
       }
       ST.backoff = 0; ST.errN = 0; ST.lastOk = Date.now();
       if (interim.trim()) { ST.tmp = (ST.buf ? ST.buf + " " : "") + interim.trim(); paint(); }
-      if (fin.trim()) { ST.tmp = ""; pushFinal(fin.trim()); paint(); }
+      if (fin.trim()) {
+        var c0 = 1; try { for (var q = ev.resultIndex; q < ev.results.length; q++) { var rr = ev.results[q]; if (rr.isFinal && rr[0] && typeof rr[0].confidence === "number" && rr[0].confidence > 0) c0 = Math.min(c0, rr[0].confidence); } } catch (e) {}
+        if (c0 < 0.30 && fin.trim().length < 26 && (ST.buf || "").length < 60) { ST.tmp = trJoin(ST.buf, fin.trim()); }
+        else { ST.tmp = ""; pushFinal(fin.trim()); }
+        paint();
+      }
     };
     r.onerror = function (e) {
       if (myTok !== ST.tok || !ST.want) return;
@@ -435,7 +509,7 @@
     if (sc && sc === to) { addLine(who, txt, "", sc, "voice"); return; }
     trAuto(txt, to).then(function (res) {
       if (!ST.on) return;
-      if (!res || res.failed) { addLine(who, txt, "", sc || d.src || guessLang(txt), "voice"); place(); return; }
+      if (!res || res.failed) { addLine(who, txt, "⚠ çevrilemedi", sc || d.src || guessLang(txt), "voice"); place(); return; }
       if (res.same || (res.src && res.src === to)) { addLine(who, txt, "", res.src || sc || guessLang(txt), "voice"); place(); return; }
       var dst = (res.text && res.text.trim() !== txt) ? res.text : "";
       addLine(who, txt, dst, res.src || sc || guessLang(txt), "voice");
@@ -443,7 +517,7 @@
       place();
     }).catch(function () {
       if (!ST.on) return;
-      addLine(who, txt, "", sc || d.src || guessLang(txt), "voice");
+      addLine(who, txt, "⚠ çevrilemedi", sc || d.src || guessLang(txt), "voice");
       place();
     });
   }
@@ -1035,7 +1109,7 @@
     recWant = true;
     try {
       var r = new SR();
-      r.lang = LOC[myLang()] || "tr-TR"; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+      r.lang = locOf(recLang()); r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
       r.onresult = function (ev) {
         var interim = "", fin = "";
         for (var i = ev.resultIndex; i < ev.results.length; i++) {
@@ -1043,8 +1117,8 @@
           if (res.isFinal) fin += res[0].transcript; else interim += res[0].transcript;
         }
         if (fin.trim()) { recTxt = (recTxt + " " + fin.trim()).trim(); }
-        var live = (interim + " " + fin).trim() || recTxt;
-        if (live) {
+        var live = recTxt;
+        if (live && fin.trim()) {
           var to = myLang();
           tr(live, to).then(function (res) {
             if (res && res.src !== to && res.text && res.text.trim() !== live.trim()) {
