@@ -30,6 +30,9 @@
     var js = JSON.stringify(data);
     if (js === last || js === "{}") return;
     if (js.length > 600000) return;
+    var __now = Date.now();
+    if (window.__bkLastTry && __now - window.__bkLastTry < 60000) return;
+    window.__bkLastTry = __now;
     busy = true;
     try {
       sb.from(TABLE).upsert({ user_id: uid, data: data, updated_at: new Date().toISOString() }, { onConflict: "user_id" })
@@ -58,8 +61,9 @@
   }
   function auth() {
     try {
-      sb.auth.getUser().then(function (r) {
-        var u = r && r.data && r.data.user;
+      sb.auth.getSession().then(function (r) {
+        var s = r && r.data && r.data.session;
+        var u = s && s.user;
         if (u && u.id && u.id !== uid) { uid = u.id; geriYukle(); }
       }).catch(function () {});
     } catch (e) {}
@@ -73,7 +77,7 @@
   } catch (e) {}
   try { sb.auth.onAuthStateChange(function () { auth(); }); } catch (e) {}
   auth();
-  setInterval(function () { auth(); kaydet(); }, 12000);
+  setInterval(function () { kaydet(); }, 180000);
   window.addEventListener("beforeunload", function () { try { kaydet(); } catch (e) {} });
   window.P2PBackup = { kaydet: kaydet, geriYukle: geriYukle };
 })();
