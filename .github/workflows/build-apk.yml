@@ -6,6 +6,12 @@ on:
       - 'apk-hazir/**'
       - '.github/workflows/build-apk.yml'
       - 'plugins/android/**'
+      - '*.js'
+      - '*.css'
+      - 'index.html'
+      - 'manifest.json'
+      - 'sw.js'
+      - 'icons/**'
   workflow_dispatch:
 
 permissions:
@@ -26,14 +32,56 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Web klasorunu hazirla
+      - name: Web klasorunu hazirla (Faz 3 - cevrimdisi paket)
         run: |
-          mkdir -p apk-hazir/www
-          if [ ! -f apk-hazir/www/index.html ]; then
-            printf '<!doctype html><html><head><meta charset="utf-8"><title>Metodis</title></head><body></body></html>' > apk-hazir/www/index.html
-            echo "www/index.html olusturuldu"
-          fi
-          ls -la apk-hazir/www
+          set -e
+          mkdir -p apk-hazir/www/vendor
+          python3 - <<'PY'
+          import pathlib, shutil, re, urllib.request
+          root = pathlib.Path(".")
+          dst = root / "apk-hazir" / "www"
+          # 1) istemci dosyalarini kopyala (sunucu tarafi klasorleri haric)
+          for f in root.glob("*.js"):
+              shutil.copy2(f, dst / f.name)
+          for f in root.glob("*.css"):
+              shutil.copy2(f, dst / f.name)
+          for f in ["index.html", "manifest.json", "sw.js", "qr.html"]:
+              p = root / f
+              if p.exists():
+                  shutil.copy2(p, dst / f)
+          if (root / "icons").is_dir():
+              if (dst / "icons").exists():
+                  shutil.rmtree(dst / "icons")
+              shutil.copytree(root / "icons", dst / "icons")
+          # 2) CDN kutuphanelerini yerel vendor/ klasorune indir
+          libs = [
+              ("https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js", "peerjs.min.js"),
+              ("https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js", "qrcode.min.js"),
+              ("https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js", "jsQR.min.js"),
+              ("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2", "supabase.js"),
+          ]
+          ok = {}
+          for url, name in libs:
+              try:
+                  req = urllib.request.Request(url, headers={"User-Agent": "metodis-build"})
+                  data = urllib.request.urlopen(req, timeout=30).read()
+                  if len(data) > 20000:
+                      (dst / "vendor" / name).write_bytes(data)
+                      ok[url] = "vendor/" + name
+                      print("vendor OK:", name, len(data))
+                  else:
+                      print("vendor kucuk, atlandi:", name, len(data))
+              except Exception as e:
+                  print("vendor HATA:", name, e)
+          # 3) www/index.html icindeki CDN adreslerini vendor yollarina cevir
+          ix = (dst / "index.html").read_text(encoding="utf-8")
+          for url, local in ok.items():
+              ix = ix.replace(url, local)
+          (dst / "index.html").write_text(ix, encoding="utf-8")
+          print("kalan CDN script:", len(re.findall(r"<script[^>]+src=\"https?://", ix)))
+          print("www dosya sayisi:", len(list(dst.rglob("*"))))
+          PY
+          ls -la apk-hazir/www | head -40
 
       - name: Bagimliliklari kur
         working-directory: apk-hazir
@@ -67,6 +115,10 @@ jobs:
           if not p.exists():
               raise SystemExit("AndroidManifest.xml bulunamadi: %s" % p)
           x = p.read_text(encoding="utf-8")
+          if "android:allowBackup" not in x:
+              x = x.replace("<application", '<application android:allowBackup="false"', 1)
+          if "android:usesCleartextTraffic" not in x:
+              x = x.replace("<application", '<application android:usesCleartextTraffic="false"', 1)
           perm = ["android.permission.RECORD_AUDIO",
                   "android.permission.ACCESS_FINE_LOCATION",
                   "android.permission.ACCESS_COARSE_LOCATION",
