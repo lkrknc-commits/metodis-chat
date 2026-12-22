@@ -1,6 +1,6 @@
 {
-  "name": "P2P Smart Chat",
-  "short_name": "P2P Chat",
+  "name": "Metodis Smart Chat",
+  "short_name": "Metodis",
   "description": "Sunucusuz P2P mesajlaşma, grup, sesli/görüntülü görüşme",
   "start_url": "./index.html",
   "scope": "./",

@@ -448,7 +448,7 @@
       e.preventDefault(); e.stopPropagation();
       var tel = s.getAttribute("data-sms") || "";
       if (!tel) return;
-      var metin = "P2P Smart Chat uygulamas\u0131na kat\u0131l.";
+      var metin = "Metodis Smart Chat uygulamas\u0131na kat\u0131l.";
       try { if (window.P2PInvite && window.P2PInvite.inviteText) metin = window.P2PInvite.inviteText() || metin; } catch (x) {}
       var smsNo = String(tel).replace(/[^0-9+]/g, "");
       var rakam = String(tel).replace(/\D/g, "");

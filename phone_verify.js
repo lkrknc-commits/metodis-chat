@@ -318,7 +318,7 @@
       if (!okp) await kvSet("verified_pending_sync", { phone: ph, source: "profile", at: Date.now() });
     } catch (e) {}
   });
-  window.P2PPhone = { openVerify: openVerify, validPhone: validPhone, phoneIssue: phoneIssue, phoneErrorText: phoneErrorText, normPhone: normPhone, deviceKey: deviceKey, boot: boot, overlay: overlay, verified: function () { return kvGet("verified"); }, bind: bind, _fn: fn };
+  window.P2PPhone = { autoPhone: autoPhone, openVerify: openVerify, validPhone: validPhone, phoneIssue: phoneIssue, phoneErrorText: phoneErrorText, normPhone: normPhone, deviceKey: deviceKey, boot: boot, overlay: overlay, verified: function () { return kvGet("verified"); }, bind: bind, _fn: fn };
   setInterval(function () {
     if (trying || window.__pvBooted) return;
     if (window.P2PCloud && window.P2PCloud.myProfile) {

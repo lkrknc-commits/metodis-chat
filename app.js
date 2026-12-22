@@ -8,7 +8,7 @@ window.__mkRec = window.__mkRec || function (stream) {
 };
 
 /* ============================================================
-   P2P Smart Chat — PeerJS / WebRTC çok kullanıcılı istemci
+   Metodis Smart Chat — PeerJS / WebRTC çok kullanıcılı istemci
    (WhatsApp Web sadeliği + Zoom toplantı odası + akıllı mesajlar)
    ============================================================ */
 (function () {
@@ -1140,7 +1140,7 @@ window.__mkRec = window.__mkRec || function (stream) {
     return out;
   }
   function smsInviteHref(phone) {
-    const body = "P2P Smart Chat'i indir: " + INVITE_URL;
+    const body = "Metodis Smart Chat'i indir: " + INVITE_URL;
     return "sms:" + String(phone).replace(/\s/g, "") + "?body=" + encodeURIComponent(body);
   }
   // Rehber API yoksa (Android WebView dahil) manuel numara girişi / yapıştırma kutusu göster

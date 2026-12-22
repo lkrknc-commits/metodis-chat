@@ -60,7 +60,7 @@
     ov.innerHTML =
       '<div class="auth-card glass auth-box">' +
         '<img src="icons/icon-192.png" alt="" class="auth-logo">' +
-        '<h1>P2P Smart Chat</h1>' +
+        '<h1>Metodis Smart Chat</h1>' +
         '<nav class="auth-tabs">' +
           '<button class="auth-tab active" id="tabReg" data-mode="register">Kayıt Ol</button>' +
           '<button class="auth-tab" id="tabLog" data-mode="login">Giriş Yap</button>' +
@@ -172,7 +172,7 @@
     ov.innerHTML =
       '<div class="auth-card glass auth-box">' +
         '<img src="icons/icon-192.png" alt="" class="auth-logo">' +
-        '<h1>P2P Smart Chat</h1>' +
+        '<h1>Metodis Smart Chat</h1>' +
         '<p class="auth-sub">Devam etmek için bir yöntem seçin</p>' +
         '<div id="providerPane" class="provider-pane">' +
           '<button class="auth-provider google" id="btnGoogle"><span>G</span> Google (Gmail) ile Devam Et</button>' +
@@ -357,10 +357,7 @@
           await window.P2PCloud.signIn(em, pw);
         }
         try { localStorage.setItem("p2p_last_email", em); } catch (e) {}
-        await Promise.race([
-          cloudAfterAuth(),
-          new Promise((_, rej) => setTimeout(() => rej(new Error("Profil yuklenemedi (25 sn). Sayfayi yenileyip tekrar deneyin.")), 25000))
-        ]);
+        await cloudAfterAuth();
       } catch (e) {
         const m = (e && e.message) || String(e);
         if (e && e.code === "PHONE_TAKEN") pErr("Bu telefon numarası zaten kayıtlı.");

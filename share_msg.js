@@ -96,7 +96,7 @@
           if (navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: msg.name || "Dosya", text: text }); return; }
         }
       }
-      if (navigator.share) { await navigator.share({ title: "P2P Smart Chat", text: text }); return; }
+      if (navigator.share) { await navigator.share({ title: "Metodis Smart Chat", text: text }); return; }
     } catch (e) {}
     // fallback: uygulama seçenekleri
     $("msPreview").innerHTML = '<a class="share-btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(text) + '">WhatsApp</a>' +

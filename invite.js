@@ -17,7 +17,7 @@
   }
   function inviteText() {
     const u = myUsername();
-    return "Merhaba! Seni P2P Smart Chat uygulamasına davet ediyorum. Uygulamayı buradan indir: " + INVITE_URL +
+    return "Merhaba! Seni Metodis Smart Chat uygulamasına davet ediyorum. Uygulamayı buradan indir: " + INVITE_URL +
       (u ? " — İndirdikten sonra beni şu kullanıcı adı ile aratıp arkadaş olarak ekleyebilirsin: @" + u : "");
   }
   const INVITE_TEXT = inviteText();
@@ -256,7 +256,7 @@
   async function doNativeShare() {
     const txt = inviteText();
     try {
-      await navigator.share({ title: "P2P Smart Chat", text: txt, url: INVITE_URL });
+      await navigator.share({ title: "Metodis Smart Chat", text: txt, url: INVITE_URL });
       $("shareModal").classList.add("hidden");
     } catch (e) { $("shareModal").classList.remove("hidden"); }
   }

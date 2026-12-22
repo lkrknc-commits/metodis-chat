@@ -14,6 +14,18 @@ window.P2P_CONFIG = {
        turnUser: "kullanici",
        turnPass: "sifre"
   */
+  /* ---- Firebase Phone Auth (SMS OTP) ----
+     Firebase Console -> Proje ayarlari -> Web app -> config degerlerini buraya yazin.
+     Bos (null) ise telefon ile kayit adimi yerine eski kayit formu acilir. */
+  firebase: {
+    apiKey: "AIzaSyDBiWgYaDUVH0fBl-LlMslPQJgIXhUEgHU",
+    authDomain: "metodis-chat-8dce5.firebaseapp.com",
+    projectId: "metodis-chat-8dce5",
+    storageBucket: "metodis-chat-8dce5.firebasestorage.app",
+    messagingSenderId: "8260016608",
+    appId: "1:8260016608:web:273e91ddd1a0dd37527385"
+  },
+
   turnUrl: "",
   turnUrl2: "",
   turnUser: "",
