@@ -1,7 +1,8 @@
 
 /* ===== ORTAK ÇEVİRİ ÇEKİRDEĞİ: Supabase Edge Function (/tr) → Google → MyMemory yedekli ===== */
 (function () {
-  var LSKEY = "p2p_tr_cache_v2", MAX = 800;
+  var LSKEY = "p2p_tr_cache_v3", MAX = 800;
+  try { localStorage.removeItem("p2p_tr_cache_v2"); } catch (e) {}
   var mem = {};
   function load() { try { return JSON.parse(localStorage.getItem(LSKEY) || "{}") || {}; } catch (e) { return {}; } }
   var disk = load();
@@ -48,7 +49,7 @@
   function fnTranslate(text, to, from) {
     var u = fnUrl(); if (!u) return Promise.resolve(null);
     var key = fnKey();
-    return fetchJSON(u, 7000, {
+    return fetchJSON(u, 3500, {
       method: "POST",
       headers: { "Content-Type": "application/json", "apikey": key, "Authorization": "Bearer " + key },
       body: JSON.stringify({ q: text, to: to, from: from || "auto" }),
@@ -72,16 +73,17 @@
     var job = fnTranslate(text, to, from || "auto").then(function (fr) {
       if (fr && fr.text) {
         var src = fr.src || guess(text);
-        if (src === to || fr.same) { var s0 = { text: text, src: src, same: true }; store(key, s0); return s0; }
+        if (src === to || fr.same) { return { text: text, src: src, same: true }; }
         var v = { text: fr.text, src: src }; store(key, v); return v;
       }
       return null;
     }).then(function (r) {
       if (r) return r;
       var g1 = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + to + "&dt=t&q=" + encodeURIComponent(text);
-      return fetchJSON(g1, 6500).then(function (j) {
+      return fetchJSON(g1, 4500).then(function (j) {
         var out = (Array.isArray(j) && Array.isArray(j[0])) ? j[0].map(function (x) { return x[0] || ""; }).join("") : "";
         var src = (j && j[2]) ? String(j[2]).slice(0, 2).toLowerCase() : "";
+        if (src && src === to) return { text: text, src: src, same: true };
         if (out && out.trim()) { var rr = { text: out, src: src || guess(text) }; store(key, rr); return rr; }
         return null;
       });
@@ -291,7 +293,7 @@
     ST.buf = (ST.buf ? ST.buf + " " : "") + txt;
     if (ST.buf.length >= 160) { flushFinal(); return; }
     try { clearTimeout(ST.flushTm); } catch (e) {}
-    ST.flushTm = setTimeout(flushFinal, 1400);
+    ST.flushTm = setTimeout(flushFinal, 700);
   }
   function flushFinal() {
     try { clearTimeout(ST.flushTm); } catch (e) {}
@@ -407,7 +409,7 @@
   function sendCaption(text) {
     text = String(text || "").trim(); if (!text) return;
     var pkt = { t: "live-cap", from: profile().id || "", name: myName(), text: text,
-      src: scriptLang(text) || myLang(), ts: Date.now() };
+      src: scriptLang(text) || "", ts: Date.now() };
     try { if (window.__p2pBroadcast) window.__p2pBroadcast(pkt); } catch (e) {}
     try { RT.publish(pkt); } catch (e) {}
   }
@@ -429,21 +431,19 @@
     if (myId && rid && rid === myId) return;
     var to = myLang();
     var who = d.name || "Katılımcı";
-    var sl = scriptLang(txt) || d.src || guessLang(txt);
-    if (sl === to) { addLine(who, txt, "", sl, "voice"); return; }
+    var sc = scriptLang(txt);
+    if (sc && sc === to) { addLine(who, txt, "", sc, "voice"); return; }
     trAuto(txt, to).then(function (res) {
       if (!ST.on) return;
-      if (res && !res.failed && (res.same || res.src === to)) {
-        addLine(who, txt, "", res.src || sl, "voice");
-        return;
-      }
-      var dst = (res && !res.failed && res.text && res.text.trim() !== txt) ? res.text : "";
-      addLine(who, txt, dst, (res && res.src) || sl, "voice");
+      if (!res || res.failed) { addLine(who, txt, "", sc || d.src || guessLang(txt), "voice"); place(); return; }
+      if (res.same || (res.src && res.src === to)) { addLine(who, txt, "", res.src || sc || guessLang(txt), "voice"); place(); return; }
+      var dst = (res.text && res.text.trim() !== txt) ? res.text : "";
+      addLine(who, txt, dst, res.src || sc || guessLang(txt), "voice");
       if (dst && ST.speak) speak(dst, to);
       place();
     }).catch(function () {
       if (!ST.on) return;
-      addLine(who, txt, "", sl, "voice");
+      addLine(who, txt, "", sc || d.src || guessLang(txt), "voice");
       place();
     });
   }
@@ -469,9 +469,15 @@
 
   /* ---- Supabase Realtime yedek kanali: canli altyazi P2P kopunca da gitsin ---- */
   var RT = (function () {
-    var ch = null, sid = "", tx = {}, seen = {};
+    var ch = null, chs = [], sid = "", tx = {}, seen = {};
     function client() { try { return (window.P2PCloud && window.P2PCloud.client && window.P2PCloud.client()) || null; } catch (e) { return null; } }
     function myId() { try { return (profile() || {}).id || ""; } catch (e) { return ""; } }
+    function myIds() {
+      var out = [], id = myId(); if (id) out.push(id);
+      try { ["__p2pProfileId", "__p2pUid", "__p2pMeId", "__p2pMyPeerId"].forEach(function (k) { var v = window[k]; if (typeof v === "string" && v && out.indexOf(v) < 0) out.push(v); }); } catch (e) {}
+      try { var p = profile() || {}; ["uid", "user_id", "userId", "profileId", "peerId"].forEach(function (k) { var v = p[k]; if (v && out.indexOf(String(v)) < 0) out.push(String(v)); }); } catch (e) {}
+      return out;
+    }
     function key(p) { p = p || {}; return (p.from || "") + "|" + (p.ts || "") + "|" + (p.text || ""); }
     function mark(p) { try { var k = key(p); seen[k] = Date.now(); var ks = Object.keys(seen); if (ks.length > 300) { for (var i = 0; i < ks.length; i++) if (Date.now() - seen[ks[i]] > 120000) delete seen[ks[i]]; } } catch (e) {} }
     function was(p) { var v = seen[key(p)]; return !!(v && (Date.now() - v) < 120000); }
@@ -488,21 +494,37 @@
       return u;
     }
     function ensure() {
-      var c = client(), id = myId(); if (!c || !id) return;
-      if (ch && sid === id) return;
+      var c = client(), ids = myIds(); if (!c || !ids.length) return;
+      var sg = ids.join(",");
+      if (sid === sg && chs.length) return;
+      try { chs.forEach(function (x) { try { c.removeChannel(x); } catch (e) {} }); } catch (e) {}
       try { if (ch) c.removeChannel(ch); } catch (e) {}
-      sid = id;
+      ch = null; chs = []; sid = sg;
+      ids.forEach(function (id) {
+        try {
+          var cc = c.channel("trcap:" + id, { config: { broadcast: { self: false } } });
+          cc.on("broadcast", { event: "cap" }, function (msg) {
+            var p = (msg && msg.payload) || {}; if (!p.text) return;
+            if (p.from && myIds().indexOf(p.from) >= 0) return;
+            if (was(p)) return;
+            mark(p);
+            try { onCaption(p.from || "", p); } catch (e) {}
+          });
+          cc.subscribe();
+          chs.push(cc);
+        } catch (e) {}
+      });
+    }
+    function aliases(pid) {
+      var out = [pid];
       try {
-        ch = c.channel("trcap:" + id, { config: { broadcast: { self: false } } });
-        ch.on("broadcast", { event: "cap" }, function (msg) {
-          var p = (msg && msg.payload) || {}; if (!p.text) return;
-          if (p.from && p.from === myId()) return;
-          if (was(p)) return;
-          mark(p);
-          try { onCaption(p.from || "", p); } catch (e) {}
-        });
-        ch.subscribe();
-      } catch (e) { ch = null; }
+        var cs = JSON.parse(localStorage.getItem("p2p_contacts") || "{}") || {};
+        var keys = ["profileId", "profile_id", "uid", "peerId"];
+        var c0 = cs[pid] || {};
+        keys.forEach(function (k) { var v = c0[k]; if (v && out.indexOf(String(v)) < 0) out.push(String(v)); });
+        for (var k2 in cs) { var x = cs[k2]; if (!x) continue; if (String(x.peerId || x.id || "") === pid || String(k2) === pid) keys.forEach(function (kk) { if (x[kk] && out.indexOf(String(x[kk])) < 0) out.push(String(x[kk])); }); }
+      } catch (e) {}
+      return out;
     }
     function sendTo(c, pid, pkt) {
       var e = tx[pid];
@@ -515,7 +537,10 @@
       if (!pkt || !pkt.text) return;
       ensure();
       var c = client(); if (!c) return;
-      var ps = peers(); for (var i = 0; i < ps.length; i++) sendTo(c, ps[i], pkt);
+      var ps = peers(), tgs = [];
+      for (var i = 0; i < ps.length; i++) { var al = aliases(ps[i]); for (var j = 0; j < al.length; j++) if (tgs.indexOf(al[j]) < 0) tgs.push(al[j]); }
+      var mine = myIds();
+      for (var k = 0; k < tgs.length; k++) if (mine.indexOf(tgs[k]) < 0) sendTo(c, tgs[k], pkt);
     }
     try { setInterval(ensure, 4000); } catch (e) {}
     return { ensure: ensure, publish: publish, mark: mark, was: was, peers: peers };

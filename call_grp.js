@@ -74,7 +74,7 @@
   window.__p2pGrpCallGate = function (gid) {
     try {
       gid = String(gid == null ? "" : gid).replace(/^g:/, "").trim();
-      if (!gid) return true;
+      if (!gid) return false;
       var gs = gruplar(); var g = gs[gid];
       if (!g) {
         for (var k in gs) {
@@ -83,17 +83,19 @@
           if (kid === gid || String(gs[k].room || "") === gid || gid.indexOf(kid) >= 0 || kid.indexOf(gid) >= 0) { g = gs[k]; break; }
         }
       }
-      if (!g) return true;
-      var me = _grpMeIds(); if (!me.length) return true;
+      if (!g) return false;
+      var me = _grpMeIds();
+      function addMe(v) { if (v != null) { v = String(v).trim(); if (v && me.indexOf(v) < 0) me.push(v); } }
+      try { addMe(window.__p2pUid); addMe(UID); } catch (e) {}
+      if (!me.length) return false;
       var yet = [];
       function add2(v) { if (v != null && String(v).trim()) yet.push(String(v).trim()); }
-      add2(g.creator); add2(g.creatorId); add2(g.creatorUid); add2(g.owner); add2(g.createdBy); add2(g.admin);
-      var ad = g.admins || g.yoneticiler || g.managers || g.adminIds || [];
-      if (Array.isArray(ad)) for (var i = 0; i < ad.length; i++) { if (ad[i] && typeof ad[i] === "object") { add2(ad[i].id); add2(ad[i].uid); add2(ad[i].profileId); } else add2(ad[i]); }
-      if (!yet.length) return true;
+      add2(g.creator); add2(g.creatorId); add2(g.creatorUid); add2(g.owner); add2(g.createdBy);
+      if (!yet.length && Array.isArray(g.members) && g.members.length) add2(g.members[0]);
+      if (!yet.length) return false;
       for (var j = 0; j < me.length; j++) if (yet.indexOf(me[j]) >= 0) return true;
       return false;
-    } catch (e) { return true; }
+    } catch (e) { return false; }
   };
   function kisiler() { try { return JSON.parse(localStorage.getItem("p2p_contacts") || "{}") || {}; } catch (e) { return {}; } }
   function adim() { var p = profil(); return p.nick || p.name || "Kullanici"; }
@@ -1169,20 +1171,20 @@
   async function topluAramaYetkili(gid) {
     try {
       var g = gruplar()[gid]; if (!g) return false;
-      var me = String(profil().id || "");
-      var uid = String(UID || "");
-      var cr = String(g.creator || "");
-      if (me && (cr === me || String(me) === uid)) return true;
-      if (uid && cr === uid) return true;
-      var adm = g.admins || [];
-      for (var i = 0; i < adm.length; i++) {
-        var x = String(adm[i] || "");
-        if ((me && x === me) || (uid && x === uid)) return true;
-      }
+      var me = _grpMeIds();
+      function addMe2(v) { if (v != null) { v = String(v).trim(); if (v && me.indexOf(v) < 0) me.push(v); } }
+      try { addMe2(window.__p2pUid); addMe2(UID); } catch (e) {}
+      if (!me.length) return false;
+      var yet = [];
+      function addY(v) { if (v != null && String(v).trim()) yet.push(String(v).trim()); }
+      addY(g.creator); addY(g.creatorId); addY(g.creatorUid); addY(g.owner); addY(g.createdBy);
+      if (!yet.length && Array.isArray(g.members) && g.members.length) addY(g.members[0]);
+      if (!yet.length) return false;
+      for (var i = 0; i < yet.length; i++) if (me.indexOf(yet[i]) >= 0) return true;
       return false;
     } catch (e) { return false; }
   }
-  function yetkiYok() { bildir("Toplu aramayı yalnızca grup kurucusu veya grup yöneticisi başlatabilir"); }
+  function yetkiYok() { bildir("Aramayı yalnızca grup kurucusu başlatabilir. Açık aramaya \"Katıl\" ile girebilirsin."); }
 
   /* ---------------- dugme (grup sohbeti) ---------------- */
   function tikla(e) {
