@@ -179,33 +179,29 @@ jobs:
           base.mkdir(parents=True, exist_ok=True)
           plugin = r'''
           package com.metodis.chat;
-          
+
           import android.content.Intent;
           import android.os.Build;
           import com.getcapacitor.Plugin;
           import com.getcapacitor.PluginCall;
           import com.getcapacitor.PluginMethod;
           import com.getcapacitor.annotation.CapacitorPlugin;
-          
+
           @CapacitorPlugin(name = "CallKeep")
           public class CallKeepPlugin extends Plugin {
-          
+
+              /* Idle dinleme icin on plan servisi/bildirim BASLATILMAZ.
+                 yalnizca servisi (bildirimsiz) ayakta tutmaya calisir; engellenirse sessizce gecilir. */
               @PluginMethod
               public void start(PluginCall call) {
                   try {
                       Intent i = new Intent(getContext(), CallKeepService.class);
                       i.setAction(CallKeepService.ACTION_START);
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                          getContext().startForegroundService(i);
-                      } else {
-                          getContext().startService(i);
-                      }
-                      call.resolve();
-                  } catch (Exception e) {
-                      call.reject("start: " + e.getMessage());
-                  }
+                      getContext().startService(i);
+                  } catch (Exception e) {}
+                  call.resolve();
               }
-          
+
               @PluginMethod
               public void stop(PluginCall call) {
                   try {
@@ -216,7 +212,7 @@ jobs:
                       call.reject("stop: " + e.getMessage());
                   }
               }
-          
+
               @PluginMethod
               public void incoming(PluginCall call) {
                   try {
@@ -245,7 +241,7 @@ jobs:
                       call.reject("incoming: " + e.getMessage());
                   }
               }
-          
+
               @PluginMethod
               public void clear(PluginCall call) {
                   try {
@@ -257,12 +253,11 @@ jobs:
                   }
               }
           }
-          
           '''
           (base / "CallKeepPlugin.java").write_text(plugin, encoding="utf-8")
           service = r'''
           package com.metodis.chat;
-          
+
           import android.app.Notification;
           import android.app.NotificationChannel;
           import android.app.NotificationManager;
@@ -279,45 +274,37 @@ jobs:
           import android.os.VibrationEffect;
           import android.os.Vibrator;
           import androidx.core.app.NotificationCompat;
-          
+
+          /* Not: bos/iceriksiz kalici (ongoing) bildirim tamamen kaldirildi.
+             On plan servisi yalnizca GERCEK gelen aramada baslar ve o zaman
+             bildirim "Gelen arama / <ad> sizi ariyor" icerigini tasir.
+             Idle dinleme icin on plan servisi/bildirim yoktur. */
           public class CallKeepService extends Service {
               public static CallKeepService INSTANCE = null;
               public static final String ACTION_START = "com.metodis.chat.CK_START";
               public static final String ACTION_INCOMING = "com.metodis.chat.CK_INCOMING";
-              private static final String CH_KEEP = "metodis_keep_v3";
               private static final String CH_CALL = "metodis_calls_v1";
-              private static final int ID_KEEP = 7001;
               private static final int ID_CALL = 7002;
               private MediaPlayer player = null;
               private Vibrator vib = null;
-              private final android.os.Handler hideH = new android.os.Handler(android.os.Looper.getMainLooper());
-              private final Runnable hideR = new Runnable() {
-                  public void run() {
-                      try {
-                          NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                          if (nm != null) nm.cancel(ID_KEEP);
-                      } catch (Exception e) {}
-                  }
-              };
-          
+
               @Override
               public IBinder onBind(Intent intent) { return null; }
-          
+
               @Override
               public void onCreate() {
                   super.onCreate();
                   INSTANCE = this;
                   createChannels();
               }
-          
+
               @Override
               public void onDestroy() {
                   stopRing();
                   if (INSTANCE == this) INSTANCE = null;
-                  try { hideH.removeCallbacksAndMessages(null); } catch (Exception e) {}
                   super.onDestroy();
               }
-          
+
               private void createChannels() {
                   if (Build.VERSION.SDK_INT < 26) return;
                   try {
@@ -325,10 +312,7 @@ jobs:
                       if (nm == null) return;
                       try { nm.deleteNotificationChannel("metodis_keep"); } catch (Exception e0) {}
                       try { nm.deleteNotificationChannel("metodis_keep_v2"); } catch (Exception e0) {}
-                      NotificationChannel keep = new NotificationChannel(CH_KEEP, "Arka plan", NotificationManager.IMPORTANCE_NONE);
-                      keep.setShowBadge(false);
-                      keep.setSound(null, null);
-                      nm.createNotificationChannel(keep);
+                      try { nm.deleteNotificationChannel("metodis_keep_v3"); } catch (Exception e0) {}
                       NotificationChannel call = new NotificationChannel(CH_CALL, "Gelen aramalar", NotificationManager.IMPORTANCE_HIGH);
                       call.setSound(null, null);
                       call.enableVibration(false);
@@ -336,75 +320,13 @@ jobs:
                       nm.createNotificationChannel(call);
                   } catch (Exception e) {}
               }
-          
+
               private int piFlags() {
                   if (Build.VERSION.SDK_INT >= 23) return PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
                   return PendingIntent.FLAG_UPDATE_CURRENT;
               }
-          
-              private Notification keepNotification() {
-                  Intent open = new Intent(this, MainActivity.class);
-                  open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                  PendingIntent pi = PendingIntent.getActivity(this, 701, open, piFlags());
-                  NotificationCompat.Builder b = new NotificationCompat.Builder(this, CH_KEEP);
-                  b.setSmallIcon(android.R.drawable.stat_notify_chat);
-                  b.setContentTitle("");
-                  b.setContentText("");
-                  b.setOngoing(true);
-                  b.setSilent(true);
-                  b.setShowWhen(false);
-                  b.setPriority(NotificationCompat.PRIORITY_MIN);
-                  b.setContentIntent(pi);
-                  return b.build();
-              }
-          
-              private void ensureForeground() {
-                  try {
-                      startForeground(ID_KEEP, keepNotification());
-                  } catch (Exception e) {}
-                  try {
-                      hideH.removeCallbacks(hideR);
-                      hideH.post(hideR);
-                      hideH.postDelayed(hideR, 400);
-                      hideH.postDelayed(hideR, 1500);
-                  } catch (Exception e) {}
-              }
-          
-              @Override
-              public int onStartCommand(Intent intent, int flags, int startId) {
-                  ensureForeground();
-                  if (intent != null && ACTION_INCOMING.equals(intent.getAction())) {
-                      String room = intent.getStringExtra("room");
-                      String kind = intent.getStringExtra("kind");
-                      String name = intent.getStringExtra("name");
-                      String from = intent.getStringExtra("from");
-                      incomingCall(room == null ? "" : room, kind == null ? "audio" : kind, name == null ? "Kullanici" : name, from == null ? "" : from);
-                  }
-                  return START_STICKY;
-              }
-          
-              public void incomingCall(String room, String kind, String name, String from) {
-                  ensureForeground();
-                  createChannels();
-                  showCallNotification(room, kind, name, from);
-                  startRing();
-              }
-          
-              public void clearCall() {
-                  stopRing();
-                  try {
-                      NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                      if (nm != null) nm.cancel(ID_CALL);
-                  } catch (Exception e) {}
-              }
-          
-              public void shutdown() {
-                  clearCall();
-                  try { stopForeground(true); } catch (Exception e) {}
-                  stopSelf();
-              }
-          
-              private void showCallNotification(String room, String kind, String name, String from) {
+
+              private Notification callNotification(String room, String kind, String name, String from) {
                   Intent open = new Intent(this, MainActivity.class);
                   open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
                   open.putExtra("call_room", room);
@@ -423,12 +345,55 @@ jobs:
                   b.setFullScreenIntent(pi, true);
                   b.setAutoCancel(true);
                   b.setOngoing(true);
+                  return b.build();
+              }
+
+              @Override
+              public int onStartCommand(Intent intent, int flags, int startId) {
+                  if (intent != null && ACTION_INCOMING.equals(intent.getAction())) {
+                      String room = intent.getStringExtra("room");
+                      String kind = intent.getStringExtra("kind");
+                      String name = intent.getStringExtra("name");
+                      String from = intent.getStringExtra("from");
+                      String r = room == null ? "" : room;
+                      String k = kind == null ? "audio" : kind;
+                      String n = name == null ? "Kullanici" : name;
+                      String f = from == null ? "" : from;
+                      try {
+                          startForeground(ID_CALL, callNotification(r, k, n, f));
+                      } catch (Exception e) {}
+                      startRing();
+                  } else {
+                      /* Eski davranis bos bildirimli on plan servisi baslatmakti.
+                         Artik sadece bildirimsiz arka plan servisi olarak kalir. */
+                      try { stopForeground(true); } catch (Exception e) {}
+                  }
+                  return START_NOT_STICKY;
+              }
+
+              public void incomingCall(String room, String kind, String name, String from) {
+                  createChannels();
                   try {
                       NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                      if (nm != null) nm.notify(ID_CALL, b.build());
+                      if (nm != null) nm.notify(ID_CALL, callNotification(room, kind, name, from));
                   } catch (Exception e) {}
+                  startRing();
               }
-          
+
+              public void clearCall() {
+                  stopRing();
+                  try {
+                      NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                      if (nm != null) nm.cancel(ID_CALL);
+                  } catch (Exception e) {}
+                  try { stopForeground(true); } catch (Exception e) {}
+              }
+
+              public void shutdown() {
+                  clearCall();
+                  stopSelf();
+              }
+
               private void startRing() {
                   stopRing();
                   try {
@@ -466,7 +431,7 @@ jobs:
                       }
                   } catch (Exception e) {}
               }
-          
+
               private void stopRing() {
                   if (player != null) {
                       try { player.stop(); } catch (Exception e) {}
@@ -479,7 +444,6 @@ jobs:
                   }
               }
           }
-          
           '''
           (base / "CallKeepService.java").write_text(service, encoding="utf-8")
           main = r'''
