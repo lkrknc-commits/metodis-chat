@@ -6,7 +6,7 @@
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-p2p-phone",
-  "Access-Control-Allow-Methods": "GET, PUT, DELETE, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
 };
 const RL = new Map();
 
@@ -211,11 +211,63 @@ async function identityRoute(req, env, u) {
   return json({ ok: true });
 }
 
+
+async function sttRoute(req, env, u) {
+  if (req.method !== "POST") return json({ ok: false, error: "method" }, 405);
+  const user = await authUser(req, env);
+  if (!user) return json({ ok: false, error: "unauthorized" }, 401);
+  if (!rateOk(user.id, env)) return json({ ok: false, error: "rate" }, 429);
+  if (!env.AI) return json({ ok: false, error: "ai_not_configured" }, 503);
+  let audio = "", lang = "";
+  const ct = String(req.headers.get("content-type") || "").toLowerCase();
+  try {
+    if (ct.indexOf("application/json") >= 0) {
+      const b = await req.json();
+      audio = String((b && b.audio) || "");
+      lang = String((b && b.lang) || "").slice(0, 2).toLowerCase();
+    } else {
+      const buf = await req.arrayBuffer();
+      if (buf.byteLength > 12 * 1024 * 1024) return json({ ok: false, error: "too_large" }, 413);
+      const u8 = new Uint8Array(buf);
+      let s = "";
+      for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+      audio = btoa(s);
+    }
+  } catch (e) { return json({ ok: false, error: "bad_json" }, 400); }
+  if (!audio) return json({ ok: false, error: "audio_required" }, 400);
+  if (audio.length > 16 * 1024 * 1024) return json({ ok: false, error: "too_large" }, 413);
+  const models = [env.WHISPER_MODEL || "@cf/openai/whisper-large-v3-turbo", "@cf/openai/whisper"];
+  let lastErr = "";
+  for (let mi = 0; mi < models.length; mi++) {
+    const model = models[mi];
+    if (!model) continue;
+    const tries = lang ? [{ audio: audio, language: lang }, { audio: audio }] : [{ audio: audio }];
+    for (let ti = 0; ti < tries.length; ti++) {
+      try {
+        const out = await env.AI.run(model, tries[ti]);
+        let text = "";
+        if (out && typeof out.text === "string") text = out.text;
+        else if (out && out.result && typeof out.result.text === "string") text = out.result.text;
+        else if (out && out.transcription && typeof out.transcription.text === "string") text = out.transcription.text;
+        return json({ ok: true, text: String(text || "").trim(), lang: lang || "", model: model });
+      } catch (e) {
+        lastErr = String((e && e.message) || e);
+        if (ti === 0 && lang && /language|lang/i.test(lastErr)) continue;
+        break;
+      }
+    }
+  }
+  return json({ ok: false, error: lastErr || "stt_failed" }, 502);
+}
+
 export default {
   async fetch(req, env) {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     const u = new URL(req.url);
     const p = u.pathname;
+    if (p === "/stt") {
+      try { return await sttRoute(req, env, u); } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 500); }
+    }
     if (p === "/identity/phone") {
       try { return await identityRoute(req, env, u); } catch (e) { return json({ ok: false, error: String((e && e.message) || e) }, 500); }
     }

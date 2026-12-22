@@ -138,8 +138,8 @@
       "@media(max-width:720px){#p2pCapPanel{left:8px;right:auto;width:40vw;top:auto;bottom:120px;height:20vh}}" +
       "@media(max-height:480px){#p2pCapPanel{top:auto;bottom:96px;height:20vh}}" +
       "#p2pCapPanel.cap-group{box-sizing:border-box;left:0;bottom:0;width:30vw;height:20vh;min-width:0;min-height:0}" +
-      "#p2pCapLangLabel{display:flex;flex-direction:column;gap:4px;padding:5px;font-size:12px;color:#e6edf7}" +
-      "#p2pCapLang{box-sizing:border-box;width:100%;min-width:0;color:#fff;background:#17243a;border:1px solid #50617c;border-radius:4px;font:inherit;padding:3px}" +
+      "#p2pCapLangLabel,#p2pCapSttLabel{display:flex;flex-direction:column;gap:4px;padding:5px;font-size:12px;color:#e6edf7}" +
+      "#p2pCapLang,#p2pCapStt{box-sizing:border-box;width:100%;min-width:0;color:#fff;background:#17243a;border:1px solid #50617c;border-radius:4px;font:inherit;padding:3px}" +
       "#p2pCapPanel.cap-group #p2pCapHead{gap:3px;padding:2px 4px}" +
       "#p2pCapPanel.cap-group #p2pCapTitle{min-width:0}" +
       "#p2pCapPanel.cap-group button.capbtn{padding:3px 4px}" +
@@ -207,6 +207,7 @@
           '<label id="p2pCapLangLabel">Konuşma dilim<select id="p2pCapLang"><option value="">Profil dilim</option>' +
           Object.keys(LOC).map(function (l) { return '<option value="' + l + '">' + NAME[l] + '</option>'; }).join("") +
           '</select></label>' +
+          '<label id="p2pCapSttLabel">Tanıma motoru<select id="p2pCapStt"><option value="whisper">Whisper (bulut · yüksek doğruluk)</option><option value="device">Cihaz tanıması</option></select></label>' +
           '<button type="button" data-capm="bottom">⬇ En sona git</button>' +
           '<button type="button" data-capm="save">💾 TXT olarak kaydet</button>' +
           '<button type="button" data-capm="clear">🗑 Geçmişi temizle</button>' +
@@ -221,6 +222,15 @@
         $("p2pCapMenu").classList.remove("on");
         if (S.on) startNative(speechSelect.value || myLang(), true);
       };
+      var sttSel = $("p2pCapStt");
+      if (sttSel) {
+        try { sttSel.value = localStorage.getItem("p2p_cap_stt") || "whisper"; } catch (e) {}
+        sttSel.onchange = function () {
+          try { localStorage.setItem("p2p_cap_stt", sttSel.value); } catch (e) {}
+          $("p2pCapMenu").classList.remove("on");
+          if (S.on) startNative(speechChoice() || myLang(), true);
+        };
+      }
       $("p2pCapMenuBtn").onclick = function (ev) { ev.preventDefault(); ev.stopPropagation(); $("p2pCapMenu").classList.toggle("on"); };
       $("p2pCapMenu").onclick = function (ev) {
         var bt = ev.target.closest ? ev.target.closest("button[data-capm]") : null; if (!bt) return;
@@ -518,6 +528,7 @@
   }
   function nativeStop() {
     recognition.token++; recognition.mode = "";
+    try { stopWhisper(); } catch (e) {}
     stopNativeEngine(); stopWeb(); S.nativeStarted = false;
   }
   function fallbackToWeb(token, stopNative) {
@@ -652,14 +663,152 @@
     };
     trOnce(0);
   }
+
+  /* ---- Whisper (Cloudflare Workers AI) motoru: bulut STT, yuksek dogruluk ---- */
+  function speechEngine() { try { return localStorage.getItem("p2p_cap_stt") || "whisper"; } catch (e) { return "whisper"; } }
+  function whisperUrl() {
+    try { var c = window.P2P_CONFIG || {}; if (c.backupWorker) return String(c.backupWorker).replace(/\/+$/, "") + "/stt"; } catch (e) {}
+    return "";
+  }
+  function whisperPossible() {
+    return !!(whisperUrl() && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext));
+  }
+  var WS = { active: false, token: 0, stream: null, ctx: null, src: null, proc: null, buf: [], inflight: 0, fails: 0, lastText: "" };
+  var WS_RATE = 16000, WS_CHUNK = 4 * 16000, WS_CARRY = Math.round(0.4 * 16000);
+  function wsB64(bytes) {
+    var s = ""; for (var i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  function wsWavBase64(i16) {
+    var n = i16.length, buf = new ArrayBuffer(44 + n * 2), dv = new DataView(buf), o = 0;
+    function str(s) { for (var i = 0; i < s.length; i++) dv.setUint8(o++, s.charCodeAt(i)); }
+    function u32(v) { dv.setUint32(o, v, true); o += 4; }
+    function u16(v) { dv.setUint16(o, v, true); o += 2; }
+    str("RIFF"); u32(36 + n * 2); str("WAVE"); str("fmt "); u32(16); u16(1); u16(1); u32(WS_RATE); u32(WS_RATE * 2); u16(2); u16(16); str("data"); u32(n * 2);
+    for (var i = 0; i < n; i++) { dv.setInt16(o, i16[i], true); o += 2; }
+    return wsB64(new Uint8Array(buf));
+  }
+  function wsResample(f32, inRate) {
+    if (inRate === WS_RATE) return f32;
+    var ratio = inRate / WS_RATE, n = Math.floor(f32.length / ratio), out = new Float32Array(n);
+    for (var i = 0; i < n; i++) { var x = i * ratio, i0 = Math.floor(x), fr = x - i0; out[i] = (f32[i0] || 0) * (1 - fr) + (f32[i0 + 1] || 0) * fr; }
+    return out;
+  }
+  function wsAuth() {
+    try {
+      var cl = window.P2PCloud && window.P2PCloud.client && window.P2PCloud.client();
+      if (!cl || !cl.auth || !cl.auth.getSession) return Promise.resolve("");
+      return Promise.resolve(cl.auth.getSession()).then(function (r) { return (r && r.data && r.data.session && r.data.session.access_token) || ""; }, function () { return ""; });
+    } catch (e) { return Promise.resolve(""); }
+  }
+  function wsSend(i16, lang, token) {
+    if (!WS.active || token !== WS.token) return;
+    if (WS.inflight >= 2) return;
+    var len = i16.length, sum = 0;
+    for (var i = 0; i < len; i += 16) sum += Math.abs(i16[i]);
+    if (sum / Math.max(1, Math.ceil(len / 16)) < 90) return;
+    var b64 = wsWavBase64(i16);
+    WS.inflight++;
+    wsAuth().then(function (jwt) {
+      if (!jwt) { WS.inflight--; wsFallback(token, "oturum yok"); return; }
+      return fetch(whisperUrl(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + jwt },
+        body: JSON.stringify({ audio: b64, lang: (lang || "").slice(0, 2), mime: "audio/wav" })
+      }).then(function (resp) { return resp.json().catch(function () { return null; }); }).then(function (j) {
+        WS.inflight--;
+        if (!WS.active || token !== WS.token) return;
+        if (!j || !j.ok) { wsFallback(token, (j && j.error) || "stt_failed"); return; }
+        WS.fails = 0;
+        var txt = String(j.text || "").replace(/\s+/g, " ").trim();
+        if (!txt) return;
+        var clean = capDedup(WS.lastText, txt);
+        if (!clean) return;
+        WS.lastText = txt;
+        S.interim["local"] = { text: clean, who: "Sen" }; render();
+        pushFinalPart(clean, recognition.lang, 0.9);
+      });
+    }).catch(function (e) { WS.inflight--; if (WS.active && token === WS.token) wsFallback(token, String((e && e.message) || e)); });
+  }
+  function wsFallback(token, why) {
+    if (!WS.active || token !== WS.token || !S.on) return;
+    WS.fails = (WS.fails || 0) + 1;
+    if (WS.fails < 3) { S.note = "Whisper hatası (" + why + "), tekrar deneniyor…"; render(); return; }
+    stopWhisper();
+    S.note = "Whisper kullanılamadı, cihaz tanımasına geçildi.";
+    render();
+    try { localStorage.setItem("p2p_cap_stt", "device"); var ss = $("p2pCapStt"); if (ss) ss.value = "device"; } catch (e) {}
+    recognition.token++;
+    startNative(recognition.lang, false);
+  }
+  function stopWhisper() {
+    WS.active = false; WS.token++; WS.lastText = ""; WS.fails = 0; WS.inflight = 0;
+    try { if (WS.proc) { WS.proc.onaudioprocess = null; WS.proc.disconnect(); } } catch (e) {}
+    try { if (WS.src) WS.src.disconnect(); } catch (e) {}
+    try { if (WS.ctx && WS.ctx.state !== "closed") WS.ctx.close(); } catch (e) {}
+    try { if (WS.stream) WS.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); } catch (e) {}
+    WS.proc = WS.src = WS.ctx = WS.stream = null; WS.buf = [];
+    try { delete S.interim["local"]; } catch (e) {}
+  }
+  function beginWhisper(token, lang) {
+    var myTok = ++WS.token;
+    WS.active = true; WS.lastText = ""; WS.fails = 0; WS.inflight = 0; WS.buf = [];
+    var AC = window.AudioContext || window.webkitAudioContext;
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }).then(function (stream) {
+      if (!S.on || token !== recognition.token || recognition.mode !== "whisper" || !WS.active || myTok !== WS.token) { try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} return; }
+      WS.stream = stream;
+      WS.ctx = new AC();
+      WS.src = WS.ctx.createMediaStreamSource(stream);
+      WS.proc = WS.ctx.createScriptProcessor(4096, 1, 1);
+      WS.proc.onaudioprocess = function (ev) {
+        if (!WS.active || myTok !== WS.token) return;
+        var inp = ev.inputBuffer, ch0 = inp.getChannelData(0), ch1 = inp.numberOfChannels > 1 ? inp.getChannelData(1) : null;
+        var f = new Float32Array(ch0.length);
+        for (var i = 0; i < ch0.length; i++) f[i] = ch1 ? (ch0[i] + ch1[i]) * 0.5 : ch0[i];
+        var rr = wsResample(f, inp.sampleRate);
+        for (var j = 0; j < rr.length; j++) WS.buf.push(rr[j] > 1 ? 1 : (rr[j] < -1 ? -1 : rr[j]));
+        if (WS.buf.length >= WS_CHUNK) {
+          var chunk = WS.buf.slice(0, WS_CHUNK), rest = WS.buf.slice(WS_CHUNK);
+          var carry = rest.length ? rest : chunk.slice(WS_CHUNK - WS_CARRY);
+          if (carry.length > WS_CARRY) carry = carry.slice(carry.length - WS_CARRY);
+          WS.buf = carry;
+          var i16 = new Int16Array(chunk.length);
+          for (var k = 0; k < chunk.length; k++) i16[k] = Math.max(-32768, Math.min(32767, Math.round(chunk[k] * 32767)));
+          wsSend(i16, lang, myTok);
+        }
+      };
+      WS.src.connect(WS.proc);
+      WS.proc.connect(WS.ctx.destination);
+      S.note = ""; render();
+    }).catch(function (e) {
+      if (token !== recognition.token) return;
+      WS.active = false;
+      var er = String((e && e.name) || "");
+      if (er === "NotAllowedError" || er === "SecurityError") { nativeStop(); S.note = "Mikrofon izni verilmedi."; showType(true); render(); return; }
+      S.note = "Whisper mikrofonu açılamadı, cihaz tanımasına geçildi.";
+      try { localStorage.setItem("p2p_cap_stt", "device"); var ss = $("p2pCapStt"); if (ss) ss.value = "device"; } catch (e2) {}
+      var l2 = recognition.lang; recognition.token++;
+      startNative(l2, false);
+    });
+  }
+
   function startNative(lang, restart) {
     if (!S.on) return;
-    stopWeb(); W.errs = 0;
+    stopWeb(); stopWhisper(); W.errs = 0;
     var token = ++recognition.token;
-    var stopFirst = restart && (recognition.mode === "native" || recognition.mode === "switching");
+    var prevMode = recognition.mode;
+    var stopFirst = restart && (prevMode === "native" || prevMode === "switching");
     recognition.lang = lang || speechChoice() || myLang();
     recognition.mode = "switching";
     S.note = ""; delete S.interim.local; showType(false); render();
+    if (speechEngine() === "whisper" && whisperPossible()) {
+      stopNativeEngine().then(function () {
+        if (!S.on || recognition.token !== token) return;
+        recognition.mode = "whisper";
+        beginWhisper(token, recognition.lang);
+      });
+      return;
+    }
     (stopFirst ? stopNativeEngine() : Promise.resolve()).then(function () {
       if (!S.on || recognition.token !== token) return;
       recognition.mode = "native";
