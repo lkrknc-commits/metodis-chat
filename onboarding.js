@@ -269,26 +269,53 @@
     return /^\+[1-9]\d{7,14}$/.test(p);
   }
 
+  function loadScript(src) {
+    return new Promise(function (res, rej) {
+      var s = document.createElement("script");
+      s.src = src; s.async = true;
+      s.onload = function () { res(); };
+      s.onerror = function () { rej(new Error("script_yuklenemedi")); };
+      document.head.appendChild(s);
+    });
+  }
+
   async function fbLoad() {
     if (fbCache) return fbCache;
     var cfg = (window.P2P_CONFIG || {}).firebase;
     if (!cfg || !cfg.apiKey || !cfg.authDomain) throw new Error("firebase_yok");
-    var appMod = await import("https://www.gstatic.com/firebasejs/" + FB_VER + "/firebase-app.js");
-    var authMod = await import("https://www.gstatic.com/firebasejs/" + FB_VER + "/firebase-auth.js");
-    var app = (appMod.getApps && appMod.getApps().length) ? appMod.getApp() : appMod.initializeApp(cfg);
-    var auth = authMod.getAuth(app);
-    try { auth.useDeviceLanguage(); } catch (e) {}
-    fbCache = { app: app, auth: auth, mod: authMod };
-    return fbCache;
+    var baseUrl = "https://www.gstatic.com/firebasejs/" + FB_VER + "/";
+    try {
+      var appMod = await import(baseUrl + "firebase-app.js");
+      var authMod = await import(baseUrl + "firebase-auth.js");
+      var app = (appMod.getApps && appMod.getApps().length) ? appMod.getApp() : appMod.initializeApp(cfg);
+      var auth = authMod.getAuth(app);
+      try { auth.useDeviceLanguage(); } catch (e) {}
+      fbCache = { mode: "mod", app: app, auth: auth, mod: authMod };
+      return fbCache;
+    } catch (e1) {
+      try {
+        if (!window.firebase || !window.firebase.auth) {
+          if (!window.firebase) await loadScript(baseUrl + "firebase-app-compat.js");
+          if (!window.firebase.auth) await loadScript(baseUrl + "firebase-auth-compat.js");
+        }
+        var fapp = (window.firebase.apps && window.firebase.apps.length) ? window.firebase.app() : window.firebase.initializeApp(cfg);
+        var fauth = window.firebase.auth(fapp);
+        try { fauth.useDeviceLanguage(); } catch (e2) {}
+        fbCache = { mode: "compat", app: fapp, auth: fauth, fb: window.firebase };
+        return fbCache;
+      } catch (e3) {
+        throw new Error("firebase_yuklenemedi: " + ((e3 && e3.message) || e3));
+      }
+    }
   }
 
   function next() {
     var p = e164();
     if (!validFull(p)) { setErr("waErr2", t("badPhone")); return; }
     setErr("waErr2", "");
+    if (g(K.phone, "") !== p) s(K.tries, "0");
     CUR = p;
     s(K.phone, p);
-    s(K.tries, "0");
     saveProfilePhone(p);
     var b = $("waNext"); if (b) { b.disabled = true; b.textContent = t("sending"); }
     sendOtp(p);
@@ -297,21 +324,35 @@
   async function sendOtp(phone) {
     var tries = parseInt(g(K.tries, "0"), 10) || 0;
     if (tries >= MAX_SMS) { fallback(t("tries")); return; }
-    var fb;
-    try { fb = await fbLoad(); } catch (e) { fallback(t("nofb")); return; }
     s(K.tries, String(tries + 1));
+    var fb;
+    try { fb = await fbLoad(); }
+    catch (e) {
+      var msg0 = ((e && e.message) || String(e));
+      setErr("waErr2", t("nofb") + " (" + msg0 + ")");
+      if (tries + 1 >= MAX_SMS) { fallback(t("nofb")); return; }
+      var b0 = $("waNext"); if (b0) { b0.disabled = false; b0.textContent = t("next") + " (" + (MAX_SMS - tries - 1) + ")"; }
+      return;
+    }
     try {
       if (window.__recap) { try { window.__recap.clear(); } catch (e0) {} window.__recap = null; }
       var box = $("waRecaptcha");
-      window.__recap = new fb.mod.RecaptchaVerifier(fb.auth, box, { size: "invisible" });
-      CR = await fb.mod.signInWithPhoneNumber(fb.auth, phone, window.__recap);
+      var conf;
+      if (fb.mode === "compat") {
+        window.__recap = new fb.fb.auth.RecaptchaVerifier(box, { size: "invisible" });
+        conf = await fb.auth.signInWithPhoneNumber(phone, window.__recap);
+      } else {
+        window.__recap = new fb.mod.RecaptchaVerifier(fb.auth, box, { size: "invisible" });
+        conf = await fb.mod.signInWithPhoneNumber(fb.auth, phone, window.__recap);
+      }
+      CR = conf;
       showOtp(phone);
     } catch (e) {
       var code = (e && e.code) || "";
-      var hard = (code === "auth/operation-not-allowed" || code === "auth/invalid-api-key" || code === "auth/unauthorized-domain" || code === "firebase_yok");
-      setErr("waErr2", (hard ? t("nofb") : (t("sendFail") + " " + ((e && e.message) || code))));
-      if (hard || tries + 1 >= MAX_SMS) { fallback(hard ? t("nofb") : t("tries")); return; }
-      var b = $("waNext"); if (b) { b.disabled = false; b.textContent = t("next"); }
+      var detail = ((e && e.message) || code || String(e));
+      setErr("waErr2", t("sendFail") + " (" + (code || detail) + ")");
+      if (tries + 1 >= MAX_SMS) { fallback(t("tries")); return; }
+      var b = $("waNext"); if (b) { b.disabled = false; b.textContent = t("next") + " (" + (MAX_SMS - tries - 1) + ")"; }
     }
   }
 
@@ -349,8 +390,7 @@
       clearTimers();
       sendOtp(phone);
     };
-    var h = $("waGraceHint"); h.classList.remove("hidden"); h.textContent = t("waitSwitch");
-    timers.push(setTimeout(function () { fallback(t("fallbackToast")); }, GRACE));
+    var h = $("waGraceHint"); h.classList.remove("hidden"); h.textContent = "Kalan SMS hakkı: " + (MAX_SMS - tries);
   }
 
   function verify() {

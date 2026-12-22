@@ -297,6 +297,9 @@
     $("btnPwdToggle").onclick = () => {
       PWD_REG = !PWD_REG; pErr("");
       $("pwdRegOnly").classList.toggle("hidden", !PWD_REG);
+      const w2 = $("pwdPass2Wrap"); if (w2) w2.classList.toggle("hidden", !PWD_REG);
+      const pa = $("pwdPass"); if (pa) pa.setAttribute("autocomplete", PWD_REG ? "new-password" : "current-password");
+      const p2 = $("pwdPass2"); if (p2 && !PWD_REG) p2.value = "";
       $("btnPwdGo").textContent = PWD_REG ? "Kayıt Ol" : "Giriş Yap";
       $("btnPwdToggle").textContent = PWD_REG ? "Zaten hesabım var → Giriş" : "Yeni hesap oluştur → Kayıt";
     };
