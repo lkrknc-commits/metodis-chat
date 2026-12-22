@@ -10,6 +10,16 @@
     try { if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) return true; } catch (e) {}
     return navigator.standalone === true;
   }
+  function isNativeApp() {
+    try {
+      var C = window.Capacitor;
+      if (C && C.isNativePlatform && C.isNativePlatform()) return true;
+    } catch (e) {}
+    var u = ua();
+    if (/MetodisAPK\//i.test(u)) return true;
+    if (/; wv\)/i.test(u)) return true;
+    return false;
+  }
   function plat() { return isIOS() ? "ios" : isAndroid() ? "android" : "desktop"; }
   function indirHref() { return location.pathname.replace(/[^/]*$/, "") + "indir/index.html"; }
 
@@ -64,6 +74,7 @@
   }
 
   function build() {
+    if (isNativeApp()) return;
     css();
     if (document.getElementById(ICONS)) return;
     var w = document.createElement("div");
@@ -86,6 +97,7 @@
   }
 
   function openSheet(k) {
+    if (isNativeApp()) return;
     closeSheet();
     var t = TEXT[k] || TEXT.desktop;
     var s = document.createElement("div");
@@ -131,7 +143,7 @@
     build();
     var w = document.getElementById(ICONS);
     if (!w) return;
-    if (isStandalone() || !authVisible()) {
+    if (isStandalone() || isNativeApp() || !authVisible()) {
       w.classList.add("hide");
       closeSheet();
     } else {
