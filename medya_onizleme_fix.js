@@ -342,6 +342,6 @@
       });
     });
   }
-  setInterval(scanMedia, 2500);
+  setInterval(scanMedia, 15000);
   window.__p2pMedyaTara = scanMedia;
 })();

@@ -111,7 +111,7 @@
       "#p2pCapHead{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.12);background:rgba(12,12,16,.98);flex:none}" +
       "#p2pCapTitle{flex:1;font-size:12px;letter-spacing:.04em;color:#4ade80;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
       "#p2pCapPanel button.capbtn{font-size:11px;padding:5px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:#fff;cursor:pointer;flex:none}" +
-      "#p2pCapList{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 10px 10px;display:flex;flex-direction:column;gap:8px;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain;background:rgba(12,12,16,.96);scrollbar-width:thin;scrollbar-color:#2f8f5b rgba(255,255,255,.06)}" +
+      "#p2pCapList{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 10px 10px;display:flex;flex-direction:column;gap:8px;-webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain;background:rgba(12,12,16,.96);scrollbar-width:thin;scrollbar-color:#2f8f5b rgba(255,255,255,.06)}" +
       "#p2pCapList::-webkit-scrollbar{width:7px}" +
       "#p2pCapList::-webkit-scrollbar-thumb{background:#2f8f5b;border-radius:6px}" +
       "#p2pCapList::-webkit-scrollbar-track{background:rgba(255,255,255,.06)}" +
@@ -124,10 +124,10 @@
       ".cap-line-menu{position:fixed;z-index:100003;display:flex;flex-direction:column;min-width:170px;background:#101a2a;border:1px solid #2b3b57;border-radius:10px;padding:4px;box-shadow:0 8px 24px rgba(0,0,0,.55)}" +
       ".cap-line-menu button{background:transparent;border:0;color:#e6edf7;text-align:left;padding:9px 12px;font-size:13px;border-radius:8px;cursor:pointer;white-space:nowrap}" +
       ".cap-seg{border-left:2px solid #22c55e;padding:2px 0 2px 8px;flex:none}" +
-      ".cap-who{font-size:10.5px;color:#4ade80;margin-bottom:1px}" +
-      ".cap-src{font-size:13px;line-height:1.35;color:#c7d2e0}" +
-      ".cap-dst{font-size:13px;line-height:1.4;color:#ffffff;font-weight:600;margin-top:2px}" +
-      ".cap-interim{font-size:13px;color:#9fb6d6;font-style:italic;border-left:2px dashed rgba(160,180,210,.5);padding-left:8px;flex:none}" +
+      ".cap-who{font-size:11px;color:#4ade80;margin-bottom:1px}" +
+      ".cap-src{font-size:14px;line-height:1.4;color:#c7d2e0}" +
+      ".cap-dst{font-size:15px;line-height:1.4;color:#ffffff;font-weight:600;margin-top:2px}" +
+      ".cap-interim{font-size:14px;color:#9fb6d6;font-style:italic;border-left:2px dashed rgba(160,180,210,.5);padding-left:8px;flex:none}" +
       ".cap-note{font-size:12px;color:#fbbf24;padding:4px 2px}" +
       "#p2pCapJump{position:absolute;right:10px;bottom:10px;z-index:2;display:none;font-size:12px;padding:6px 10px;border-radius:20px;border:0;background:#2563eb;color:#fff;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.5)}" +
       "#p2pCapJump.on{display:block}" +
@@ -161,7 +161,7 @@
       "@media (orientation:landscape) and (max-width:720px) and (max-height:600px), (orientation:landscape) and (pointer:coarse) and (max-height:600px){" +
         "#p2pCapPanel,#p2pCapPanel.cap-group{width:min(max(260px,62vw),calc(100vw - max(8px,env(safe-area-inset-left)) - max(8px,env(safe-area-inset-right))));height:clamp(min(138px,45vh),38vh,230px);height:clamp(min(138px,45dvh),38dvh,230px)}" +
       "}" +
-      "@media (max-width:720px), (pointer:coarse) and (max-height:600px){#p2pCapList .cap-src,#p2pCapList .cap-interim{font-size:16px;line-height:1.35}#p2pCapList .cap-dst{font-size:18px;line-height:1.35}#p2pCapList .cap-who,#p2pCapList .cap-note{font-size:13px}#p2pCapList .cap-seg{padding-left:4px}#p2pCapList{overflow-wrap:anywhere}}";
+      "@media (max-width:720px), (pointer:coarse) and (max-height:600px){#p2pCapList .cap-src,#p2pCapList .cap-interim{font-size:14px;line-height:1.4}#p2pCapList .cap-dst{font-size:15px;line-height:1.4}#p2pCapList .cap-who,#p2pCapList .cap-note{font-size:12px}#p2pCapList .cap-seg{padding-left:4px}#p2pCapList{overflow-wrap:anywhere;-webkit-text-size-adjust:100%;text-size-adjust:100%}}";
     document.head.appendChild(st);
   }
 
@@ -419,7 +419,7 @@
     }
     function google(source) {
       var url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + encodeURIComponent(serviceLang(source)) + "&tl=" + encodeURIComponent(serviceLang(to)) + "&dt=t&q=" + encodeURIComponent(text);
-      return json(url, { cache: "no-store" }, 3200).then(function (j) {
+      return json(url, { cache: "no-store" }, 2200).then(function (j) {
         var parts = j && j[0];
         var dst = Array.isArray(parts) ? parts.map(function (p) { return p && typeof p[0] === "string" ? p[0] : ""; }).join("") : "";
         return result(dst, j && j[2], source);
@@ -433,7 +433,7 @@
         method: "POST", cache: "no-store",
         headers: { "Content-Type": "application/json", apikey: c.anonKey, Authorization: "Bearer " + c.anonKey },
         body: JSON.stringify({ q: text, to: to, from: source })
-      }, 3200).then(function (j) {
+      }, 2600).then(function (j) {
         var r = j && j.ok && j.results && j.results[0];
         return r ? result(r.text, r.src || j.from, source) : null;
       });
@@ -509,12 +509,12 @@
       var tryTr = function (attempt) {
         captionTranslation(seg.original.trim(), lang, my).then(function (dst) {
           if (S.segs.indexOf(seg) < 0 || capIsDel(seg) || myLang() !== my) return;
-          if ((!dst || !dst.text) && attempt < 2) { setTimeout(function () { tryTr(attempt + 1); }, 700); return; }
+          if ((!dst || !dst.text) && attempt < 2) { setTimeout(function () { tryTr(attempt + 1); }, 500); return; }
           if (dst && dst.text) { seg.translated = dst.text; seg.toLang = my; seg.translationFailed = false; }
           if (dst && dst.detected) seg.lang = dst.detected;
           if (!dst || !dst.text) { seg.translationFailed = true; }
           render();
-        }, function () { if (attempt < 2) { setTimeout(function () { tryTr(attempt + 1); }, 700); } else { seg.translationFailed = true; render(); } });
+        }, function () { if (attempt < 2) { setTimeout(function () { tryTr(attempt + 1); }, 500); } else { seg.translationFailed = true; render(); } });
       };
       tryTr(0);
     }
@@ -652,7 +652,7 @@
       if (dst && dst.text) { pkt.translated = dst.text; pkt.toLang = to; }
       broadcastCC(pkt);
     }
-    var timer = setTimeout(send, 2000);
+    var timer = setTimeout(send, 900);
     var trOnce = function (attempt) {
       captionTranslation(txt, sourceLang, to).then(function (dst) {
         if ((!dst || !dst.text) && attempt < 1) { trOnce(attempt + 1); return; }
@@ -673,8 +673,10 @@
   function whisperPossible() {
     return !!(whisperUrl() && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext));
   }
-  var WS = { active: false, token: 0, stream: null, ctx: null, src: null, proc: null, buf: [], inflight: 0, fails: 0, lastText: "" };
-  var WS_RATE = 16000, WS_CHUNK = 4 * 16000, WS_CARRY = Math.round(0.4 * 16000);
+  var WS = { active: false, token: 0, stream: null, ctx: null, src: null, proc: null,
+    pre: [], procBuf: [], buf: [], speech: false, silenceMs: 0, voiced: 0, noise: 0.004,
+    queue: [], sending: false, fails: 0, lastText: "", lang: "", myTok: 0 };
+  var WS_RATE = 16000, WS_FRAME = 480, WS_PRE = 4800, WS_MAXSEG = 16000 * 9;
   function wsB64(bytes) {
     var s = ""; for (var i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     return btoa(s);
@@ -694,6 +696,7 @@
     for (var i = 0; i < n; i++) { var x = i * ratio, i0 = Math.floor(x), fr = x - i0; out[i] = (f32[i0] || 0) * (1 - fr) + (f32[i0 + 1] || 0) * fr; }
     return out;
   }
+  function wsRms(f, len) { var s = 0; for (var i = 0; i < len; i++) { var v = f[i]; s += v * v; } return Math.sqrt(s / Math.max(1, len)); }
   function wsAuth() {
     try {
       var cl = window.P2PCloud && window.P2PCloud.client && window.P2PCloud.client();
@@ -701,34 +704,61 @@
       return Promise.resolve(cl.auth.getSession()).then(function (r) { return (r && r.data && r.data.session && r.data.session.access_token) || ""; }, function () { return ""; });
     } catch (e) { return Promise.resolve(""); }
   }
-  function wsSend(i16, lang, token) {
-    if (!WS.active || token !== WS.token) return;
-    if (WS.inflight >= 2) return;
-    var len = i16.length, sum = 0;
-    for (var i = 0; i < len; i += 16) sum += Math.abs(i16[i]);
-    if (sum / Math.max(1, Math.ceil(len / 16)) < 90) return;
-    var b64 = wsWavBase64(i16);
-    WS.inflight++;
+  // Whisper'in sessizlikte uydurdugu klasik hayalet cumleler (yalniz kisa parcalarda suzulur)
+  var WS_HALLU = /^(thank you( very much)?\.?|thanks( for watching)?\.?|thank you for watching\.?|please subscribe\.?|subscribe\.?|bye(-bye)?\.?|you\.?|okay\.?|m\.?|\W+|altyaz[ıi].*|subtitles?.*|amara\.org.*|transcribed by.*)$/i;
+  function wsClean(t, dur) {
+    t = String(t || "").replace(/\s+/g, " ").trim();
+    if (!t) return "";
+    t = t.replace(/\b(\S+)(\s+\1\b){2,}/gi, "$1");
+    if (dur && dur < 1.3 && WS_HALLU.test(t)) return "";
+    return t;
+  }
+  function wsSegment() {
+    var arr = WS.buf; WS.buf = []; WS.speech = false; var voicedSec = WS.voiced / WS_RATE; WS.voiced = 0;
+    var sil = WS.silenceMs; WS.silenceMs = 0;
+    if (!arr || arr.length < WS_RATE * 0.4) return;
+    if (voicedSec < 0.40) return; // sadece anlamli konusma parcalari gonderilir
+    var trim = Math.max(0, Math.round(((sil - 180) / 1000) * WS_RATE));
+    var n = Math.max(0, arr.length - trim);
+    if (n < arr.length * 0.5) n = arr.length;
+    var i16 = new Int16Array(n);
+    for (var k = 0; k < n; k++) i16[k] = Math.max(-32768, Math.min(32767, Math.round(arr[k] * 32767)));
+    if (WS.queue.length >= 4) WS.queue.shift();
+    WS.queue.push(i16);
+    wsPump();
+  }
+  function wsPump() {
+    if (!WS.active || WS.sending || !WS.queue.length) return;
+    var i16 = WS.queue.shift(); WS.sending = true;
+    var tok = WS.myTok, lg = WS.lang || recognition.lang;
+    var dur = i16.length / WS_RATE;
     wsAuth().then(function (jwt) {
-      if (!jwt) { WS.inflight--; wsFallback(token, "oturum yok"); return; }
+      if (!WS.active || tok !== WS.token) { WS.sending = false; return; }
+      if (!jwt) { WS.sending = false; wsFallback(tok, "oturum yok"); return; }
       return fetch(whisperUrl(), {
         method: "POST",
         headers: { "Content-Type": "application/json", "Authorization": "Bearer " + jwt },
-        body: JSON.stringify({ audio: b64, lang: (lang || "").slice(0, 2), mime: "audio/wav" })
+        body: JSON.stringify({ audio: wsWavBase64(i16), lang: (lg || "").slice(0, 2), mime: "audio/wav" })
       }).then(function (resp) { return resp.json().catch(function () { return null; }); }).then(function (j) {
-        WS.inflight--;
-        if (!WS.active || token !== WS.token) return;
-        if (!j || !j.ok) { wsFallback(token, (j && j.error) || "stt_failed"); return; }
+        WS.sending = false;
+        if (!WS.active || tok !== WS.token) return;
+        if (!j || !j.ok) { wsFallback(tok, (j && j.error) || "stt_failed"); return; }
         WS.fails = 0;
-        var txt = String(j.text || "").replace(/\s+/g, " ").trim();
-        if (!txt) return;
-        var clean = capDedup(WS.lastText, txt);
-        if (!clean) return;
-        WS.lastText = txt;
-        S.interim["local"] = { text: clean, who: "Sen" }; render();
-        pushFinalPart(clean, recognition.lang, 0.9);
+        try { delete S.interim["local"]; } catch (e) {}
+        var txt = wsClean(j.text, dur);
+        if (txt) {
+          var clean = capDedup(WS.lastText, txt);
+          if (clean) {
+            WS.lastText = txt;
+            var low = clean.toLowerCase(), now = Date.now();
+            if (!(S.lastEmit && low === S.lastEmit && now - S.lastEmitAt < 8000)) {
+              emitFinal(clean, lg || recognition.lang);
+            }
+          }
+        }
+        wsPump();
       });
-    }).catch(function (e) { WS.inflight--; if (WS.active && token === WS.token) wsFallback(token, String((e && e.message) || e)); });
+    }).catch(function (e) { WS.sending = false; if (WS.active && tok === WS.token) wsFallback(tok, String((e && e.message) || e)); });
   }
   function wsFallback(token, why) {
     if (!WS.active || token !== WS.token || !S.on) return;
@@ -742,22 +772,25 @@
     startNative(recognition.lang, false);
   }
   function stopWhisper() {
-    WS.active = false; WS.token++; WS.lastText = ""; WS.fails = 0; WS.inflight = 0;
+    WS.active = false; WS.token++; WS.lastText = ""; WS.fails = 0; WS.sending = false; WS.queue = [];
+    WS.buf = []; WS.pre = []; WS.procBuf = []; WS.speech = false; WS.silenceMs = 0; WS.voiced = 0;
     try { if (WS.proc) { WS.proc.onaudioprocess = null; WS.proc.disconnect(); } } catch (e) {}
     try { if (WS.src) WS.src.disconnect(); } catch (e) {}
     try { if (WS.ctx && WS.ctx.state !== "closed") WS.ctx.close(); } catch (e) {}
     try { if (WS.stream) WS.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); } catch (e) {}
-    WS.proc = WS.src = WS.ctx = WS.stream = null; WS.buf = [];
+    WS.proc = WS.src = WS.ctx = WS.stream = null;
     try { delete S.interim["local"]; } catch (e) {}
   }
   function beginWhisper(token, lang) {
     var myTok = ++WS.token;
-    WS.active = true; WS.lastText = ""; WS.fails = 0; WS.inflight = 0; WS.buf = [];
+    WS.active = true; WS.lastText = ""; WS.fails = 0; WS.sending = false; WS.queue = []; WS.buf = []; WS.pre = []; WS.procBuf = [];
+    WS.speech = false; WS.silenceMs = 0; WS.voiced = 0; WS.noise = 0.004; WS.myTok = myTok; WS.lang = lang || "";
     var AC = window.AudioContext || window.webkitAudioContext;
     navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }).then(function (stream) {
       if (!S.on || token !== recognition.token || recognition.mode !== "whisper" || !WS.active || myTok !== WS.token) { try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} return; }
       WS.stream = stream;
       WS.ctx = new AC();
+      try { if (WS.ctx.state === "suspended") WS.ctx.resume(); } catch (e) {}
       WS.src = WS.ctx.createMediaStreamSource(stream);
       WS.proc = WS.ctx.createScriptProcessor(4096, 1, 1);
       WS.proc.onaudioprocess = function (ev) {
@@ -766,15 +799,25 @@
         var f = new Float32Array(ch0.length);
         for (var i = 0; i < ch0.length; i++) f[i] = ch1 ? (ch0[i] + ch1[i]) * 0.5 : ch0[i];
         var rr = wsResample(f, inp.sampleRate);
-        for (var j = 0; j < rr.length; j++) WS.buf.push(rr[j] > 1 ? 1 : (rr[j] < -1 ? -1 : rr[j]));
-        if (WS.buf.length >= WS_CHUNK) {
-          var chunk = WS.buf.slice(0, WS_CHUNK), rest = WS.buf.slice(WS_CHUNK);
-          var carry = rest.length ? rest : chunk.slice(WS_CHUNK - WS_CARRY);
-          if (carry.length > WS_CARRY) carry = carry.slice(carry.length - WS_CARRY);
-          WS.buf = carry;
-          var i16 = new Int16Array(chunk.length);
-          for (var k = 0; k < chunk.length; k++) i16[k] = Math.max(-32768, Math.min(32767, Math.round(chunk[k] * 32767)));
-          wsSend(i16, lang, myTok);
+        for (var j = 0; j < rr.length; j++) WS.procBuf.push(rr[j] > 1 ? 1 : (rr[j] < -1 ? -1 : rr[j]));
+        while (WS.procBuf.length >= WS_FRAME) {
+          var fr = WS.procBuf.slice(0, WS_FRAME); WS.procBuf = WS.procBuf.slice(WS_FRAME);
+          var rms = wsRms(fr, fr.length);
+          var thr = Math.max(0.008, WS.noise * 2.5);
+          if (rms >= thr) {
+            if (!WS.speech) { WS.speech = true; WS.silenceMs = 0; WS.voiced = 0; WS.buf = WS.pre.slice(); WS.pre = []; }
+            for (var k2 = 0; k2 < fr.length; k2++) WS.buf.push(fr[k2]);
+            WS.voiced += fr.length; WS.silenceMs = 0;
+          } else if (!WS.speech) {
+            WS.noise = WS.noise * 0.96 + rms * 0.04;
+            WS.pre.push.apply(WS.pre, fr);
+            if (WS.pre.length > WS_PRE) WS.pre = WS.pre.slice(WS.pre.length - WS_PRE);
+          } else {
+            for (var k3 = 0; k3 < fr.length; k3++) WS.buf.push(fr[k3]);
+            WS.silenceMs += 30;
+            if (WS.silenceMs >= 550) wsSegment();
+          }
+          if (WS.speech && WS.buf.length >= WS_MAXSEG) wsSegment();
         }
       };
       WS.src.connect(WS.proc);

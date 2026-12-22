@@ -189,7 +189,7 @@
   function boot() {
     bindDl();
     tick();
-    setInterval(tick, 1500);
+    setInterval(tick, 10000);
     try {
       var box = document.getElementById("messages") || document.body;
       if (window.MutationObserver && box) new MutationObserver(function () { heal(box); }).observe(box, { childList: true, subtree: true });
