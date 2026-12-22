@@ -247,6 +247,23 @@
 
   /* ---- 2) medyayi cihaza indir, IndexedDB'de tut, ekrana bagla ---- */
   var URLMAP = {}, BUSY = {}, LASTTRY = {};
+
+  /* ---- eksik (404) medyayi hatirla: ayni anahtar 24 saat tekrar istenmez ---- */
+  var MISS_KEY = "p2p_media_miss_v1", MISS_TTL = 24 * 60 * 60 * 1000, MISS = null;
+  function missLoad() {
+    if (MISS) return MISS;
+    try { MISS = JSON.parse(localStorage.getItem(MISS_KEY) || "{}") || {}; } catch (e) { MISS = {}; }
+    return MISS;
+  }
+  function missSave() {
+    try {
+      var m = missLoad(), ks = Object.keys(m);
+      if (ks.length > 1500) { ks.sort(function (a, b) { return m[a] - m[b]; }); for (var i = 0; i < ks.length - 1200; i++) delete m[ks[i]]; }
+      localStorage.setItem(MISS_KEY, JSON.stringify(m));
+    } catch (e) {}
+  }
+  function missIs(mp) { var m = missLoad(), t = m[String(mp)]; return !!(t && Date.now() - t < MISS_TTL); }
+  function missAdd(mp) { var m = missLoad(); m[String(mp)] = Date.now(); missSave(); }
   function idbOpen() {
     return new Promise(function (res) {
       try {
@@ -288,18 +305,22 @@
   }
   async function fetchMediaBlob(path) {
     if (!(window.P2PCloud && typeof P2PCloud.chatMediaUrl === "function")) return null;
+    if (missIs(path)) return null;
+    var hard = false;
     try {
       var url = await P2PCloud.chatMediaUrl(path);
       if (url) {
         var resp = await fetch(url);
-        if (!resp.ok) { var tok = await getTok(); if (tok) resp = await fetch(url, { headers: { Authorization: "Bearer " + tok } }); }
+        if (!resp.ok) { if (resp.status === 404 || resp.status === 400 || resp.status === 403) hard = true; var tok = await getTok(); if (tok) resp = await fetch(url, { headers: { Authorization: "Bearer " + tok } }); }
         if (resp.ok) { var b = await resp.blob(); if (b && b.size) return b; }
+        else if (resp.status === 404 || resp.status === 400 || resp.status === 403) hard = true;
       }
     } catch (e) {}
     try {
       var u2 = r2Url(path);
-      if (u2) { var r2 = await fetch(u2); if (r2.ok) { var b2 = await r2.blob(); if (b2 && b2.size) return b2; } }
+      if (u2) { var r2 = await fetch(u2); if (r2.ok) { var b2 = await r2.blob(); if (b2 && b2.size) return b2; } else if (r2.status === 404 || r2.status === 400 || r2.status === 403) hard = true; }
     } catch (e) {}
+    if (hard) missAdd(path);
     return null;
   }
   function urlFor(fid, blob) {
@@ -325,6 +346,7 @@
         if (!x || x.type !== "file" || !x.mediaPath || !x.fileId) return;
         var fid = String(x.fileId);
         if (BUSY[fid]) return;
+        if (missIs(x.mediaPath)) return;
         if (LASTTRY[fid] && Date.now() - LASTTRY[fid] < 5000) return;
         BUSY[fid] = 1; LASTTRY[fid] = Date.now();
         (async function () {

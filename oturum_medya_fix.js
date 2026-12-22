@@ -48,6 +48,22 @@
 
   /* ---- 2) r2 medya: alicida kendini onaran yukleyici ---- */
   var URLMAP = {};
+
+  var MISS_KEY = "p2p_media_miss_v1", MISS_TTL = 24 * 60 * 60 * 1000, MISS = null;
+  function missLoad() {
+    if (MISS) return MISS;
+    try { MISS = JSON.parse(localStorage.getItem(MISS_KEY) || "{}") || {}; } catch (e) { MISS = {}; }
+    return MISS;
+  }
+  function missSave() {
+    try {
+      var m = missLoad(), ks = Object.keys(m);
+      if (ks.length > 1500) { ks.sort(function (a, b) { return m[a] - m[b]; }); for (var i = 0; i < ks.length - 1200; i++) delete m[ks[i]]; }
+      localStorage.setItem(MISS_KEY, JSON.stringify(m));
+    } catch (e) {}
+  }
+  function missIs(mp) { var m = missLoad(), tt = m[String(mp)]; return !!(tt && Date.now() - tt < MISS_TTL); }
+  function missAdd(mp) { var m = missLoad(); m[String(mp)] = Date.now(); missSave(); }
   function findBtns(mp) {
     var out = [], all = document.querySelectorAll(".dl-btn[data-mp]");
     for (var i = 0; i < all.length; i++) if (all[i].getAttribute("data-mp") === mp) out.push(all[i]);
@@ -55,16 +71,18 @@
   }
   async function fetchMedia(mp) {
     if (URLMAP[mp]) return URLMAP[mp];
+    if (missIs(mp)) return "";
     var C = G.P2PCloud; if (!C || typeof C.chatMediaUrl !== "function") return "";
     var url = "";
+    var hard = false;
     try { url = await C.chatMediaUrl(mp); } catch (e) { url = ""; }
-    if (!url) return "";
+    if (!url) { missAdd(mp); return ""; }
     try {
       var resp = await fetch(url);
       if (resp && resp.ok) {
         var blob = await resp.blob();
         if (blob && blob.size) { URLMAP[mp] = URL.createObjectURL(blob); return URLMAP[mp]; }
-      }
+      } else if (resp && (resp.status === 404 || resp.status === 400 || resp.status === 403)) hard = true;
     } catch (e) {}
     var tok = accessToken();
     if (tok) {
@@ -73,9 +91,10 @@
         if (r2.ok) {
           var b2 = await r2.blob();
           if (b2 && b2.size) { URLMAP[mp] = URL.createObjectURL(b2); return URLMAP[mp]; }
-        }
+        } else if (r2.status === 404 || r2.status === 400 || r2.status === 403) hard = true;
       } catch (e) {}
     }
+    if (hard) missAdd(mp);
     return "";
   }
   function heal(root) {
@@ -85,6 +104,7 @@
         var mp = el.getAttribute("data-mp"); if (!mp) return;
         var cur = el.getAttribute("src") || "";
         if (cur && cur.indexOf("blob:") === 0) return;
+        if (missIs(mp)) return;
         if (el.__omBusy) return; el.__omBusy = 1;
         fetchMedia(mp).then(function (u) {
           if (!u) { el.__omBusy = 0; return; }
