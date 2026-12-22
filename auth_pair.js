@@ -357,7 +357,10 @@
           await window.P2PCloud.signIn(em, pw);
         }
         try { localStorage.setItem("p2p_last_email", em); } catch (e) {}
-        await cloudAfterAuth();
+        await Promise.race([
+          cloudAfterAuth(),
+          new Promise((_, rej) => setTimeout(() => rej(new Error("Profil yuklenemedi (25 sn). Sayfayi yenileyip tekrar deneyin.")), 25000))
+        ]);
       } catch (e) {
         const m = (e && e.message) || String(e);
         if (e && e.code === "PHONE_TAKEN") pErr("Bu telefon numarası zaten kayıtlı.");

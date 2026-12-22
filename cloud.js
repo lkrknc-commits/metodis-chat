@@ -16,7 +16,12 @@
     if (!configured()) return null;
     if (!sb) {
       sb = window.supabase.createClient(CFG.url, CFG.anonKey, {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+        auth: {
+          persistSession: true, autoRefreshToken: true, detectSessionInUrl: true,
+          /* Opsiyon 1: Web Locks (navigator.locks) bazi Android Chrome/WebView'da takili kaliyor.
+             Supabase-js'nin kilit adimini dogrudan calistiriyoruz. */
+          lock: function (_name, _acquireTimeout, fn) { return Promise.resolve().then(fn); }
+        }
       });
       try {
         sb.auth.onAuthStateChange((ev) => { if (ev === "PASSWORD_RECOVERY") window.__p2pPwRecovery = true; });
@@ -168,9 +173,21 @@
     }
     return { needsEmailConfirm: false, userId: uid };
   }
+  function withTimeout(p, ms, msg) {
+    return new Promise((res, rej) => {
+      let done = false;
+      const t = setTimeout(() => { if (!done) { done = true; rej(new Error(msg)); } }, ms);
+      Promise.resolve(p).then(
+        v => { if (!done) { done = true; clearTimeout(t); res(v); } },
+        e => { if (!done) { done = true; clearTimeout(t); rej(e); } }
+      );
+    });
+  }
   async function signIn(email, password) {
     const c = client(); if (!c) throw new Error("Bulut yapılandırılmadı");
-    const { data, error } = await c.auth.signInWithPassword({ email, password });
+    const r = await withTimeout(c.auth.signInWithPassword({ email, password }), 20000,
+      "Giris istegi yanit vermedi (20 sn). Sayfayi kapatip yeniden acin ve tekrar deneyin.");
+    const { data, error } = r;
     if (error) throw error;
     return data.user;
   }
