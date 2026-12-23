@@ -34,6 +34,7 @@
     <button class="tab" data-tab="notify">Bildirim</button>
     <button class="tab" data-tab="version">Sürüm</button>
     <button class="tab" data-tab="settings">Ayarlar</button>
+    <button class="tab" data-tab="login_modes">Giriş Modları</button>
   </nav>
 
   <main>
@@ -99,6 +100,22 @@
       <label class="f"><span>Ek CSS (siteye uygulanır)</span><textarea id="tCss" rows="5" spellcheck="false" placeholder=":root{--accent:#5ab0ff}"></textarea></label>
       <button class="btn primary" id="sSave">Ayarları Kaydet</button>
       <p class="tiny">Bu CSS tüm kullanıcı arayüzüne uygulanır. Yalnızca admin yazabildiği için güvenlidir; yine de hatalı CSS arayüzü bozabilir.</p>
+    </section>
+
+    <!-- GİRİŞ MODLARI -->
+    <section class="pane hidden" id="pane-login_modes">
+      <h3>Giriş Modları</h3>
+      <p class="tiny">İşaretlenen yöntemler giriş ekranında görünür; işareti kaldırılan yöntem kullanıcıya gösterilmez.</p>
+      <div class="grid2">
+        <label class="chk"><input type="checkbox" id="lmEmail"> <span>E-posta + Şifre</span></label>
+        <label class="chk"><input type="checkbox" id="lmPhone"> <span>Telefon (SMS)</span></label>
+        <label class="chk"><input type="checkbox" id="lmGoogle"> <span>Google ile Giriş</span></label>
+        <label class="chk"><input type="checkbox" id="lmLinkedin"> <span>LinkedIn ile Giriş</span></label>
+        <label class="chk"><input type="checkbox" id="lmTelegram"> <span>Telegram Bot Kodu</span></label>
+        <label class="chk"><input type="checkbox" id="lmQr"> <span>QR ile Giriş (bilgisayardan bağlan)</span></label>
+      </div>
+      <button class="btn primary" id="lmSave">Giriş Modlarını Kaydet</button>
+      <p class="tiny">Not: Bu ayar yalnızca giriş ekranındaki gösterimi denetler. Bir yöntemi tamamen kapatmak için ilgili sağlayıcıyı Firebase/Supabase panelinden de kapatın.</p>
     </section>
   </main>
   <div id="toast" class="toast hidden"></div>

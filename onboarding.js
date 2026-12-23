@@ -501,6 +501,16 @@
   }
 
   function init() {
+    /* Giriş Modları: SMS (telefon) kapalıysa doğrudan e-posta/şifre formuna geç */
+    setTimeout(function () {
+      try {
+        if (!document.getElementById("waOnb")) return;
+        if (typeof window.__p2pLoginModes !== "function") return;
+        window.__p2pLoginModes(true).then(function (m) {
+          if (m && m.phone === false && typeof fallback === "function") fallback("sms_kapali");
+        }).catch(function () {});
+      } catch (e) {}
+    }, 500);
     if (loggedIn()) { watchStoredPhone(); return; }
     if (g(K.done, "") === "1") { watchStoredPhone(); return; }
     build();

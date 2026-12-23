@@ -898,29 +898,80 @@
 
 
 /* =====================================================================
-   KALDIRILAN GİRİŞ YÖNTEMLERİ
-   E-posta OTP (kod ekranda gösterilen yöntem) güvenli olmadığı için
-   tamamen kapatıldı. Yalnızca Google ve E-posta + Şifre kalır.
-   Geri açmak için aşağıdaki listelerden ilgili kimliği silin.
+   GİRİŞ YÖNTEMLERİ — admin panelindeki "Giriş Modları" ayarına göre
    ===================================================================== */
 (function () {
-  var HIDE = ["btnEmail", "btnLinkedin", "btnTelegram"];
-  var CLOSE = ["emailPane", "tgPane", "otpVerifyPane"];
-  function apply() {
-    HIDE.forEach(function (id) {
-      var b = document.getElementById(id);
-      if (b && b.style.display !== "none") { b.style.display = "none"; b.disabled = true; b.setAttribute("aria-hidden", "true"); }
-    });
-    CLOSE.forEach(function (id) {
-      var p = document.getElementById(id);
-      if (p && !p.classList.contains("hidden")) p.classList.add("hidden");
-    });
-    var box = document.getElementById("otpDemoBox"); if (box) box.remove();
+  var D = { email: true, phone: true, google: true, linkedin: true, telegram: true, qr: true };
+  var modes = null, at = 0, busy = false;
 
+  function norm(v) {
+    v = v || {};
+    return {
+      email: v.email !== false, phone: v.phone !== false,
+      google: v.google !== false, linkedin: v.linkedin !== false,
+      telegram: v.telegram !== false, qr: v.qr !== false
+    };
   }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", apply);
-  else apply();
-  setInterval(apply, 900);
+  async function load(force) {
+    if (!force && modes && Date.now() - at < 20000) return modes;
+    try {
+      var C = window.P2PCloud, st = null;
+      if (C && typeof C.getSettings === "function") st = await C.getSettings(true);
+      else if (C && typeof C.client === "function") {
+        var r = await C.client().from("app_settings").select("key,value").eq("key", "login_modes").maybeSingle();
+        st = {}; if (r && r.data) st.login_modes = r.data.value;
+      }
+      modes = norm(st && st.login_modes); at = Date.now();
+    } catch (e) { if (!modes) modes = D; }
+    return modes;
+  }
+  window.__p2pLoginModes = load;
+
+  function setBtn(id, on) {
+    var b = document.getElementById(id); if (!b) return;
+    b.style.display = on ? "" : "none";
+    b.disabled = !on;
+    if (on) b.removeAttribute("aria-hidden"); else b.setAttribute("aria-hidden", "true");
+  }
+  function apply(m) {
+    setBtn("btnGoogle", m.google);
+    setBtn("btnLinkedin", m.linkedin);
+    setBtn("btnTelegram", m.telegram);
+    setBtn("btnEmail", m.email);
+    setBtn("btnPwd", m.email);
+    setBtn("btnLoginNow", false);
+    setBtn("btnRegisterNow", false);
+    setBtn("btnForgotNow", false);
+    setBtn("webPairBtn", m.qr);
+    setBtn("profPairBtn", m.qr);
+    var pp = document.getElementById("providerPane");
+    if (pp) {
+      var vis = 0;
+      Array.prototype.forEach.call(pp.querySelectorAll(".auth-provider"), function (b) {
+        if (b.style.display !== "none" && !b.disabled) vis++;
+      });
+      var note = document.getElementById("lmNone");
+      if (!vis) {
+        if (!note) { note = document.createElement("p"); note.id = "lmNone"; note.className = "auth-err"; pp.appendChild(note); }
+        note.textContent = "Yönetici tüm giriş yöntemlerini kapatmış. Lütfen daha sonra tekrar deneyin.";
+      } else if (note) note.parentNode && note.parentNode.removeChild(note);
+    }
+    var map = { emailPane: m.email, tgPane: m.telegram, pwdPane: m.email, forgotPane: m.email, newPassPane: m.email };
+    Object.keys(map).forEach(function (id) {
+      if (map[id]) return;
+      var p = document.getElementById(id);
+      if (p && !p.classList.contains("hidden")) { p.classList.add("hidden"); if (pp) pp.classList.remove("hidden"); }
+    });
+  }
+  async function tick() {
+    if (busy) return;
+    if (!document.getElementById("authOverlay")) return;
+    busy = true;
+    try { apply(await load(false)); } catch (e) {} finally { busy = false; }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", tick);
+  tick();
+  setInterval(tick, 1500);
 })();
 
 /* =====================================================================
