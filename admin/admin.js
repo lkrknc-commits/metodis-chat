@@ -71,15 +71,23 @@
   }
 
   $("lgGo").onclick = async function () {
+    var b = $("lgGo");
     $("lgErr").classList.add("hidden");
     var mail = ($("lgMail").value || "").trim();
     var pass = $("lgPass").value || "";
-    if (!mail || pass.length < 6) { $("lgErr").textContent = "E-posta ve şifre gerekli."; $("lgErr").classList.remove("hidden"); return; }
-    var b = $("lgGo"); b.disabled = true; b.textContent = "Giriş…";
-    var r = await sb.auth.signInWithPassword({ email: mail, password: pass });
-    b.disabled = false; b.textContent = "Giriş Yap";
-    if (r.error) { $("lgErr").textContent = "Giriş başarısız: " + r.error.message; $("lgErr").classList.remove("hidden"); return; }
-    await enter(r.data.user);
+    if (!mail || pass.length < 6) { $("lgErr").textContent = "E-posta ve sifre gerekli."; $("lgErr").classList.remove("hidden"); return; }
+    if (!sb || !window.supabase) { $("lgErr").textContent = "Baglanti kurulamadi (Supabase yuklenemedi). Sayfayi yenileyin."; $("lgErr").classList.remove("hidden"); return; }
+    b.disabled = true; b.textContent = "Giris\u2026";
+    try {
+      var r = await sb.auth.signInWithPassword({ email: mail, password: pass });
+      if (r.error) { $("lgErr").textContent = "Giris basarisiz: " + r.error.message; $("lgErr").classList.remove("hidden"); return; }
+      await enter(r.data.user);
+    } catch (err) {
+      $("lgErr").textContent = "Giris hatasi: " + String((err && err.message) || err);
+      $("lgErr").classList.remove("hidden");
+    } finally {
+      b.disabled = false; b.textContent = "Giris Yap";
+    }
   };
   $("lgPass").addEventListener("keydown", function (e) { if (e.key === "Enter") $("lgGo").click(); });
   $("lgOut").onclick = async function () { await sb.auth.signOut(); me = null; show("login"); };
@@ -89,7 +97,7 @@
     b.onclick = function () {
       document.querySelectorAll(".tab").forEach(function (x) { x.classList.toggle("active", x === b); });
       ["users", "notify", "version", "settings", "login_modes"].forEach(function (k) {
-        $("pane-" + k).classList.toggle("hidden", k !== b.dataset.tab);
+        var pn = $("pane-" + k); if (pn) pn.classList.toggle("hidden", k !== b.dataset.tab);
       });
       if (b.dataset.tab === "settings") fillSettings();
       if (b.dataset.tab === "login_modes") fillLoginModes();
@@ -114,15 +122,23 @@
     var srvErr = r.error ? errText(r.error) : "";
     users = (!r.error && r.data && r.data.length) ? r.data : [];
     if (r.error || (!users.length && (d.total || 0) > 0)) {
-      var fb = await sb.from("profiles")
-        .select("id,username,full_name,status,role,is_online,last_seen,created_at")
-        .order("created_at", { ascending: false }).limit(500);
-      if (!fb.error && fb.data && fb.data.length) {
-        users = fb.data;
-        note("YEDEK YOL: liste profiles tablosundan okundu, e-posta bos. Sunucu hatasi -> " + (srvErr || "bos sonuc dondu"));
+      var vw = await sb.from("admin_users_view")
+        .select("id,email,username,full_name,status,role,is_online,last_seen,created_at")
+        .order("created_at", { ascending: false }).limit(1000);
+      if (!vw.error && vw.data && vw.data.length) {
+        users = vw.data;
+        note("YEDEK YOL: liste admin_users_view gorunumunden okundu (e-posta dahil). RPC hatasi -> " + (srvErr || "bos sonuc dondu"));
       } else {
-        note("Kullanıcı listesi alınamadı. RPC hatasi -> " + (srvErr || "yok") + " || tablo hatasi -> " + errText(fb.error));
-        users = [];
+        var fb = await sb.from("profiles")
+          .select("id,username,full_name,status,role,is_online,last_seen,created_at")
+          .order("created_at", { ascending: false }).limit(500);
+        if (!fb.error && fb.data && fb.data.length) {
+          users = fb.data;
+          note("YEDEK YOL: liste profiles tablosundan okundu, e-posta bos. RPC hatasi -> " + (srvErr || "bos sonuc dondu") + " || gorunum hatasi -> " + errText(vw.error));
+        } else {
+          note("Kullanıcı listesi alınamadı. RPC hatasi -> " + (srvErr || "yok") + " || gorunum hatasi -> " + errText(vw.error) + " || tablo hatasi -> " + errText(fb.error));
+          users = [];
+        }
       }
     } else { note(""); }
     drawUsers();
@@ -163,19 +179,20 @@
     if (fb.error) throw r.error;
   }
 
+  try { localStorage.removeItem("adm_hidden_users"); } catch (e) {}
+
+  /* Eski surumde "silinen" kullanicilar localStorage'da gizleniyordu; artik GIZLEME YOK.
+     Panel her zaman Supabase'deki gercek listeyi (auth.users + profiles) gosterir. */
   function hiddenIds() {
-    try { return JSON.parse(localStorage.getItem("adm_hidden_users") || "[]"); } catch (e) { return []; }
+    try { localStorage.removeItem("adm_hidden_users"); } catch (e) {}
+    return [];
   }
-  function markDeleted(id) {
-    var h = hiddenIds(); if (h.indexOf(String(id)) < 0) h.push(String(id));
-    try { localStorage.setItem("adm_hidden_users", JSON.stringify(h)); } catch (e) {}
-  }
+  function markDeleted(id) { /* kaldirildi: silme kalici olarak Supabase'de yapilir */ }
 
   function drawUsers() {
     var q = ($("uSearch").value || "").toLowerCase().trim();
     var hid = hiddenIds();
     var rows = users.filter(function (u) {
-      if (u.status === "deleted" || hid.indexOf(String(u.id)) >= 0) return false;
       if (!q) return true;
       return [u.username, u.email, u.full_name].some(function (v) { return String(v || "").toLowerCase().indexOf(q) >= 0; });
     });
@@ -184,20 +201,22 @@
     tb.innerHTML = rows.map(function (u) {
       var st = u.status === "approved" ? '<span class="pill ok">onaylı</span>'
         : u.status === "rejected" ? '<span class="pill bad">reddedildi</span>'
-          : '<span class="pill warn">bekliyor</span>';
+          : u.status === "deleted" ? '<span class="pill bad" title="Eski hatali silme: hesap Supabase\'de duruyor, yalniz profil isaretlenmis">silinmiş (eski kayıt)</span>'
+            : u.status === "no_profile" ? '<span class="pill bad">profil yok — yetim hesap</span>'
+              : '<span class="pill warn">bekliyor</span>';
       var role = u.role === "admin" ? '<span class="pill admin">admin</span>' : '<span class="pill">user</span>';
       var acts = '';
-      if (u.status !== "approved") acts += '<button class="btn xs ok" data-act="approve" data-id="' + u.id + '">Onayla</button>';
-      if (u.status !== "rejected") acts += '<button class="btn xs bad" data-act="reject" data-id="' + u.id + '">Reddet</button>';
-      if (u.email && u.status !== "deleted") acts += '<button class="btn xs" data-act="confirm" data-mail="' + esc(u.email) + '" title="E-posta onayini tamamla">✔ Mail</button>';
+      if (u.status !== "approved" && u.status !== "no_profile") acts += '<button class="btn xs ok" data-act="approve" data-id="' + u.id + '">' + (u.status === "deleted" ? "Geri al" : "Onayla") + '</button>';
+      if (u.status !== "rejected" && u.status !== "no_profile") acts += '<button class="btn xs bad" data-act="reject" data-id="' + u.id + '">Reddet</button>';
+      if (u.email) acts += '<button class="btn xs" data-act="confirm" data-mail="' + esc(u.email) + '" title="E-posta onayini tamamla">✔ Mail</button>';
       if (u.email) acts += '<button class="btn xs" data-act="pw" data-id="' + u.id + '" data-mail="' + esc(u.email) + '" title="Şifre sıfırlama bağlantısı gönder">🔑 Şifre</button>';
       if (u.id !== (me && me.id)) {
         acts += u.role === "admin"
           ? '<button class="btn xs" data-act="user" data-id="' + u.id + '">Admini al</button>'
           : '<button class="btn xs" data-act="admin" data-id="' + u.id + '">Admin yap</button>';
       }
-      if (u.status !== "deleted") acts += '<button class="btn xs bad" data-act="del" data-id="' + u.id + '" title="Kullanıcıyı sil">🗑 Sil</button>';
-      return '<tr><td data-prof="' + esc(u.id) + '" style="cursor:pointer" title="Profili gör"><b>' + esc(u.username || "—") + '</b><div class="t2">' + esc(u.full_name || "") + '</div></td>' +
+      acts += '<button class="btn xs bad" data-act="del" data-id="' + u.id + '" title="Kullanıcıyı sil">🗑 Sil</button>';
+      return '<tr><td data-prof="' + esc(u.id) + '" style="cursor:pointer" title="Profili gör"><b>' + esc(u.username || (u.status === "no_profile" ? "(profil yok)" : "—")) + '</b><div class="t2">' + esc(u.full_name || "") + '</div></td>' +
         '<td class="mono">' + esc(u.email || "—") + '</td><td>' + st + '</td><td>' + role + '</td>' +
         '<td class="acts">' + acts + '</td></tr>';
     }).join("");
@@ -216,17 +235,13 @@
       else if (act === "admin") { await setRole(id, "admin"); toast("Admin yapıldı"); }
       else if (act === "user") { await setRole(id, "user"); toast("Admin yetkisi alındı"); }
       else if (act === "del") {
-        if (!confirm("Bu kullanıcıyı silmek istediğinize emin misiniz?\n\nErişimi kapanır ve listeden kalkar.")) { b.disabled = false; return; }
+        if (!confirm("Bu kullanıcı Supabase'den KALICI olarak silinecek.\n\nSilinecekler: giriş hesabı (auth.users), profil, sohbetler, arkadaşlıklar, durumlar, yedek kayıtları ve yüklediği medya/fotoğraflar.\n\nEmin misiniz?")) { b.disabled = false; return; }
         var rd = await sb.rpc("admin_delete_user", { p_id: id });
-        if (rd.error) {
-          var soft = await sb.from("profiles").update({ status: "rejected", is_online: false, username: "silinen_" + String(id).slice(0, 8) }).eq("id", id);
-          if (soft.error) throw rd.error;
-          note("admin_delete_user sunucuda yok — kullanıcının erişimi kapatıldı ve listeden gizlendi. Kalıcı silme için supabase_admin_fix.sql çalıştırın.");
-        }
-        markDeleted(id);
+        if (rd.error) { throw new Error("Silinemedi (SQL calisti mi?): " + errText(rd.error)); }
+        var dd = rd.data || {};
         users = users.filter(function (x) { return x.id !== id; });
         drawUsers();
-        toast("Kullanıcı silindi");
+        toast("Kullanıcı Supabase'den kalıcı olarak silindi" + (dd.media_deleted ? " (" + dd.media_deleted + " medya kaydı)" : ""));
       }
       else if (act === "confirm") {
         var cm = b.dataset.mail || "";
@@ -300,6 +315,7 @@
 
   /* ---------------- sürüm ---------------- */
   var vRows = [], vEditId = null;
+  var APK_FIXED = "https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/app-release.apk";
   function vFmt(ver) { return String(ver || "").trim(); }
   function vValid(ver) { return /^(?:apk[\s._-]*)?v?\d+(\.\d+)*$/i.test(ver); }
 
@@ -309,7 +325,7 @@
         '<label class="f grow" style="margin:0"><span>Sürüm adı</span>' +
           '<input id="veVer" value="' + esc(v.version) + '" placeholder="apk-17"></label>' +
         '<label class="f grow" style="margin:0"><span>APK bağlantısı</span>' +
-          '<input id="veUrl" value="' + esc(v.url || "") + '" placeholder="https://…"></label>' +
+          '<input id="veUrl" value="' + esc(v.url || APK_FIXED) + '" placeholder="https://…"></label>' +
       '</div>' +
       '<label class="f" style="margin:10px 0 0"><span>Notlar</span>' +
         '<input id="veNotes" value="' + esc(v.notes || "") + '"></label>' +
@@ -345,6 +361,7 @@
     vRows = r.data || [];
     if (vEditId && !vRows.some(function (x) { return x.id === vEditId; })) vEditId = null;
     vPaint();
+    try { var vu = $("vUrl"); if (vu && !vu.value.trim()) vu.value = APK_FIXED; } catch (e) {}
   }
   async function vMakeCurrent(id) {
     var r1 = await sb.from("app_versions").update({ is_current: false }).eq("is_current", true);
@@ -379,7 +396,7 @@
     }
     var r = await sb.from("app_versions").update({
       version: ver,
-      url: ($("veUrl").value || "").trim() || null,
+      url: ($("veUrl").value || "").trim() || APK_FIXED,
       notes: ($("veNotes").value || "").trim() || null,
       force_update: !!$("veForce").checked,
       is_current: cur
@@ -410,7 +427,7 @@
     if (!vValid(ver)) { toast("Sürüm biçimi: 1.2.3 veya apk-15", true); return; }
     await sb.from("app_versions").update({ is_current: false }).eq("is_current", true);
     var r = await sb.from("app_versions").insert({
-      version: ver, url: ($("vUrl").value || "").trim() || null,
+      version: ver, url: ($("vUrl").value || "").trim() || APK_FIXED,
       notes: ($("vNotes").value || "").trim() || null,
       force_update: !!$("vForce").checked, is_current: true, created_by: me.id
     });
@@ -420,7 +437,7 @@
       } else { fail(r.error); }
       return;
     }
-    $("vVer").value = ""; $("vUrl").value = ""; $("vNotes").value = ""; $("vForce").checked = false;
+    $("vVer").value = ""; $("vUrl").value = APK_FIXED; $("vNotes").value = ""; $("vForce").checked = false;
     toast("Sürüm yayınlandı"); loadVersions();
   };
 
@@ -459,27 +476,31 @@
     toast("Ayarlar kaydedildi"); await loadSettings();
   };
 
-  /* ---------------- giriş modları ---------------- */
-  function lmVal(k) { var lm = settings.login_modes || {}; return lm[k] !== false; }
+  /* ---------------- giris modlari ---------------- */
+  function lmVal(k) { var lm = (settings && settings.login_modes) || {}; return lm[k] !== false; }
   function fillLoginModes() {
-    if (!$("lmEmail")) return;
-    $("lmEmail").checked = lmVal("email");
-    $("lmPhone").checked = lmVal("phone");
-    $("lmGoogle").checked = lmVal("google");
-    $("lmLinkedin").checked = lmVal("linkedin");
-    $("lmTelegram").checked = lmVal("telegram");
-    $("lmQr").checked = lmVal("qr");
+    var m = { lmEmail: "email", lmPhone: "phone", lmGoogle: "google", lmLinkedin: "linkedin", lmTelegram: "telegram", lmQr: "qr" };
+    Object.keys(m).forEach(function (id) { var e = $(id); if (e) e.checked = lmVal(m[id]); });
   }
-  $("lmSave").onclick = async function () {
-    var now = new Date().toISOString();
-    var val = { email: $("lmEmail").checked, phone: $("lmPhone").checked, google: $("lmGoogle").checked, linkedin: $("lmLinkedin").checked, telegram: $("lmTelegram").checked, qr: $("lmQr").checked };
-    var r = await sb.from("app_settings").upsert([{ key: "login_modes", value: val, updated_at: now, updated_by: me.id }], { onConflict: "key" });
-    if (r.error) { fail(r.error); return; }
-    settings.login_modes = val;
-    toast("Giriş modları kaydedildi"); await loadSettings();
-  };
+  (function () {
+    var sv = $("lmSave"); if (!sv) return;
+    sv.onclick = async function () {
+      var now = new Date().toISOString();
+      function ck(id, def) { var e = $(id); return e ? !!e.checked : def; }
+      var val = { email: ck("lmEmail", true), phone: ck("lmPhone", true), google: ck("lmGoogle", true), linkedin: ck("lmLinkedin", true), telegram: ck("lmTelegram", true), qr: ck("lmQr", true) };
+      sv.disabled = true;
+      try {
+        var r = await sb.from("app_settings").upsert([{ key: "login_modes", value: val, updated_at: now, updated_by: me ? me.id : null }], { onConflict: "key" });
+        if (r.error) { fail(r.error); return; }
+        settings.login_modes = val;
+        toast("Giris modlari kaydedildi");
+        await loadSettings();
+      } catch (e) { fail(e); } finally { sv.disabled = false; }
+    };
+  })();
 
   boot();
+
 
   /* ---------------- sikayetler ---------------- */
   /* ==== eski sikayet/profil kodu kaldirildi -> inbox.js ==== */
@@ -522,3 +543,6 @@
   }, 800);
 
 })();
+
+/* onay ayari + kirmizi sayac */
+(function(){try{if(document.getElementById("approvalUiJs"))return;var s=document.createElement("script");s.id="approvalUiJs";s.src="approval_ui.js?v=1";document.body.appendChild(s);}catch(e){}})();
