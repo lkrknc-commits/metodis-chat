@@ -676,13 +676,17 @@
       var r = await sb.from("profiles").select("id,username,full_name,email,avatar_url,phone_masked,status,role,is_online,last_seen,created_at").eq("id", id).maybeSingle();
       if (r.error || !r.data) { body.textContent = "Profil bulunamadı." + (r.error ? " (" + (r.error.message || r.error.code) + ")" : ""); return; }
       var p = r.data;
+      var fullPhone = "";
+      try { var ph = await sb.rpc("admin_get_phone", { p_id: id }); if (!ph.error && ph.data) fullPhone = String(ph.data); } catch (e) {}
+      if (!fullPhone) fullPhone = p.phone_masked || "";
       body.innerHTML =
         '<div class="ib-prof-top">' + av(p.avatar_url, p.full_name || p.username, 52) +
         '<div><b style="font-size:15px">' + esc(p.full_name || p.username || "—") + '</b>' +
         '<div class="tiny mono">@' + esc(p.username || "—") + '</div></div></div>' +
         '<label class="f"><span>Adı Soyadı</span><input id="pfName" value="' + esc(p.full_name || "") + '"></label>' +
         '<label class="f"><span>Kullanıcı adı</span><input id="pfUser" value="' + esc(p.username || "") + '"></label>' +
-        '<label class="f"><span>Telefon (maskeli)</span><input id="pfPhone" value="' + esc(p.phone_masked || "") + '"></label>' +
+        '<label class="f"><span>Telefon</span><input id="pfPhone" value="' + esc(fullPhone) + '"></label>' +
+        '<label class="f"><span>E-posta</span><input id="pfEmail" value="' + esc(p.email || "") + '"></label>' +
         '<label class="f"><span>Profil resmi (https adresi)</span><input id="pfAv" value="' + esc(p.avatar_url || "") + '"></label>' +
         '<div class="row"><label class="f grow"><span>Durum</span><select id="pfStatus">' +
         ["pending", "approved", "rejected"].map(function (v) { return '<option value="' + v + '"' + (p.status === v ? " selected" : "") + '>' + v + '</option>'; }).join("") +
@@ -695,14 +699,17 @@
       $("pfCancel").onclick = function () { m.remove(); };
       $("pfSave").onclick = async function () {
         var b = $("pfSave"); b.disabled = true; b.textContent = "…";
-        var patch = {
-          full_name: $("pfName").value.trim(), username: $("pfUser").value.trim(),
-          phone_masked: $("pfPhone").value.trim(), avatar_url: $("pfAv").value.trim(),
-          status: $("pfStatus").value, role: $("pfRole").value
-        };
-        var u = await sb.from("profiles").update(patch).eq("id", id);
+        var vName = $("pfName").value.trim(), vUser = $("pfUser").value.trim();
+        var vAv = $("pfAv").value.trim(), vSt = $("pfStatus").value, vRole = $("pfRole").value;
+        var vPhone = $("pfPhone").value.trim();
+        var vEmail = $("pfEmail") ? $("pfEmail").value.trim() : "";
+        var u = await sb.rpc("admin_update_profile", { p_id: id, p_full_name: vName, p_username: vUser, p_avatar_url: vAv, p_status: vSt, p_role: vRole });
+        if (u.error) { u = await sb.from("profiles").update({ full_name: vName, username: vUser, avatar_url: vAv, status: vSt, role: vRole }).eq("id", id); }
+        if (u.error) { b.disabled = false; b.textContent = "Kaydet"; toast("Kaydedilemedi: " + (u.error.message || u.error.code), true); return; }
+        var up = await sb.rpc("admin_set_phone", { p_id: id, p_phone: vPhone });
+        if (up.error) { b.disabled = false; b.textContent = "Kaydet"; toast("Telefon kaydedilemedi: " + (up.error.message || up.error.code), true); return; }
+        if (vEmail) { try { await sb.rpc("admin_set_email", { p_id: id, p_email: vEmail }); } catch (e) {} }
         b.disabled = false; b.textContent = "Kaydet";
-        if (u.error) { toast("Kaydedilemedi: " + (u.error.message || u.error.code), true); return; }
         toast("Profil güncellendi"); m.remove(); refreshAll();
       };
     }

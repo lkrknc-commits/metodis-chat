@@ -55,6 +55,17 @@
 #pfUpdToast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 </style>
 <style id="muteStyle">#chatView .chat-title{cursor:pointer}</style>
+<style id="p2pPresenceCss">
+/* alt "bagli" satiri ve yesil nokta hicbir yerde gorunmesin */
+.sidebar .side-foot, .side-foot, #netDot, #peerState { display: none !important; }
+/* QR ve ayarlar carki YALNIZCA Sohbetler sekmesinde; Durum/Topluluklar/Aramalar'da gizli */
+html body .sidebar.tab-nonchat .side-head > #gearBtn,
+html body .sidebar.tab-nonchat .side-head > #myQrBtn,
+html body .sidebar.tab-communities .side-head > #gearBtn,
+html body .sidebar.tab-communities .side-head > #myQrBtn { display: none !important; }
+#mePresence { font-size: 11.5px; line-height: 1.25; font-weight: 600; margin-top: 1px; }
+.pfp-dot.p2p-dot-bg { background: #f59e0b !important; }
+</style>
 </head>
 <body data-theme="dark">
 <script>(function(){try{var K=["p2p_lang","p2pLang","lang","i18n_lang","metodis_lang","dil","p2p_lang_saved"],L=null,S=false,i,v;

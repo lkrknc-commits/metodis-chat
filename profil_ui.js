@@ -590,7 +590,12 @@
   function tazele() {
     var hidden = !!document.hidden;
     var st = kendiDurumu();
-    boya(document.getElementById("meStatusDot"), st, hidden && st !== "dnd");
+    var _el = document.getElementById("meStatusDot");
+    if (navigator.onLine === false) {
+      if (_el) { ["p2p-dot-av","p2p-dot-busy","p2p-dot-occ","p2p-dot-dnd","p2p-dot-bg","p2p-dot-off"].forEach(function(c){ _el.classList.remove(c); }); _el.classList.add("p2p-dot-off"); }
+    } else {
+      boya(_el, st, hidden && st !== "dnd");
+    }
     window.__p2pDotRenk = function (status) { return sinif(status, false); };
     window.__p2pDotRenkUzak = function (online, status) {
       if (!online) return "p2p-dot-off";
@@ -615,7 +620,7 @@
   window.__p2pAvailLoaded = true;
 
   var C = { available: "#22c55e", busy: "#eab308", occupied: "#f97316",
-            dnd: "#ef4444", bg: "#ef4444", off: "#9ca3af" };
+            dnd: "#ef4444", bg: "#f59e0b", off: "#9ca3af" };
   var NAMES = { available: "Müsait", busy: "Yoğun", occupied: "Meşgul", dnd: "Rahatsız Etmeyin" };
   var OFF_MS = 90000;
 
@@ -645,7 +650,7 @@
 
   function paintSelf() {
     var col = selfColor();
-    ["meStatusDot", "chatStatusDot"].forEach(function (id) {
+    ["meStatusDot"].forEach(function (id) {
       var d = document.getElementById(id); if (!d) return;
       try { d.style.background = col; d.style.boxShadow = "0 0 0 2px rgba(0,0,0,.18)"; } catch (e) {}
     });
@@ -1287,24 +1292,25 @@
   var lastTyping = 0;
   function inCall() {
     try {
-      var o = document.getElementById("callOverlay");
-      if (o && !o.classList.contains("hidden")) return true;
-      var inc = document.getElementById("incomingCallModal");
-      if (inc && !inc.classList.contains("hidden")) return true;
+      var ids = ["callOverlay", "incomingCallModal", "cv2Wrap", "cv3Wrap"];
+      for (var i = 0; i < ids.length; i++) {
+        var o = document.getElementById(ids[i]);
+        if (o && !o.classList.contains("hidden") && o.style.display !== "none") return true;
+      }
+      var ov = document.querySelector(".call-overlay:not(.hidden)");
+      if (ov && ov.style.display !== "none") return true;
     } catch (e) {}
     return false;
   }
   function typing() { return Date.now() - lastTyping < 6000; }
   window.__p2pAutoAvail = function () {
     if (inCall()) return "dnd";
-    if (typing()) return "busy";
     return "available";
   };
   window.__p2pAutoState = function () {
-    if (inCall()) return { avail: "dnd", bg: false, color: "#ef4444", label: "Görüşmede" };
-    if (document.visibilityState === "hidden") return { avail: "available", bg: true, color: "#ef4444", label: "Arka planda" };
+    if (inCall()) return { avail: "dnd", bg: false, color: "#ef4444", label: "Meşgul" };
+    if (document.visibilityState === "hidden") return { avail: "available", bg: true, color: "#f59e0b", label: "Beklemede" };
     if (navigator.onLine === false) return { avail: "available", bg: false, color: "#9ca3af", label: "Çevrimdışı" };
-    if (typing()) return { avail: "busy", bg: false, color: "#eab308", label: "Yazıyor" };
     return { avail: "available", bg: false, color: "#22c55e", label: "Çevrimiçi" };
   };
   document.addEventListener("input", function (e) {
@@ -1325,3 +1331,28 @@
 ;(function(){try{if(document.getElementById("oturumMedyaFixLoader"))return;var s=document.createElement("script");s.id="oturumMedyaFixLoader";s.src="oturum_medya_fix.js?v=3";document.body.appendChild(s);}catch(e){}})();
 
 ;(function(){try{if(!document.querySelector('script[data-p2p-medya="1"]')){var s=document.createElement("script");s.src="medya_onizleme_fix.js?v=3";s.async=false;s.setAttribute("data-p2p-medya","1");document.body.appendChild(s);}}catch(e){}})();
+
+/* ---- v22: isim altinda durum yazisi (nokta rengine gore) ---- */
+(function () {
+  "use strict";
+  function st() { try { if (window.__p2pAutoState) return window.__p2pAutoState(); } catch (e) {} return { color: "#22c55e", label: "Çevrimiçi" }; }
+  function tick() {
+    var s = st();
+    var d = document.getElementById("meStatusDot");
+    if (d) { try { d.style.background = s.color; } catch (e) {} }
+    var info = document.querySelector(".side-head .me-info");
+    if (info) {
+      var el = document.getElementById("mePresence");
+      if (!el) { el = document.createElement("div"); el.id = "mePresence"; el.className = "me-presence"; info.appendChild(el); }
+      if (el.textContent !== s.label) el.textContent = s.label;
+      el.style.color = s.color;
+      el.style.fontSize = "11.5px"; el.style.lineHeight = "1.25"; el.style.marginTop = "1px"; el.style.fontWeight = "600";
+    }
+  }
+  setInterval(tick, 600);
+  document.addEventListener("visibilitychange", tick);
+  window.addEventListener("online", tick);
+  window.addEventListener("offline", tick);
+  if (document.readyState !== "loading") setTimeout(tick, 300);
+  else document.addEventListener("DOMContentLoaded", function () { setTimeout(tick, 300); });
+})();
