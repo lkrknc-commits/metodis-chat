@@ -3751,6 +3751,45 @@ window.__mkRec = window.__mkRec || function (stream) {
       ul.appendChild(li);
     });
   }
+
+  /* ---------------- profil fotografi tazeleme (bulut avatar_url) ---------------- */
+  function avatarTazele() {
+    try {
+      var CL = window.P2PCloud; if (!CL || typeof CL.profilesByIds !== "function") return;
+      var ids = [], map = {};
+      Object.keys(contacts || {}).forEach(function (cid) {
+        var c = contacts[cid] || {};
+        var pid = String(c.profileId || "").trim();
+        if (!pid && uuidMu(cid)) pid = cid;
+        if (!pid) return;
+        if (ids.indexOf(pid) < 0) ids.push(pid);
+        (map[pid] = map[pid] || []).push(cid);
+      });
+      if (!ids.length) return;
+      Promise.resolve(CL.profilesByIds(ids)).then(function (rows) {
+        if (!rows) return;
+        var chg = false;
+        Object.keys(map).forEach(function (pid) {
+          var r = rows[pid]; if (!r) return;
+          var av = r.avatar_url || "";
+          if (!av) return;
+          map[pid].forEach(function (cid) {
+            var cc = contacts[cid]; if (!cc) return;
+            if (cc.avatar !== av) { cc.avatar = av; chg = true; }
+          });
+        });
+        if (chg) {
+          try { save("p2p_contacts", contacts); } catch (e) {}
+          try { renderChatList(); } catch (e) {}
+          try { if (S.activeChat) renderChatHead(); } catch (e) {}
+        }
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  try { setInterval(avatarTazele, 45000); } catch (e) {}
+  try { document.addEventListener("visibilitychange", function () { if (!document.hidden) avatarTazele(); }); } catch (e) {}
+  try { window.addEventListener("online", function () { avatarTazele(); }); } catch (e) {}
+
   async function saveProfile() {
     const nick = $("profNick").value.trim() || P.nick;
     const phoneEl = $("profPhone");
@@ -3763,7 +3802,8 @@ window.__mkRec = window.__mkRec || function (stream) {
     const oldId = P.id;
     P.nick = nick; P.slogan = slogan;
     if ($("profPresence")) P.presence = $("profPresence").value === "invisible" ? "invisible" : "online";
-    if (P.avatarTemp) { P.avatar = P.avatarTemp; P.avatarTemp = null; }
+    var __avChg = false;
+    if (P.avatarTemp) { P.avatar = P.avatarTemp; P.avatarTemp = null; __avChg = true; }
     if (phone && phone !== (P.phone || "")) {
       P.phone = phone;
       const nid = await phoneToId(phone);
@@ -3776,6 +3816,15 @@ window.__mkRec = window.__mkRec || function (stream) {
     save("p2p_profile_v2", P);
     if (!hadPhone && phone) { try { window.dispatchEvent(new CustomEvent("p2p-phone-save", { detail: { phone: phone } })); } catch (e) {} }
     broadcast({ t: "prof", nick: P.nick, avatar: P.avatar, slogan: P.slogan, status: P.status });
+    if (__avChg || (P.avatar && String(P.avatar).indexOf("data:") === 0)) {
+      try {
+        if (window.P2PCloud && window.P2PCloud.saveAvatar) {
+          P2PCloud.saveAvatar(P.avatar).then(function (url) {
+            if (url) { P.avatarUrl = url; save("p2p_profile_v2", P); }
+          }).catch(function (e) { console.warn("avatar upload", e && e.message); });
+        }
+      } catch (e) {}
+    }
     paintProfileUI(); renderAll();
     toast("Profil kaydedildi", "ok");
   }

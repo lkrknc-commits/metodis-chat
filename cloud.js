@@ -967,7 +967,27 @@ async function myPhone() {
     return { ok: true };
   }
 
-  window.P2PCloud = {
+  
+  /* ---------------- profil fotografi: storage + profiles.avatar_url ---------------- */
+  async function saveAvatar(dataUrl) {
+    const c = client(); if (!c) throw new Error("Bulut yapilandirilmadi");
+    const s0 = String(dataUrl || "");
+    if (s0.indexOf("data:") !== 0) return s0;
+    const u = await currentUser(); if (!u) return "";
+    const blob = await (await fetch(s0)).blob();
+    const ext = (blob.type && blob.type.indexOf("png") > -1) ? "png" : "jpg";
+    const path = u.id + "/avatar." + ext;
+    const up = await c.storage.from("avatars").upload(path, blob, { contentType: blob.type || "image/jpeg", upsert: true });
+    if (up.error) throw up.error;
+    let url = "";
+    try { const gu = c.storage.from("avatars").getPublicUrl(path); url = (gu && gu.data && gu.data.publicUrl) || ""; } catch (e) {}
+    if (!url) throw new Error("Avatar URL alinamadi");
+    const urlT = url + "?v=" + Date.now();
+    try { const r = await c.from("profiles").update({ avatar_url: urlT }).eq("id", u.id); if (r.error) console.warn("saveAvatar", r.error.message); } catch (e) {}
+    return urlT;
+  }
+
+window.P2PCloud = { saveAvatar: saveAvatar,
     sendPhoneOtp: sendPhoneOtp, verifyPhoneOtp: verifyPhoneOtp, myPhone: myPhone,
     checkEmail, resendConfirm, getSettings,
     configured, ready, client,

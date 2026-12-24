@@ -78,7 +78,7 @@
   }
 
   var S = { state: "idle", kind: "audio", pc: null, stream: null, ch: null, inv: null, room: null, peer: null,
-            timer: null, t0: 0, cand: [], ring: null, out: null, candIn: 0, candOut: 0, gotOffer: false, guard: null, ringT: null };
+            timer: null, t0: 0, cand: [], ring: null, out: null, candIn: 0, candOut: 0, gotOffer: false, guard: null, ringT: null, vstream: null };
 
   /* ---------------- zil ---------------- */
   function zilBasla() {
@@ -238,7 +238,18 @@
   function medyaBagla(stream) {
     if (!stream) return;
     S.uzak = stream;
+    var hasVid = false, hasAud = false;
+    try { hasVid = !!(stream.getVideoTracks && stream.getVideoTracks().length); } catch (e) {}
+    try { hasAud = !!(stream.getAudioTracks && stream.getAudioTracks().length); } catch (e) {}
     var r = el("cv2Remote");
+    if (!r && hasVid) {
+      try {
+        r = document.createElement("video"); r.id = "cv2Remote";
+        r.setAttribute("playsinline", ""); r.setAttribute("webkit-playsinline", "");
+        var wv = el("cv2Wrap");
+        if (wv) { var actv = wv.querySelector(".cv3-act"); if (actv) wv.insertBefore(r, actv); else wv.appendChild(r); }
+      } catch (e) { r = null; }
+    }
     if (r) {
       /* sira onemli: once oznitelikler, sonra srcObject */
       r.setAttribute("playsinline", "");
@@ -251,8 +262,7 @@
       gorselBekle(r);
     }
     var a = sesEl();
-    try { if (a.srcObject !== stream) a.srcObject = stream; } catch (e) {}
-    oynat(a);
+    if (a && (hasAud || !hasVid)) { try { if (a.srcObject !== stream) a.srcObject = stream; } catch (e) {} oynat(a); }
   }
 
   /* ---------------- bitirme ---------------- */
@@ -264,6 +274,8 @@
     if (S.guard) { clearTimeout(S.guard); S.guard = null; }
     if (S.pc) { try { S.pc.close(); } catch (e) {} S.pc = null; }
     if (S.stream) { try { S.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} S.stream = null; }
+    if (S.vstream) { try { S.vstream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} S.vstream = null; }
+    try { window.__p2pCallKind = ""; } catch (e) {}
     if (S.ch) {
       try { S.ch.send({ type: "broadcast", event: "sig", payload: { t: "bye" } }); } catch (e) {}
       try { client().removeChannel(S.ch); } catch (e) {}
@@ -408,7 +420,9 @@
         return;
       }
       if (p.t === "answer") {
-        if (!S.pc || S.pc.remoteDescription) return;
+        if (!S.pc) return;
+        if (S.pc.signalingState === "have-local-offer") { try { await S.pc.setRemoteDescription(p.sdp); } catch (e) { bitir("Yanit hatasi"); } return; }
+        if (S.pc.remoteDescription) return;
         try { await S.pc.setRemoteDescription(p.sdp); } catch (e) { bitir("Yanit hatasi"); }
         return;
       }
@@ -435,6 +449,46 @@
     }, 5000);
 
     S.out = setTimeout(function () { if (S.state === "out") bitir("Cevap yok (45 sn)"); }, 45000);
+  }
+
+
+  /* ---------------- sesli aramada kamerayi ac (ses kesilmeden) ---------------- */
+  async function kameraAc() {
+    try {
+      if (S.state !== "live" && S.state !== "out") return { ok: false, error: "Arama yok" };
+      if (!S.pc) return { ok: false, error: "Baglanti yok" };
+      if (S.vstream) return { ok: true, already: true };
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return { ok: false, error: "Kamera desteklenmiyor" };
+      var vs = null;
+      try { vs = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } }); }
+      catch (e1) { try { vs = await navigator.mediaDevices.getUserMedia({ video: true }); } catch (e2) { vs = null; } }
+      if (!vs || !vs.getVideoTracks || !vs.getVideoTracks().length) return { ok: false, error: "Kamera izni yok" };
+      S.vstream = vs;
+      /* yerel onizleme (ses track'leri korunur) */
+      try {
+        var loc = el("cv2Local");
+        if (!loc) {
+          loc = document.createElement("video"); loc.id = "cv2Local"; loc.setAttribute("playsinline", ""); loc.autoplay = true; loc.muted = true;
+          var w0 = el("cv2Wrap"); if (w0) w0.appendChild(loc);
+        }
+        var mix = new MediaStream();
+        if (S.stream) S.stream.getAudioTracks().forEach(function (t) { try { mix.addTrack(t); } catch (e) {} });
+        vs.getVideoTracks().forEach(function (t) { try { mix.addTrack(t); } catch (e) {} });
+        if (loc) { loc.srcObject = mix; var p = loc.play(); if (p && p.catch) p.catch(function () {}); }
+      } catch (e) {}
+      /* ses track'lerine dokunmadan yalnizca video track'ini ekle */
+      try { S.pc.addTrack(vs.getVideoTracks()[0], vs); } catch (e) { return { ok: false, error: "Track eklenemedi" }; }
+      S.kind = "video";
+      try { window.__p2pCallKind = "video"; } catch (e) {}
+      /* yeniden muzakere: offer -> karsi taraf answer */
+      try {
+        var off = await S.pc.createOffer();
+        await S.pc.setLocalDescription(off);
+        await iceTopla(S.pc);
+        gonder({ t: "offer", sdp: S.pc.localDescription, video: true, reneg: true });
+      } catch (e3) { return { ok: false, error: "Teklif hatasi" }; }
+      return { ok: true };
+    } catch (e) { return { ok: false, error: "Kamera acilamadi" }; }
   }
 
   /* ---------------- cevaplayan ---------------- */
@@ -489,6 +543,18 @@
     S.ch.on("broadcast", { event: "sig" }, async function (m) {
       var p = m && m.payload; if (!p || !p.t) return;
       if (p.t === "offer") {
+        if (p.reneg && S.pc) {
+          try {
+            await S.pc.setRemoteDescription(p.sdp);
+            for (var ri = 0; ri < S.cand.length; ri++) { try { await S.pc.addIceCandidate(S.cand[ri]); } catch (e) {} }
+            S.cand = [];
+            var rans = await S.pc.createAnswer();
+            await S.pc.setLocalDescription(rans);
+            await iceTopla(S.pc);
+            gonder({ t: "answer", sdp: S.pc.localDescription, reneg: true });
+          } catch (er) {}
+          return;
+        }
         if (S.gotOffer) return;                 /* mukerrer teklif -> yoksay */
         S.gotOffer = true;
         try {
@@ -629,7 +695,7 @@
   });
 
   window.P2PCallV2 = {
-    ara: ara, bitir: bitir, dinle: dinle, cevapla: cevapla, reddet: reddet,
+    ara: ara, bitir: bitir, dinle: dinle, cevapla: cevapla, reddet: reddet, kameraAc: kameraAc,
     bekleyeniAc: bekleyeniAc, davetKaydet: davetKaydet, davetPush: davetPush,
     durum: function () {
       return {

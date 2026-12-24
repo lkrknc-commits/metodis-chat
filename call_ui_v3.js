@@ -44,6 +44,7 @@
       ".cv3-act{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 12px calc(14px + env(safe-area-inset-bottom,0px));box-sizing:border-box;flex-wrap:wrap}" +
       ".cv3-b{width:46px;height:46px;border-radius:50%;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.07);color:#eaf2ff;font-size:19px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer}" +
       ".cv3-b.off{opacity:.42;filter:grayscale(.6)}" +
+      ".cv3-b.on{background:rgba(34,197,94,.22);border-color:rgba(34,197,94,.55);color:#4ade80}" +
       ".cv3-b.cv3-cc{font-size:13px;font-weight:800;letter-spacing:.5px}" +
       ".cv3-b.cv3-cc.on{background:rgba(34,197,94,.22);border-color:rgba(34,197,94,.55);color:#4ade80}" +
       ".cv3-add{height:46px;padding:0 16px;border-radius:23px;border:1px solid rgba(34,197,94,.45);background:rgba(34,197,94,.14);color:#4ade80;font-size:13.5px;font-weight:700;cursor:pointer}" +
@@ -234,6 +235,7 @@
     act.innerHTML =
       '<button class="cv3-b" id="cv3Mic" type="button" title="Mikrofon">🎙️</button>' +
       '<button class="cv3-b" id="cv3Spk" type="button" title="Hoparlör">🔊</button>' +
+      (vid ? "" : '<button class="cv3-b" id="cv3Cam" type="button" title="Kamerayı Aç">📷</button>') +
       '<button class="cv3-b cv3-cc" id="cv3CC" type="button" title="Canlı çeviri">CC</button>' +
       '<button class="cv3-add" id="cv3Add" type="button">＋ Kişi Ekle</button>';
     ["cv2Accept", "cv2Decline", "cv2End"].forEach(function (id) { var e = $(id); if (e) act.appendChild(e); });
@@ -243,6 +245,18 @@
     $("cv3Spk").onclick = function () { setSpeaker(!SPK); };
     $("cv3CC").onclick = toggleCC;
     $("cv3Add").onclick = openPicker;
+    var cb = $("cv3Cam");
+    if (cb) cb.onclick = function () {
+      if (cb.__busy) return; cb.__busy = 1;
+      try {
+        if (!window.P2PCallV2 || !P2PCallV2.kameraAc) { toast3("Kamera açılamadı"); cb.__busy = 0; return; }
+        Promise.resolve(P2PCallV2.kameraAc()).then(function (r) {
+          cb.__busy = 0;
+          if (r && r.ok) { cb.classList.add("on"); cb.title = "Kamera açık"; try { cb.textContent = "📹"; } catch (e) {} }
+          else toast3((r && r.error) || "Kamera açılamadı");
+        }).catch(function () { cb.__busy = 0; toast3("Kamera açılamadı"); });
+      } catch (e) { cb.__busy = 0; toast3("Kamera açılamadı"); }
+    };
     setSpeaker(true);
   }
 
@@ -285,7 +299,7 @@
     if (!w) { var oa = document.getElementById("cv2Audio"); if (oa) { try { oa.style.setProperty("max-width","100vw"); } catch(e){} } }
     var sub = $("cv3Sub"), tm = $("cv2Timer"), tt = $("cv2Title");
     if (sub) {
-      var k = ($("cv2Remote") ? "Video Görüşmesi" : "Sesli Arama");
+      var k = (($("cv2Remote") || window.__p2pCallKind === "video") ? "Video Görüşmesi" : "Sesli Arama");
       var s = k + (tm ? " · " + (tm.textContent || "00:00") : "");
       if (sub.textContent !== s) sub.textContent = s;
     }
