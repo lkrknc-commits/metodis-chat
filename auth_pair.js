@@ -179,7 +179,20 @@
           '<button class="auth-provider linkedin" id="btnLinkedin"><span>in</span> LinkedIn ile Devam Et</button>' +
           '<button class="auth-provider telegram" id="btnTelegram"><span>✈</span> Telegram Bot ile Kod Al</button>' +
           '<button class="auth-provider email" id="btnEmail"><span>✉</span> E-posta ile 6 Haneli Kod</button>' +
-          '<button class="auth-provider pwd" id="btnPwd"><span>🔑</span> E-posta + Şifre</button>' +
+          '<button class="auth-provider phone" id="btnPhone"><span>📱</span> Telefon (SMS) ile Giriş</button>' +
+        '</div>' +
+        '<div id="phonePane" class="hidden">' +
+          '<label class="field"><span>Telefon numarası</span><input id="phoneNumber" maxlength="20" inputmode="tel" autocomplete="tel" placeholder="+90 5xx xxx xx xx"></label>' +
+          '<button class="btn primary block" id="btnPhoneSend">📱 SMS Kodu Gönder</button>' +
+          '<p class="hint" style="margin:8px 0 0">Numaranıza 6 haneli doğrulama kodu göndereceğiz. Doğrulanan numara profilinizde sabit kalır.</p>' +
+          '<p class="auth-err hidden" id="phoneErr"></p>' +
+          '<div id="phoneStep2" class="hidden" style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(120,150,200,.22)">' +
+            '<p class="hint" style="margin:0 0 8px">📩 <b id="phoneSentTo"></b> numarasına gelen 6 haneli kodu girin.</p>' +
+            '<label class="field"><span>Gelen kod</span><input id="phoneCode" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="______" style="letter-spacing:8px;text-align:center;font-size:22px"></label>' +
+            '<button class="btn primary block" id="btnPhoneVerify">Doğrula ve Devam Et</button>' +
+            '<div class="auth-row"><button class="btn ghost xs" id="phoneResend">Kodu tekrar gönder</button><button class="btn ghost xs" id="phoneChange">Numarayı değiştir</button></div>' +
+          '</div>' +
+          '<div class="auth-row" style="margin-top:8px"><button class="btn ghost xs" id="phoneOther">← Diğer giriş yöntemleri</button></div>' +
         '</div>' +
         '<div id="emailPane" class="hidden">' +
           '<label class="field"><span>E-posta adresi</span><input id="otpEmail" type="email" placeholder="ornek@mail.com" autocomplete="email" inputmode="email"></label>' +
@@ -256,9 +269,10 @@
     $("btnEmail").onclick = () => { cErr(""); pane("emailPane"); const m=$("otpMsg"); if(m){m.classList.add("hidden"); m.innerHTML="";} const vp=$("otpVerifyPane"); if(vp) vp.classList.add("hidden"); const tg=$("otpCodeToggle"); if(tg) tg.classList.remove("hidden"); const oe=$("otpEmail"); if(oe) oe.focus(); };
     /* ---- e-posta + şifre ---- */
     let PWD_REG = true;
-    const showPane = id => ["providerPane","emailPane","tgPane","pwdPane","forgotPane","newPassPane","completePane"].forEach(x => { const e=$(x); if (e) e.classList.toggle("hidden", x !== id); });
+    const showPane = id => ["providerPane","emailPane","tgPane","pwdPane","forgotPane","newPassPane","completePane","phonePane"].forEach(x => { const e=$(x); if (e) e.classList.toggle("hidden", x !== id); });
     const pErr = m => { const e=$("pwdErr"); if(!e) return; e.textContent=m||""; e.classList.toggle("hidden", !m); };
     $("btnPwd").onclick = () => { cErr(""); pErr(""); showPane("pwdPane"); $("pwdEmail").focus(); };
+    $("btnPhone").onclick = () => { cErr(""); const pe=$("phoneErr"); if(pe){pe.classList.add("hidden"); pe.textContent="";} showPane("phonePane"); const ph=$("phoneNumber"); if(ph) ph.focus(); };
     window.__p2pSimpleLogin = function () {
       const pp = $("providerPane"); if (pp) pp.classList.add("hidden");
       const pb = $("pwdBack"); if (pb) pb.style.display = "none";
@@ -889,6 +903,75 @@
       };
     });
   }
+
+
+  /* ---------- TELEFON + SMS KODU GİRİŞİ ---------- */
+  (function installPhoneAuth() {
+    const pe = function (m) { const e = $("phoneErr"); if (e) { e.textContent = m || ""; e.classList.toggle("hidden", !m); } };
+    let lastPhone = "";
+    function showStep(n) {
+      const s2 = $("phoneStep2"), send = $("btnPhoneSend"), num = $("phoneNumber"), other = $("phoneOther");
+      if (s2) s2.classList.toggle("hidden", n !== 2);
+      if (send) send.classList.toggle("hidden", n === 2);
+      if (num) num.classList.toggle("hidden", n === 2);
+      if (other) other.classList.toggle("hidden", n === 2);
+    }
+    function busy(id, on, text) {
+      const b = $(id); if (!b) return;
+      if (on) { if (!b.dataset.t) b.dataset.t = b.textContent; b.textContent = text || "Lütfen bekleyin…"; b.disabled = true; }
+      else { if (b.dataset.t) { b.textContent = b.dataset.t; delete b.dataset.t; } b.disabled = false; }
+    }
+    document.addEventListener("click", async function (ev) {
+      const t = ev.target && ev.target.closest ? ev.target.closest("button") : null;
+      if (!t) return;
+      if (t.id === "phoneOther") {
+        const pp = $("phonePane"); if (pp) pp.classList.add("hidden");
+        const pr = $("providerPane"); if (pr) pr.classList.remove("hidden");
+        return;
+      }
+      if (t.id === "phoneChange") { pe(""); showStep(1); return; }
+      if (t.id === "btnPhoneSend" || t.id === "phoneResend") {
+        const inp = $("phoneNumber");
+        const raw = (t.id === "phoneResend") ? (lastPhone || (inp ? inp.value.trim() : "")) : (inp ? inp.value.trim() : "");
+        if (!raw || raw.replace(/\D/g, "").length < 10) return pe("Geçerli bir telefon numarası girin (ör. +90 5xx xxx xx xx).");
+        pe("");
+        busy("btnPhoneSend", true, "SMS gönderiliyor…");
+        if (t.id === "phoneResend") busy("phoneResend", true, "Gönderiliyor…");
+        try {
+          if (!window.P2PCloud || typeof window.P2PCloud.sendPhoneOtp !== "function") throw new Error("Bulut bağlantısı yok");
+          await window.P2PCloud.sendPhoneOtp(raw);
+          lastPhone = raw;
+          const st = $("phoneSentTo"); if (st) st.textContent = raw;
+          showStep(2);
+          const cc = $("phoneCode"); if (cc) { cc.value = ""; cc.focus(); }
+        } catch (e) { pe((e && e.message) || "SMS gönderilemedi"); }
+        finally { busy("btnPhoneSend", false); busy("phoneResend", false); }
+        return;
+      }
+      if (t.id === "btnPhoneVerify") {
+        const cc = $("phoneCode");
+        const code = cc ? cc.value.replace(/\D/g, "") : "";
+        if (!/^\d{6}$/.test(code)) return pe("6 haneli kodu girin.");
+        pe("");
+        busy("btnPhoneVerify", true, "Doğrulanıyor…");
+        try {
+          if (!window.P2PCloud || typeof window.P2PCloud.verifyPhoneOtp !== "function") throw new Error("Bulut bağlantısı yok");
+          const numInp = $("phoneNumber");
+          await window.P2PCloud.verifyPhoneOtp(lastPhone || (numInp ? numInp.value.trim() : ""), code);
+          try { localStorage.setItem("p2p_phone_locked", lastPhone); } catch (e) {}
+          await cloudAfterAuth();
+        } catch (e) { pe((e && e.message) || "Kod doğrulanamadı"); }
+        finally { busy("btnPhoneVerify", false); }
+        return;
+      }
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key !== "Enter") return;
+      const id = ev.target && ev.target.id;
+      if (id === "phoneNumber") { const b = $("btnPhoneSend"); if (b) b.click(); }
+      if (id === "phoneCode") { const b = $("btnPhoneVerify"); if (b) b.click(); }
+    });
+  })();
 
   window.P2PAuth = { boot, privacyInstall, cloudProfileToLocal, currentAccount, accountKey, findAccount, signOut: () => { try { localStorage.removeItem(ACC_KEY); localStorage.removeItem(PROF_KEY); } catch (e) {} location.reload(); } };
   window.P2PWeb = { openPairing, pairIdFromCode, makeCode, webUrl, desktopListen };

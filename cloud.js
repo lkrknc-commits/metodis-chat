@@ -812,7 +812,44 @@
   }
   function needsProfile(p) { return !p || !p.username; }
 
+  
+/* ---------------- TELEFON + SMS OTP ---------------- */
+async function sendPhoneOtp(phone) {
+  const r = await cl.functions.invoke("phone-otp", { body: { action: "send", phone: String(phone || "") } });
+  let d = r && r.data, e = r && r.error;
+  if (e) {
+    let msg = e.message || String(e);
+    try { if (e.context && typeof e.context.json === "function") { const j = await e.context.json(); if (j && j.error) msg = j.error; } } catch (_) {}
+    if (d && d.error) msg = d.error;
+    throw new Error(msg);
+  }
+  if (!d || !d.ok) throw new Error((d && d.error) || "SMS gönderilemedi");
+  return d;
+}
+async function verifyPhoneOtp(phone, code) {
+  const r = await cl.functions.invoke("phone-otp", { body: { action: "verify", phone: String(phone || ""), code: String(code || "") } });
+  let d = r && r.data, e = r && r.error;
+  if (e) {
+    let msg = e.message || String(e);
+    try { if (e.context && typeof e.context.json === "function") { const j = await e.context.json(); if (j && j.error) msg = j.error; } } catch (_) {}
+    if (d && d.error) msg = d.error;
+    throw new Error(msg);
+  }
+  if (!d || !d.ok || !d.token_hash) throw new Error((d && d.error) || "Kod doğrulanamadı");
+  const v = await cl.auth.verifyOtp({ token_hash: d.token_hash, type: "magiclink" });
+  if (v && v.error) throw new Error(v.error.message || "Oturum açılamadı");
+  return d;
+}
+async function myPhone() {
+  try {
+    const r = await cl.auth.getUser();
+    const u = r && r.data && r.data.user;
+    return (u && u.user_metadata && u.user_metadata.phone) || "";
+  } catch (_) { return ""; }
+}
+
   window.P2PCloud = {
+    sendPhoneOtp: sendPhoneOtp, verifyPhoneOtp: verifyPhoneOtp, myPhone: myPhone,
     checkEmail, resendConfirm, getSettings,
     configured, ready, client,
     currentUser, signUp, signIn, signOut, myProfile, sendComplaint, myComplaints,
