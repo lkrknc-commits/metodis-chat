@@ -96,11 +96,13 @@
   document.querySelectorAll(".tab").forEach(function (b) {
     b.onclick = function () {
       document.querySelectorAll(".tab").forEach(function (x) { x.classList.toggle("active", x === b); });
-      ["users", "notify", "version", "settings", "login_modes"].forEach(function (k) {
+      ["users", "notify", "version", "settings", "login_modes", "blacklist", "unblocked"].forEach(function (k) {
         var pn = $("pane-" + k); if (pn) pn.classList.toggle("hidden", k !== b.dataset.tab);
       });
       if (b.dataset.tab === "settings") fillSettings();
       if (b.dataset.tab === "login_modes") fillLoginModes();
+      if (b.dataset.tab === "blacklist" && window.AdminBL) window.AdminBL.showBlacklist();
+      if (b.dataset.tab === "unblocked" && window.AdminBL) window.AdminBL.showUnblocked();
     };
   });
 
@@ -134,6 +136,7 @@
       }
     } else { note(""); }
     drawUsers();
+    if (window.AdminBL && window.AdminBL.refreshBadges) window.AdminBL.refreshBadges();
   }
 
   function errText(e) {
@@ -189,29 +192,8 @@
       return [u.username, u.email, u.full_name].some(function (v) { return String(v || "").toLowerCase().indexOf(q) >= 0; });
     });
     var tb = $("uTable").querySelector("tbody");
-    if (!rows.length) { tb.innerHTML = '<tr><td colspan="5" class="empty">Kayıt yok</td></tr>'; return; }
-    tb.innerHTML = rows.map(function (u) {
-      var st = u.status === "approved" ? '<span class="pill ok">onaylı</span>'
-        : u.status === "rejected" ? '<span class="pill bad">reddedildi</span>'
-          : u.status === "deleted" ? '<span class="pill bad" title="Eski hatali silme: hesap Supabase\'de duruyor, yalniz profil isaretlenmis">silinmiş (eski kayıt)</span>'
-            : u.status === "no_profile" ? '<span class="pill bad">profil yok — yetim hesap</span>'
-              : '<span class="pill warn">bekliyor</span>';
-      var role = u.role === "admin" ? '<span class="pill admin">admin</span>' : '<span class="pill">user</span>';
-      var acts = '';
-      if (u.status !== "approved" && u.status !== "no_profile") acts += '<button class="btn xs ok" data-act="approve" data-id="' + u.id + '">' + (u.status === "deleted" ? "Geri al" : "Onayla") + '</button>';
-      if (u.status !== "rejected" && u.status !== "no_profile") acts += '<button class="btn xs bad" data-act="reject" data-id="' + u.id + '">Reddet</button>';
-      if (u.email) acts += '<button class="btn xs" data-act="confirm" data-mail="' + esc(u.email) + '" title="E-posta onayini tamamla">✔ Mail</button>';
-      if (u.email) acts += '<button class="btn xs" data-act="pw" data-id="' + u.id + '" data-mail="' + esc(u.email) + '" title="Şifre sıfırlama bağlantısı gönder">🔑 Şifre</button>';
-      if (u.id !== (me && me.id)) {
-        acts += u.role === "admin"
-          ? '<button class="btn xs" data-act="user" data-id="' + u.id + '">Admini al</button>'
-          : '<button class="btn xs" data-act="admin" data-id="' + u.id + '">Admin yap</button>';
-      }
-      acts += '<button class="btn xs bad" data-act="del" data-id="' + u.id + '" title="Kullanıcıyı sil">🗑 Sil</button>';
-      return '<tr><td data-prof="' + esc(u.id) + '" style="cursor:pointer" title="Profili gör"><b>' + esc(u.username || (u.status === "no_profile" ? "(profil yok)" : "—")) + '</b><div class="t2">' + esc(u.full_name || "") + '</div></td>' +
-        '<td class="mono">' + esc(u.email || "—") + '</td><td>' + st + '</td><td>' + role + '</td>' +
-        '<td class="acts">' + acts + '</td></tr>';
-    }).join("");
+    if (!rows.length) { tb.innerHTML = '<tr class="u-empty"><td>Kayıt yok</td></tr>'; return; }
+    tb.innerHTML = rows.map(function (u) { return (window.AdminBL && window.AdminBL.userRow) ? window.AdminBL.userRow(u, me) : ""; }).join("");
   }
 
   $("uSearch").oninput = drawUsers;
@@ -220,6 +202,7 @@
   $("uTable").addEventListener("click", async function (e) {
     var b = e.target.closest("button[data-act]"); if (!b) return;
     var id = b.dataset.id, act = b.dataset.act;
+    if (act === "hist") { b.disabled = false; if (window.AdminBL) window.AdminBL.openHistory(id); return; }
     b.disabled = true;
     try {
       if (act === "approve") { await setStatus(id, "approved"); toast("Kullanıcı onaylandı"); }
@@ -227,13 +210,7 @@
       else if (act === "admin") { await setRole(id, "admin"); toast("Admin yapıldı"); }
       else if (act === "user") { await setRole(id, "user"); toast("Admin yetkisi alındı"); }
       else if (act === "del") {
-        if (!confirm("Bu kullanıcı Supabase'den KALICI olarak silinecek.\n\nSilinecekler: giriş hesabı (auth.users), profil, sohbetler, arkadaşlıklar, durumlar, yedek kayıtları ve yüklediği medya/fotoğraflar.\n\nEmin misiniz?")) { b.disabled = false; return; }
-        var rd = await sb.rpc("admin_delete_user", { p_id: id });
-        if (rd.error) { throw new Error("Silinemedi (SQL calisti mi?): " + errText(rd.error)); }
-        var dd = rd.data || {};
-        users = users.filter(function (x) { return x.id !== id; });
-        drawUsers();
-        toast("Kullanıcı Supabase'den kalıcı olarak silindi" + (dd.media_deleted ? " (" + dd.media_deleted + " medya kaydı)" : ""));
+        if (window.AdminBL) { window.AdminBL.confirmDelete(id, b); return; }
       }
       else if (act === "confirm") {
         var cm = b.dataset.mail || "";

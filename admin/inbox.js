@@ -679,6 +679,8 @@
       var fullPhone = "";
       try { var ph = await sb.rpc("admin_get_phone", { p_id: id }); if (!ph.error && ph.data) fullPhone = String(ph.data); } catch (e) {}
       if (!fullPhone) fullPhone = p.phone_masked || "";
+      var fullIp = "";
+      try { var ipr = await sb.rpc("admin_get_ip", { p_id: id }); if (!ipr.error && ipr.data) fullIp = String(ipr.data); } catch (e) {}
       body.innerHTML =
         '<div class="ib-prof-top">' + av(p.avatar_url, p.full_name || p.username, 52) +
         '<div><b style="font-size:15px">' + esc(p.full_name || p.username || "—") + '</b>' +
@@ -693,7 +695,7 @@
         '</select></label><label class="f grow"><span>Rol</span><select id="pfRole">' +
         ["user", "admin"].map(function (v) { return '<option value="' + v + '"' + (p.role === v ? " selected" : "") + '>' + v + '</option>'; }).join("") +
         '</select></label></div>' +
-        '<div class="tiny" style="line-height:1.9;margin:8px 0">E-posta: <b>' + esc(p.email || "—") + '</b><br>Çevrimiçi: <b>' + (p.is_online ? "evet" : "hayır") + '</b> · Son görülme: <b>' + esc(p.last_seen ? dt(p.last_seen) : "—") + '</b><br>Kayıt: <b>' + esc(p.created_at ? dt(p.created_at) : "—") + '</b></div>' +
+        '<div class="tiny" style="line-height:1.9;margin:8px 0">E-posta: <b>' + esc(p.email || "—") + '</b><br>IP: <b>' + esc(fullIp || "—") + '</b><br>Çevrimiçi: <b>' + (p.is_online ? "evet" : "hayır") + '</b> · Son görülme: <b>' + esc(p.last_seen ? dt(p.last_seen) : "—") + '</b><br>Kayıt: <b>' + esc(p.created_at ? dt(p.created_at) : "—") + '</b></div>' +
         '<div class="row" style="justify-content:flex-end"><button class="btn ghost" id="pfCancel" type="button">Vazgeç</button>' +
         '<button class="btn primary" id="pfSave" type="button">Kaydet</button></div>';
       $("pfCancel").onclick = function () { m.remove(); };
