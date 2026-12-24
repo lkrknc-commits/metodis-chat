@@ -341,7 +341,7 @@
       }
     }
     /* "Bir kişi" gibi kayit yok: adi cozulemeyen sahip listeye HIC yazilmaz */
-    const showOwners = owners.filter(function (o) { return !!(names[o] && names[o].nick); });
+    const showOwners = owners.filter(function (o) { return !!(names[o] && names[o].nick) || !!(window.P2PMask && (P2PMask.isBlocked(o) || P2PMask.isDeleted(o))); });
 
     /* --- Yeni durum ekle: daire icinde sadece yesil + (kenar rozeti YOK) --- */
     let h = '<div class="st-section-title">Durum ekle</div>';
@@ -357,8 +357,9 @@
     if (!showOwners.length) h += '<div class="st-sub" style="padding:10px 4px">Henüz durum yok</div>';
     showOwners.forEach(function (o) {
       const list = byOwner[o] || [];
-      const nm = (names[o] && names[o].nick) || "";
-      const av = (names[o] && names[o].avatar) || "";
+      let nm = (names[o] && names[o].nick) || "";
+      let av = (names[o] && names[o].avatar) || "";
+      try { if (window.P2PMask) { const _mk = P2PMask.name(o, ""); if (_mk) { nm = _mk; av = P2PMask.avatar(o, ""); } } } catch (eM) {}
       const viewed = list.filter(function (x) {
         return seenByMe((x.viewers || []).concat(x.views || []));
       }).length;
@@ -381,7 +382,9 @@
     panel.querySelectorAll(".st-row[data-owner]").forEach(r => r.onclick = () => {
       const l = byOwner[r.dataset.owner] || [];
       try { if (window.StatusRow && StatusRow.markSeen) StatusRow.markSeen(l.map(x => x.id)); } catch (e1) {}
-      openStatusViewer(r.dataset.owner, l);
+      var liveOwners = owners.filter(function (o) { return (byOwner[o] || []).some(function (x) { return !(x.expiresAt && x.expiresAt <= Date.now()); }); });
+      var qAt = liveOwners.indexOf(r.dataset.owner); if (qAt < 0) { liveOwners.push(r.dataset.owner); qAt = liveOwners.length - 1; }
+      openStatusViewer(r.dataset.owner, l, { owners: liveOwners, byOwner: byOwner, at: qAt });
       setTimeout(() => { try { renderStatusTab(); } catch (e2) {} }, 700);
       setTimeout(() => { try { if (window.StatusRow) StatusRow.refresh(); } catch (e3) {} }, 1000);
     });
@@ -574,6 +577,7 @@
 
   /* ---- tam ekran durum oynatıcı (fotoğraf/video, otomatik ilerleme, izleyenler, reaksiyon) ---- */
   function svName(owner, mine, c) {
+    try { var _mk = window.P2PMask && window.P2PMask.name(owner, ""); if (_mk) return _mk; } catch (eM) {}
     if (owner === mine) {
       const p = LS.get("p2p_profile_v2", {}) || {};
       const el = document.getElementById("meName");
@@ -588,7 +592,7 @@
     ((x && x.viewers) || []).forEach(function (id) { if (id) m[id] = 1; });
     return Object.keys(m).length;
   }
-  function openStatusViewer(owner, list) {
+  function openStatusViewer(owner, list, queue) {
     const mine = ((LS.get("p2p_profile_v2", {}) || {}).id || "");
     const contacts = LS.get("p2p_contacts", {});
     const c = contacts[owner] || {};
@@ -727,6 +731,21 @@
         return;
       }
       if (i + 1 < list.length) show(i + 1);
+      else if (queue && queue.owners && queue.owners.length > 1) {
+        // son durum bitti: siradaki kullanicinin durumlarina gec (tum durumlar bitene kadar dongu)
+        var qn = queue.owners.length, nx = -1;
+        var base = (typeof queue.at === "number" ? queue.at : 0);
+        for (var t = 1; t <= qn; t++) {
+          var cand = (base + t) % qn;
+          var cl = queue.byOwner[queue.owners[cand]] || [];
+          if (cl.length) { nx = cand; break; }
+        }
+        if (nx < 0) { close(); return; }
+        var nowner = queue.owners[nx];
+        var nlist = queue.byOwner[nowner] || [];
+        close();
+        openStatusViewer(nowner, nlist, { owners: queue.owners, byOwner: queue.byOwner, at: nx });
+      }
       else close();                              // son durum bitti: pencere kapansın
     }
     function prev() {
@@ -1425,6 +1444,7 @@
     var k = (contactMap()[peer] || {});
     var nm = avcNameOf(k);
     var av = k.avatar || "";
+    try { if (window.P2PMask) { var _mk = P2PMask.name(peer, ""); if (_mk) { nm = _mk; av = P2PMask.avatar(peer, ""); } } } catch (eM) {}
     var IC = {
       msg: '<svg viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-12.3 7.5L3 20l1.1-5.6A8.5 8.5 0 1 1 21 11.5z"/></svg>',
       tel: '<svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.2a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>',
@@ -1479,7 +1499,8 @@ function renderCallsTab() {
       const k = contacts[c.peer] || {};
       const grpMissed = isMissedCall(c);
       const isGrp = !!c.group;
-      const nm = isGrp ? (c.gname || "Grup Araması") : (k.nick || c.peer);
+      let nm = isGrp ? (c.gname || "Grup Araması") : (k.nick || c.peer);
+      try { if (!isGrp && window.P2PMask) { const _mk = P2PMask.name(c.peer, ""); if (_mk) nm = _mk; } } catch (eM) {}
       const kindLbl = isGrp
         ? ((c.kind === "video" ? "Video" : "Sesli") + " · Grup")
         : (c.kind === "video" ? "Video Görüşmesi" : "Telefon Görüşmesi");
