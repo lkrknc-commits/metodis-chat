@@ -8,7 +8,7 @@ window.__mkRec = window.__mkRec || function (stream) {
 };
 
 /* ============================================================
-   Metodis Smart Chat — PeerJS / WebRTC çok kullanıcılı istemci
+   P2P Smart Chat — PeerJS / WebRTC çok kullanıcılı istemci
    (WhatsApp Web sadeliği + Zoom toplantı odası + akıllı mesajlar)
    ============================================================ */
 (function () {
@@ -557,9 +557,8 @@ window.__mkRec = window.__mkRec || function (stream) {
     pr.on("disconnected", () => { setNet(false); try { pr.reconnect(); } catch (e) {} });
   }
   function setNet(ok) {
-    const d = $("netDot"), s = $("peerState");
+    const d = $("netDot");
     if (d) d.classList.toggle("on", !!ok);
-    if (s) s.textContent = ok ? "P2P ağına bağlı · " + P.id : "bağlanıyor…";
     try { paintNetBadge(); } catch (e) {}
   }
   /* peer kimliği = p2ptransfer-v1-<userId>~<deviceKey> */
@@ -1140,7 +1139,7 @@ window.__mkRec = window.__mkRec || function (stream) {
     return out;
   }
   function smsInviteHref(phone) {
-    const body = "Metodis Smart Chat'i indir: " + INVITE_URL;
+    const body = "P2P Smart Chat'i indir: " + INVITE_URL;
     return "sms:" + String(phone).replace(/\s/g, "") + "?body=" + encodeURIComponent(body);
   }
   // Rehber API yoksa (Android WebView dahil) manuel numara girişi / yapıştırma kutusu göster
@@ -1854,7 +1853,7 @@ window.__mkRec = window.__mkRec || function (stream) {
     const dot = $("chatStatusDot");
     if (dot) {
       dot.style.background = m.isGroup ? (m.members.some(online) ? "#34d399" : "#6b7a93")
-        : (m.loc && Date.now() - (m.loc.ts || 0) < 90000 ? "#34d399" : sm.dot);
+        : (!online(cid) ? "#6b7a93" : (m.loc && Date.now() - (m.loc.ts || 0) < 90000 ? "#34d399" : sm.dot));
       dot.style.display = "block";
     }
     $("chatAvatarBtn").onclick = () => m.isGroup ? renderGroupMgr(cid) : openInfo(cid);
@@ -3589,9 +3588,9 @@ window.__mkRec = window.__mkRec || function (stream) {
   // Gerçek ağ durumu: navigator.onLine + PeerJS open/disconnected
   function netState() {
     const on = (typeof navigator !== "undefined") ? navigator.onLine !== false : true;
-    const peerOk = !!(S.peer && S.peer.open && !S.peer.disconnected);
-    if (!on || !peerOk) return { online: false, label: "", cls: "off" };
-    if (P && P.presence === "invisible") return { online: true, label: "", cls: "on" };
+    let cloudOk = false;
+    try { cloudOk = !!(window.P2PCloud && typeof window.P2PCloud.client === "function" && window.P2PCloud.client()); } catch (e) { cloudOk = false; }
+    if (!on || !cloudOk) return { online: false, label: "", cls: "off" };
     return { online: true, label: "", cls: "on" };
   }
   function paintNetBadge() {
@@ -3602,7 +3601,7 @@ window.__mkRec = window.__mkRec || function (stream) {
     b.textContent = "";
     b.className = "me-net " + st.cls;
     const foot = $("peerState");
-    if (foot) foot.textContent = st.online ? "bağlı" : "bağlanıyor…";
+    if (foot) foot.textContent = st.online ? "bağlı" : "bağlantı yok";
   }
   function paintProfileUI() {
     if (!P) return;
@@ -3610,7 +3609,7 @@ window.__mkRec = window.__mkRec || function (stream) {
     $("meName").textContent = P.nick || "—";
     $("meSlogan").textContent = P.slogan || "";
     const s = st(P.status);
-    try { if ($("meStatusDot")) $("meStatusDot").style.background = netState().online ? "#22c55e" : "#ef4444"; } catch (e) {}
+    try { if ($("meStatusDot")) $("meStatusDot").style.background = netState().online ? "#22c55e" : "#64748b"; } catch (e) {}
     try { if ($("statusChipDot")) $("statusChipDot").className = "dot " + s.color; } catch (e) {}
     try { if ($("statusChipText")) $("statusChipText").textContent = T(s.label); } catch (e) {}
     $("meName").style.opacity = "1";

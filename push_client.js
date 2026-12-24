@@ -98,23 +98,34 @@
       var dd = cagriBirlestir(d, n);
       var kindv = String(dd.kind || dd.type || dd.group_kind || "");
       if (kindv === "call" || dd.call_room || dd.room && /call/i.test(kindv)) {
-        if (window.P2PCallV2 && window.P2PCallV2.davetKaydet) {
-          var ck0 = String(dd.call_kind || "").toLowerCase();
-          var ck1 = (ck0 === "video" || dd.video === true || dd.video === "true") ? "video" : "audio";
-          window.P2PCallV2.davetKaydet(dd.call_from || dd.sender_id || dd.from || "", dd.call_room || dd.room || "", ck1, dd.call_name || dd.name || "");
-          try { if (window.P2PCallV2.dinle) window.P2PCallV2.dinle(); } catch (e0) {}
-          if (window.P2PCallV2.bekleyeniAc) {
-            var deneme = 0;
-            (function ac() {
-              try {
-                Promise.resolve(window.P2PCallV2.bekleyeniAc()).then(function (ok) {
-                  if (!ok && ++deneme < 12) setTimeout(ac, 700);
-                }, function () { if (++deneme < 12) setTimeout(ac, 700); });
-              } catch (e1) { if (++deneme < 12) setTimeout(ac, 700); }
-            })();
-          }
-          return;
+        var ck0 = String(dd.call_kind || "").toLowerCase();
+        var ck1 = (ck0 === "video" || dd.video === true || dd.video === "true") ? "video" : "audio";
+        var cFrom = dd.call_from || dd.sender_id || dd.from || "";
+        var cRoom = dd.call_room || dd.room || "";
+        var cAd = dd.call_name || dd.name || "";
+        /* P2PCallV2 daha yuklenmemis olabilir (soguk acilis): bekleyeni once diske yaz */
+        if (cRoom) {
+          try { localStorage.setItem("p2p_call_pending", JSON.stringify({ from: cFrom, room: cRoom, kind: ck1, name: cAd, ts: Date.now() })); } catch (eS) {}
         }
+        if (window.P2PCallV2 && window.P2PCallV2.davetKaydet) {
+          try { window.P2PCallV2.davetKaydet(cFrom, cRoom, ck1, cAd); } catch (eD) {}
+          try { if (window.P2PCallV2.dinle) window.P2PCallV2.dinle(); } catch (e0) {}
+        }
+        var deneme = 0;
+        (function ac() {
+          deneme++;
+          var cv = window.P2PCallV2;
+          if (cv && cv.bekleyeniAc) {
+            try {
+              Promise.resolve(cv.bekleyeniAc()).then(function (ok) {
+                if (!ok && deneme < 40) setTimeout(ac, 500);
+              }, function () { if (deneme < 40) setTimeout(ac, 500); });
+            } catch (e1) { if (deneme < 40) setTimeout(ac, 500); }
+          } else {
+            if (deneme < 40) setTimeout(ac, 500);
+          }
+        })();
+        return;
       }
     } catch (e) {}
     /* grup daveti / grup bildirimi -> Topluluklar sekmesi */
