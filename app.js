@@ -4177,10 +4177,16 @@ window.__mkRec = window.__mkRec || function (stream) {
   // Supabase'den çevrimdışı mesajları çek ve yerel listeye ekle
   async function startCloudSync() {
     if (!(window.P2PCloud && window.P2PCloud.configured())) return;
+    let _pullCursor = 0, _pullBusy = false, _pullAgain = false, _pullLast = 0;
     const pull = async () => {
+      if (_pullBusy) { _pullAgain = true; return; }
+      _pullBusy = true; _pullLast = Date.now();
       try {
-        const rows = await window.P2PCloud.pullQueue();
+        let _since = null;
+        if (_pullCursor) _since = new Date(Math.max(0, _pullCursor - 120000)).toISOString();
+        const rows = await window.P2PCloud.pullQueue(_since);
         if (!rows || !rows.length) return;
+        try { rows.forEach(r => { const _t = Date.parse(r && r.created_at) || 0; if (_t > _pullCursor) _pullCursor = _t; }); } catch (e0) {}
         const me = P.id;
         let added = 0;
         rows.forEach(r => {
@@ -4235,10 +4241,17 @@ window.__mkRec = window.__mkRec || function (stream) {
         if (added) { saveAll(); renderAll(); if (S.activeChat) renderMessages(); }
         const unreadIds = rows.filter(r => r.sender_id !== me && !r.read_at).map(r => r.id);
         if (unreadIds.length) window.P2PCloud.markRead(unreadIds).catch(() => {});
-      } catch (e) {}
+      } catch (e) {} finally { _pullBusy = false; if (_pullAgain) { _pullAgain = false; setTimeout(() => { try { pull(); } catch (e1) {} }, 60); } }
     };
     pull();
-    setInterval(pull, 20000);
+    /* Yedek yoklama: Realtime kanali calisirken 60 sn, kopukken 4 sn (mesaj gecikmesi olmasin) */
+    setInterval(() => {
+      if (document.hidden) return;
+      let _ok = false;
+      try { _ok = !!(window.P2PCloud && window.P2PCloud.realtimeOk && window.P2PCloud.realtimeOk()); } catch (e) {}
+      const _gap = _ok ? 60000 : 4000;
+      if (Date.now() - _pullLast >= _gap) pull();
+    }, 1000);
     /* --- genel bildirim kuyrugu --- */
     const pullNotif = async (opts) => {
       const allN = !!(opts && opts.all);
@@ -4304,10 +4317,12 @@ window.__mkRec = window.__mkRec || function (stream) {
     };
     beat();
     setInterval(beat, 25000);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) { beat(); pullNotif(); } });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { try { if (window.P2PCloud.rtKick) window.P2PCloud.rtKick(); } catch (e) {} pull(); pullNotif(); beat(); } });
+    window.addEventListener("online", () => { try { if (window.P2PCloud.rtKick) window.P2PCloud.rtKick(); } catch (e) {} pull(); });
     try {
       window.P2PCloud.subscribe({
         onMessage: m => { if (m && m.sender_id !== P.id) pull(); },
+        onChannel: st => { if (st === "ok") pull(); },
         onFriendship: () => {
           try {
             if (window.P2PDiscover) {

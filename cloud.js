@@ -466,11 +466,15 @@
   async function pullQueue(sinceIso) {
     const c = client(); if (!c) return [];
     const u = await currentUser(); if (!u) return [];
-    let q = c.from("messages").select("*").or(`sender_id.eq.${u.id},recipient_id.eq.${u.id}`).order("created_at", { ascending: true }).limit(400);
+    /* Artimli cagride (sinceIso) eski->yeni; ilk cagride EN YENI 200 mesaj (eski kod en eski 400'u
+       cekiyordu, yeni mesajlar 400'den sonra hic gelmiyordu). Sonuc her zaman eskiden yeniye. */
+    let q = c.from("messages").select("*").or(`sender_id.eq.${u.id},recipient_id.eq.${u.id}`)
+      .order("created_at", { ascending: !!sinceIso }).limit(sinceIso ? 400 : 200);
     if (sinceIso) q = q.gt("created_at", sinceIso);
     const { data, error } = await q;
     if (error) { console.warn("pullQueue", error.message); return []; }
-    return data || [];
+    const rows = data || [];
+    return sinceIso ? rows : rows.slice().reverse();
   }
   async function markRead(ids) {
     const c = client(); if (!c || !ids.length) return;
@@ -641,23 +645,52 @@
   }
 
   /* ---------------- realtime ---------------- */
-  let chan = null;
-  async function subscribe({ onMessage, onFriendship, onStatus, onStatusDelete } = {}) {
-    const c = client(); if (!c) return;
-    const u = await currentUser(); if (!u) return;
-    if (chan) { try { c.removeChannel(chan); } catch (e) {} }
-    chan = c.channel("p2p-sync")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "recipient_id=eq." + u.id },
-        p => onMessage && onMessage(p.new))
+  let chan = null, rtState = "idle", rtRetry = 0, rtTimer = null, rtArgs = null;
+  function rtSet(s) {
+    rtState = s;
+    try { if (rtArgs && typeof rtArgs.onChannel === "function") rtArgs.onChannel(s); } catch (e) {}
+    if (s === "ok") rtRetry = 0;
+  }
+  function scheduleRtReconnect() {
+    if (rtTimer) return;
+    rtRetry = Math.min(rtRetry + 1, 5);
+    const wait = Math.min(30000, 1500 * Math.pow(2, rtRetry - 1));
+    rtTimer = setTimeout(function () { rtTimer = null; subscribe(rtArgs || {}); }, wait);
+  }
+  async function subscribe(opts) {
+    rtArgs = opts || {};
+    if (rtTimer) { clearTimeout(rtTimer); rtTimer = null; }
+    const c = client(); if (!c) { rtSet("down"); return; }
+    const u = await currentUser(); if (!u) { rtSet("down"); return; }
+    if (chan) { try { c.removeChannel(chan); } catch (e) {} chan = null; }
+    rtSet("connecting");
+    const ch = c.channel("p2p-sync-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+    chan = ch;
+    ch.on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "recipient_id=eq." + u.id },
+        p => rtArgs.onMessage && rtArgs.onMessage(p.new))
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "sender_id=eq." + u.id },
-        p => onMessage && onMessage(p.new))
+        p => rtArgs.onMessage && rtArgs.onMessage(p.new))
       .on("postgres_changes", { event: "*", schema: "public", table: "friendships" },
-        p => onFriendship && onFriendship(p))
+        p => rtArgs.onFriendship && rtArgs.onFriendship(p))
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "statuses" },
-        p => onStatus && onStatus(p.new))
+        p => rtArgs.onStatus && rtArgs.onStatus(p.new))
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "statuses" },
-        p => onStatusDelete && onStatusDelete(p.old))
-      .subscribe();
+        p => rtArgs.onStatusDelete && rtArgs.onStatusDelete(p.old))
+      .subscribe(function (status) {
+        if (ch !== chan) return;
+        if (status === "SUBSCRIBED") rtSet("ok");
+        else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          rtSet("down");
+          scheduleRtReconnect();
+        }
+      });
+  }
+  function realtimeOk() { return rtState === "ok"; }
+  function rtKick() {
+    if (rtState === "ok") return;
+    if (rtTimer) { clearTimeout(rtTimer); rtTimer = null; }
+    rtRetry = 0;
+    try { subscribe(rtArgs || {}); } catch (e) {}
   }
 
 
@@ -794,7 +827,7 @@
     pushMessage, pullQueue, markRead, deleteForAll, pushNotify, pullNotifies, readNotifies,
     uploadStatus, friendStatuses, signedUrl, uploadChatMedia, chatMediaUrl, deleteChatMedia, markViewed, react, statusInsights,
     getLang, setLang,
-    subscribe
+    subscribe, realtimeOk, rtKick
   };
 })();
 
