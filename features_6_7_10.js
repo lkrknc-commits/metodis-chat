@@ -1815,6 +1815,7 @@ function renderCallsTab() {
     const arr = [];
     Object.keys(groups).forEach(function (k) {
       const g = groups[k]; if (!g) return;
+      if (g.adhoc || String(k).indexOf("ad_") === 0) return; // ad-hoc aramalar topluluk degildir
       const mem = Array.isArray(g.members) ? g.members : [];
       if (me && mem.indexOf(me) < 0) return; // üye değilse gösterme
       arr.push({ id: g.id || k, name: String(g.name || "Grup"), avatar: g.avatar || "", members: mem, creator: g.creator || "", unread: (+((unreads["g:" + (g.id || k)]) || 0)) });

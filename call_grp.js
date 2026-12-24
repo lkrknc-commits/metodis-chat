@@ -75,6 +75,7 @@
     try {
       gid = String(gid == null ? "" : gid).replace(/^g:/, "").trim();
       if (!gid) return false;
+      if (gid.indexOf("ad_") === 0) return true; // ad-hoc arama (topluluk degil) - yetki kapisi yok
       var gs = gruplar(); var g = gs[gid];
       if (!g) {
         for (var k in gs) {
@@ -786,6 +787,8 @@
   function davetGoster(p) {
     var m = el("incomingCallModal");
     if (!m || G.state !== "idle") return;
+    if (G.room && p && p.room && String(p.room) === String(G.room)) return;
+    if (G.gid && p && p.gid && String(p.gid) === String(G.gid)) return;
     try { if (window.P2PCallV2 && typeof window.P2PCallV2.durum === "function" && window.P2PCallV2.durum().state !== "idle") return; } catch (e) {}
     G.state = "in"; G.room = p.room; G.kind = p.kind === "video" ? "video" : "audio";
     G.gid = p.gid || ""; G.gname = p.gname || "Grup"; G.creator = p.from || null; G.davet = p;
@@ -831,9 +834,21 @@
       var d = n.data || {}; if (typeof d === "string") { try { d = JSON.parse(d); } catch (e) { d = {}; } }
       if (!d || !d.room) return;
       if (G.state !== "idle") return;
+      if (G.room && String(d.room) === String(G.room)) return;
+      if (G.gid && d.gid && String(d.gid) === String(G.gid)) return;
       var ts = +(d.ts || 0);
       if (ts && Date.now() - ts > 75000) return;
       if (d.from && String(d.from) === String(UID)) return;
+      if (d.silent) {
+        setTimeout(function () {
+          if (G.state !== "idle") return;
+          try { if (window.P2PCallV2 && P2PCallV2.durum && P2PCallV2.durum().state !== "idle" && P2PCallV2.bitir) P2PCallV2.bitir("Grup aramasına geçiliyor"); } catch (e) {}
+          G.kind = d.kind === "video" ? "video" : "audio";
+          G.gid = d.gid || ""; G.gname = d.gname || "Grup"; G.creator = d.from || null;
+          cevaplaDavet({ room: d.room, from: d.from, name: d.name || "", kind: d.kind, gid: d.gid || "", gname: d.gname || "" });
+        }, 1600);
+        return;
+      }
       davetGoster({ room: d.room, from: d.from || d.creator || "", name: d.name || "", kind: d.kind === "video" ? "video" : "audio", gid: d.gid || "", gname: d.gname || "" });
     } catch (e) {}
   }
@@ -857,6 +872,17 @@
         }
         if (!p.room || !p.from) return;
         if (p.from === id) return;
+        if (p.silent) {
+          // Sessiz gecis: zil/ekran YOK, dogrudan odaya girilir
+          setTimeout(function () {
+            if (G.state !== "idle") return;
+            try { if (window.P2PCallV2 && P2PCallV2.durum && P2PCallV2.durum().state !== "idle" && P2PCallV2.bitir) P2PCallV2.bitir("Grup aramasına geçiliyor"); } catch (e) {}
+            G.kind = p.kind === "video" ? "video" : "audio";
+            G.gid = p.gid || ""; G.gname = p.gname || "Grup"; G.creator = p.from || null;
+            cevaplaDavet({ room: p.room, from: p.from, name: p.name || "", kind: p.kind, gid: p.gid || "", gname: p.gname || "" });
+          }, 1600);
+          return;
+        }
         if (G.state !== "idle") return;
         davetGoster(p);
       });
@@ -1246,18 +1272,19 @@
 
 
   /* ---- ad-hoc (grup olmayan) coklu arama + calisan aramaya kisi ekleme ---- */
-  async function araList(uids, kind, gname) {
+  async function araList(uids, kind, gname, sessiz) {
     if (G.state !== "idle") return false;
     var c = client(); if (!c) return false;
     var me = await kimlik(); if (!me) return false;
     uids = (uids || []).map(String).filter(function (u) { return u && u !== me; });
     if (!uids.length) { bildir("Kişi bulunamadı"); return false; }
     var gid = "ad_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    // AD-HOC arama: TOPLULUKLAR listesine (p2p_groups) YAZILMAZ; yalniz bellek icinde tutulur.
+    G.adhocGid = gid;
     try {
-      var gs = gruplar();
-      gs[gid] = { id: gid, name: gname || "Grup Araması", creator: me, members: [me].concat(uids), adhoc: true };
-      localStorage.setItem("p2p_groups", JSON.stringify(gs));
-      G.adhocGid = gid;
+      var gs0 = gruplar(); var ch0 = false;
+      Object.keys(gs0).forEach(function (k) { if (gs0[k] && gs0[k].adhoc) { delete gs0[k]; ch0 = true; } });
+      if (ch0) localStorage.setItem("p2p_groups", JSON.stringify(gs0));
     } catch (e) {}
     G.state = "out"; G.kind = kind === "video" ? "video" : "audio"; G.gid = gid; G.gname = gname || "Grup Araması";
     G.room = "g" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -1266,12 +1293,18 @@
     durum("Aranıyor... (" + uids.length + " kişi)");
     var ok = await odayaGir(G.room, G.kind, gid, G.gname, me);
     if (!ok) { bitir("Mikrofon/kamera izni yok"); return true; }
+    var sessizSet = {}; (sessiz || []).forEach(function (u) { sessizSet[String(u)] = 1; });
     var payload = { room: G.room, from: me, name: adim(), kind: G.kind, video: G.kind === "video", gid: gid, gname: G.gname };
-    uids.forEach(function (u) { davetGonder(u, payload); });
+    function davetBir(u) {
+      var pl = payload;
+      if (sessizSet[String(u)]) { pl = { room: payload.room, from: payload.from, name: payload.name, kind: payload.kind, video: payload.video, gid: payload.gid, gname: payload.gname, silent: true }; }
+      davetGonder(u, pl);
+    }
+    uids.forEach(davetBir);
     if (G.inviteTimer) clearInterval(G.inviteTimer);
     G.inviteTimer = setInterval(function () {
       if (G.state !== "out") { clearInterval(G.inviteTimer); G.inviteTimer = null; return; }
-      uids.forEach(function (u) { davetGonder(u, payload); });
+      uids.forEach(davetBir);
     }, 5000);
     if (G.out) clearTimeout(G.out);
     G.out = setTimeout(function () { if (G.state === "out") bitir("Kimse yanıt vermedi"); }, 45000);
@@ -1280,13 +1313,19 @@
   function davetEkle(uids) {
     if (G.state === "idle" || !G.room) return false;
     var me = UID || "";
+    var varOlan = {}; varOlan[String(me)] = true;
+    try { (G.uids || []).forEach(function (u) { varOlan[String(u)] = true; }); } catch (e) {}
+    try { Object.keys(G.peers || {}).forEach(function (k) { if (G.peers[k] && G.peers[k].uid) varOlan[String(G.peers[k].uid)] = true; }); } catch (e) {}
+    var yeni = (uids || []).map(String).filter(function (u) { return u && !varOlan[u]; });
+    if (!yeni.length) return false;
     var payload = { room: G.room, from: me, name: adim(), kind: G.kind, video: G.kind === "video", gid: G.gid, gname: G.gname };
-    (uids || []).forEach(function (u) { if (u && String(u) !== String(me)) { try { G.uids = (G.uids || []).concat([String(u)]); } catch (e) {} davetGonder(String(u), payload); } });
+    yeni.forEach(function (u) { try { G.uids = (G.uids || []).concat([u]); } catch (e) {} davetGonder(u, payload); });
     return true;
   }
+  try { var _g0 = gruplar(); var _ch = false; Object.keys(_g0).forEach(function (k) { if (_g0[k] && _g0[k].adhoc) { delete _g0[k]; _ch = true; } }); if (_ch) localStorage.setItem("p2p_groups", JSON.stringify(_g0)); } catch (e) {}
   window.P2PCallGrp = {
     ara: ara, bitir: bitir, dinle: dinle, araList: araList, davetEkle: davetEkle,
-    durum: function () { return { state: G.state, kind: G.kind, room: G.room, peers: Object.keys(G.peers) }; }
+    durum: function () { return { state: G.state, kind: G.kind, room: G.room, peers: Object.keys(G.peers), uids: (G.uids || []).slice(), me: UID || "", gid: G.gid || "", gname: G.gname || "" }; }
   };
   try { window.P2PCallGrp = window.P2PCallGrp || {}; window.P2PCallGrp.onNotify = bildirimAl; } catch (e) {}
 })();

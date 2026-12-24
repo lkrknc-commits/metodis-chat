@@ -79,7 +79,13 @@
       ".call-row-v3 .call-name{font-weight:700;font-size:14px;color:#eaf2ff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
       ".call-row-v3 .call-meta-v3{font-size:11.5px;color:#8fa6c8}" +
       ".call-row-v3 .call-back{width:34px;height:34px;min-width:34px;border-radius:50%;border:0;background:transparent;font-size:19px;line-height:1;cursor:pointer}" +
-      ".call-row-v3 .call-del{background:transparent;border:0;color:#64748b;font-size:15px;cursor:pointer}";
+      ".call-row-v3 .call-del{background:transparent;border:0;color:#64748b;font-size:15px;cursor:pointer}" +
+      ".cv3-p.cv3-pend i{background:#334155 !important;color:#cbd5e1 !important;border:1px dashed rgba(148,163,184,.55)}" +
+      ".cv3-pend .cv3-prow2{display:flex;align-items:center;gap:4px;max-width:124px}" +
+      ".cv3-pend .cv3-prow2 b{max-width:62px}" +
+      ".cv3-pend .cv3-ring{display:inline-flex;align-items:center;gap:2px;font-size:9px;color:#fbbf24;white-space:nowrap;line-height:1}" +
+      ".cv3-ring-ico{display:inline-block;font-size:10px;animation:cv3blink 1.15s ease-in-out infinite}" +
+      "@keyframes cv3blink{0%,100%{opacity:1}50%{opacity:.15}}";
     document.head.appendChild(st);
   }
 
@@ -161,14 +167,14 @@
       return;
     }
     var cur = String(window.__p2pCapPeerId || "");
-    var list = [];
-    if (cur) { var u = uidOf(cur); if (u) list.push(u); }
+    var list = []; var sessiz = [];
+    if (cur) { var u = uidOf(cur); if (u) { list.push(u); sessiz.push(u); } }
     uids.forEach(function (x) { if (list.indexOf(x) < 0) list.push(x); });
     var kind = "audio";
     try { kind = (P2PCallV2 && P2PCallV2.durum && P2PCallV2.durum().kind) || "audio"; } catch (e) {}
     try { if (window.P2PCallV2 && P2PCallV2.bitir) P2PCallV2.bitir("Grup aramasına geçiliyor"); } catch (e) {}
     setTimeout(function () {
-      try { if (window.P2PCallGrp && P2PCallGrp.araList) P2PCallGrp.araList(list, kind, "Grup Araması"); } catch (e) {}
+      try { if (window.P2PCallGrp && P2PCallGrp.araList) P2PCallGrp.araList(list, kind, "Grup Araması", sessiz); } catch (e) {}
     }, 800);
   }
 
@@ -178,6 +184,25 @@
       var t = String(n || "?").trim() || "?";
       return '<div class="cv3-p"><i style="background:' + (i === 0 ? "#22c55e" : "#3b82f6") + ';color:' + (i === 0 ? "#04220f" : "#fff") + '">' + esc(t.slice(0, 1).toUpperCase()) + "</i><b>" + esc(t) + "</b></div>";
     }).join("");
+  }
+  function uidNameMap() {
+    var m = {}; try {
+      var cs = JSON.parse(localStorage.getItem("p2p_contacts") || "{}") || {};
+      Object.keys(cs).forEach(function (k) { var u = uidOf(k); if (u) m[u] = (cs[k] && cs[k].nick) || k; });
+    } catch (e) {}
+    return m;
+  }
+  function pendingHTML() {
+    var d = null; try { d = (window.P2PCallGrp && P2PCallGrp.durum) ? P2PCallGrp.durum() : null; } catch (e) {}
+    if (!d || !d.uids || !d.uids.length) return "";
+    var me = String(d.me || ""); var peers = {}; (d.peers || []).forEach(function (p) { peers[String(p)] = 1; });
+    var nm = uidNameMap(); var out = "";
+    d.uids.forEach(function (u) {
+      u = String(u); if (!u || u === me || peers[u]) return;
+      var n = nm[u] || "Kişi";
+      out += '<div class="cv3-p cv3-pend" data-uid="' + esc(u) + '"><i>' + esc(n.slice(0, 1).toUpperCase()) + '</i><div class="cv3-prow2"><b>' + esc(n) + '</b><span class="cv3-ring"><span class="cv3-ring-ico">' + (d.kind === "video" ? "🎥" : "📞") + '</span>aranıyor…</span></div></div>';
+    });
+    return out;
   }
   function decorate1(w) {
     if (w.__v3) return; w.__v3 = 1;
@@ -242,7 +267,7 @@
     var names = [];
     ov.querySelectorAll(".tile-name").forEach(function (n) { var t = (n.textContent || "").trim(); if (t && names.indexOf(t) < 0) names.push(t); });
     var s2 = $("cv3GrpStrip");
-    if (s2) { var html = stripHTML(names); if (s2.innerHTML !== html) s2.innerHTML = html; }
+    if (s2) { var html = stripHTML(names) + pendingHTML(); if (s2.innerHTML !== html) s2.innerHTML = html; }
     markCC();
   }
 
