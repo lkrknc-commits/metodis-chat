@@ -120,6 +120,34 @@
   }
   function ckStart() { return ckCall("start"); }
 
+  /* --- olu/bitmis aramayi tespit et: ag koptu, karsi taraf bye gonderemedi --- */
+  function aramaOluMu() {
+    try {
+      if (S.state === "idle") return false;
+      if (!el("cv2Wrap")) return true;
+      if (S.state === "live" || S.state === "out") {
+        if (!S.pc) return S.state === "live";
+        var cs = S.pc.connectionState || S.pc.iceConnectionState || "";
+        if (cs === "failed" || cs === "closed") return true;
+        if (cs === "disconnected") {
+          var simdi = Date.now();
+          if (!S.kopmaT0) S.kopmaT0 = simdi;
+          if (simdi - S.kopmaT0 > 12000) return true;
+        } else { S.kopmaT0 = 0; }
+      }
+      return false;
+    } catch (e) { return false; }
+  }
+  function oluAramayiKapat() {
+    try {
+      if (S.state === "idle") return false;
+      if (!aramaOluMu()) return false;
+      try { if (S.ch) S.ch.send({ type: "broadcast", event: "sig", payload: { t: "bye" } }); } catch (e) {}
+      temizle(); kapatUI();
+      return true;
+    } catch (e) { return false; }
+  }
+
   /* ---------------- arayuz ---------------- */
   function kapatUI() { var d = el("cv2Wrap"); if (d && d.remove) d.remove(); }
   function overlay(kind, baslik) {
@@ -507,8 +535,8 @@
         }
         if (!p.room) return;
         davetTemizle();
-        if (S.state !== "idle") return;
-        if (el("cv2Wrap")) return;
+        if (S.state !== "idle") { if (!oluAramayiKapat()) return; }
+        if (el("cv2Wrap")) kapatUI();
         gelenEkran(p.room, p.video ? "video" : "audio", p.name || "Kullanici", p.from);
       });
       await INVCH.subscribe();
@@ -542,8 +570,8 @@
       } } }).catch(function () {});
     } catch (e) {}
   }
-  function davetKaydet(from, room, kind) {
-    try { localStorage.setItem(PEND_KEY, JSON.stringify({ from: from, room: room, kind: kind, ts: Date.now() })); } catch (e) {}
+  function davetKaydet(from, room, kind, ad) {
+    try { localStorage.setItem(PEND_KEY, JSON.stringify({ from: from, room: room, kind: kind, name: ad || "", ts: Date.now() })); } catch (e) {}
   }
   function davetBekleyen() {
     try {
@@ -556,14 +584,14 @@
   function davetTemizle() { try { localStorage.removeItem(PEND_KEY); } catch (e) {} }
   /* uygulama bildirime dokunularak acildiysa veya gec kalan davet varsa katil */
   async function bekleyeniAc() {
-    if (S.state !== "idle") return false;
+    if (S.state !== "idle") { if (!oluAramayiKapat()) return false; }
     var p = davetBekleyen(); if (!p || !p.room) return false;
     try {
       await dinle();
-      if (S.state !== "idle") { davetTemizle(); return true; }
-      if (el("cv2Wrap")) { davetTemizle(); return true; }
+      if (S.state !== "idle") { if (!oluAramayiKapat()) return false; }
+      if (el("cv2Wrap")) kapatUI();
       davetTemizle();
-      gelenEkran(p.room, p.kind === "video" ? "video" : "audio", "Kullanici", p.from);
+      gelenEkran(p.room, p.kind === "video" ? "video" : "audio", p.name || "Kullanici", p.from);
       return true;
     } catch (e) { return false; }
   }
@@ -590,6 +618,7 @@
   }, 2500);
   setTimeout(function () { dinle().then(function(){ try { bekleyeniAc(); } catch (e) {} }); }, 800);
   setInterval(function () { try { if (S.state === "idle") bekleyeniAc(); } catch (e) {} }, 1500);
+  setInterval(function () { try { oluAramayiKapat(); } catch (e) {} }, 4000);
   window.addEventListener("p2p-call-wake", function () { try { bekleyeniAc(); } catch (e) {} });
   document.addEventListener("visibilitychange", function () {
     try {

@@ -76,16 +76,43 @@
       try { if (window.P2PGroupV2 && typeof window.P2PGroupV2.sync === "function") window.P2PGroupV2.sync(true); } catch (e) {}
     } catch (e) {}
   }
+  /* push verisi bazen data/extra/record altina gomulu veya metin olarak gelir */
+  function cagriBirlestir(d, n) {
+    var outN = {};
+    function kat(x, derinlik) {
+      if (!x || derinlik > 4) return;
+      if (typeof x === "string") { try { x = JSON.parse(x); } catch (e) { return; } }
+      if (!x || typeof x !== "object") return;
+      for (var k in x) if (Object.prototype.hasOwnProperty.call(x, k) && x[k] !== undefined && outN[k] === undefined) outN[k] = x[k];
+      if (x.record !== undefined) kat(x.record, derinlik + 1);
+      if (x.data !== undefined) kat(x.data, derinlik + 1);
+      if (x.extra !== undefined) kat(x.extra, derinlik + 1);
+    }
+    kat(n && n.data, 0); kat(n && n.extra, 0); kat(d, 0);
+    return outN;
+  }
   function gitSohbet(d, yedekBaslik, olayAdi, n) {
     d = d || {};
     /* gelen arama bildirimine dokunuldu -> arama ekranini ac */
     try {
-      var dd = (d && d.data && typeof d.data === 'object') ? d.data : d;
-      var kindv = String(dd.kind || dd.type || "");
+      var dd = cagriBirlestir(d, n);
+      var kindv = String(dd.kind || dd.type || dd.group_kind || "");
       if (kindv === "call" || dd.call_room || dd.room && /call/i.test(kindv)) {
         if (window.P2PCallV2 && window.P2PCallV2.davetKaydet) {
-          window.P2PCallV2.davetKaydet(dd.sender_id || dd.call_from || "", dd.call_room || dd.room || "", dd.call_kind || "audio");
-          if (window.P2PCallV2.bekleyeniAc) { setTimeout(function(){ try { window.P2PCallV2.bekleyeniAc(); } catch(e) {} }, 600); }
+          var ck0 = String(dd.call_kind || "").toLowerCase();
+          var ck1 = (ck0 === "video" || dd.video === true || dd.video === "true") ? "video" : "audio";
+          window.P2PCallV2.davetKaydet(dd.call_from || dd.sender_id || dd.from || "", dd.call_room || dd.room || "", ck1, dd.call_name || dd.name || "");
+          try { if (window.P2PCallV2.dinle) window.P2PCallV2.dinle(); } catch (e0) {}
+          if (window.P2PCallV2.bekleyeniAc) {
+            var deneme = 0;
+            (function ac() {
+              try {
+                Promise.resolve(window.P2PCallV2.bekleyeniAc()).then(function (ok) {
+                  if (!ok && ++deneme < 12) setTimeout(ac, 700);
+                }, function () { if (++deneme < 12) setTimeout(ac, 700); });
+              } catch (e1) { if (++deneme < 12) setTimeout(ac, 700); }
+            })();
+          }
           return;
         }
       }
@@ -421,13 +448,21 @@
       } catch (e) {}
       /* gelen arama: uygulama acikken dogrudan arama ekranini ac */
       if (String(d.kind || d.type || "") === "call" || d.call_room) {
+        var gosterN = function () { yerelBildirim(sembollu((n && n.title) || "Gelen arama", pushSembol(d)), (n && n.body) || d.body || "Sizi ariyor", d); };
+        var acilacak = false;
         try {
           if (window.P2PCallV2 && window.P2PCallV2.davetKaydet) {
-            window.P2PCallV2.davetKaydet(d.sender_id || d.call_from || "", d.call_room || d.room || "", d.call_kind || d.video === "true" ? "video" : (d.call_kind || "audio"));
-            setTimeout(function () { try { if (window.P2PCallV2.bekleyeniAc) window.P2PCallV2.bekleyeniAc(); } catch (e) {} }, 300);
+            var ckA = String(d.call_kind || "").toLowerCase();
+            var ckB = (ckA === "video" || d.video === true || d.video === "true") ? "video" : "audio";
+            window.P2PCallV2.davetKaydet(d.call_from || d.sender_id || d.from || "", d.call_room || d.room || "", ckB, d.call_name || d.name || "");
+            try { if (window.P2PCallV2.dinle) window.P2PCallV2.dinle(); } catch (e0) {}
+            if (window.P2PCallV2.bekleyeniAc) {
+              acilacak = true;
+              Promise.resolve(window.P2PCallV2.bekleyeniAc()).then(function (ok) { if (!ok) setTimeout(gosterN, 200); }, function () { setTimeout(gosterN, 200); });
+            }
           }
         } catch (e) {}
-        yerelBildirim(sembollu((n && n.title) || "Gelen arama", pushSembol(d)), (n && n.body) || d.body || "Sizi ariyor", d);
+        if (!acilacak) gosterN();
         return;
       }
       /* Sohbet ekrani acikken mesaj push'u GOSTERILMEZ (sohbet kapaliyken gosterilir) */
