@@ -66,6 +66,27 @@ html body .sidebar.tab-communities .side-head > #myQrBtn { display: none !import
 #mePresence { font-size: 11.5px; line-height: 1.25; font-weight: 600; margin-top: 1px; }
 .pfp-dot.p2p-dot-bg { background: #f59e0b !important; }
 </style>
+
+<style>
+/* Engellenen kullanıcı: sohbet listesi + kilitli profil */
+.chat-item.chat-blocked .avatar{background:#0e1830;border:1px solid #22304a}
+.blk-av{position:relative;display:flex;align-items:center;justify-content:center;background:#0e1830;color:#fff;font-weight:700;font-size:18px;border-radius:50%;overflow:visible}
+.blk-av .blk-b{line-height:1}
+.blk-av .blk-ban{position:absolute;right:-3px;bottom:-3px;width:17px;height:17px;display:block}
+.chat-item.chat-blocked .name{color:#e8eefb}
+.chat-item.chat-blocked .preview{color:#8b97ad}
+.blkpf{display:flex;flex-direction:column;align-items:center;padding:8px 0 4px;background:transparent}
+.blkpf-ban{width:136px;height:136px;border-radius:50%;background:#0b1220;display:flex;align-items:center;justify-content:center}
+.blkpf-ban svg{width:120px;height:120px;display:block}
+.blkpf-name{font-size:20px;margin:14px 0 2px;color:#f3f6fc;font-weight:700}
+.blkpf-handle{color:#7c8aa3;font-size:13px}
+.blkpf-card{width:100%;margin-top:16px;background:#0d1524;border:1px solid #1d2a42;border-radius:16px;padding:16px}
+.blkpf-lock{font-size:18px;color:#8b97ad;line-height:1}
+.blkpf-t{font-weight:600;color:#e7edf8;margin:8px 0 14px;font-size:14px}
+.blkpf-sk{display:flex;align-items:center;gap:10px;margin:10px 0}
+.blkpf-sk i{width:30px;height:30px;border-radius:50%;background:#2b3547;display:block;flex:0 0 30px}
+.blkpf-sk span{flex:1;height:14px;border-radius:8px;background:#2b3547;display:block}
+</style>
 </head>
 <body data-theme="dark">
 <script>(function(){try{var K=["p2p_lang","p2pLang","lang","i18n_lang","metodis_lang","dil","p2p_lang_saved"],L=null,S=false,i,v;
@@ -630,7 +651,7 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
-<script src="cloud.js?v=pr-1"></script>
+<script src="cloud.js?v=blk-1"></script>
 <script src="native_bridge.js"></script>
 <script src="dil_ui.js?v=2"></script>
 <script src="i18n.js?v=ui-4"></script>
@@ -638,8 +659,8 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
 <script src="complaints.js"></script>
   <script src="admin_chat.js"></script>
 <script src="install_icons.js?v=2"></script>
-  <script src="app.js?v=pr-2"></script>
-<script src="features_6_7_10.js?v=pr-3"></script>
+  <script src="app.js?v=blk-2"></script>
+<script src="features_6_7_10.js?v=blk-2"></script>
 <script src="invite.js?v=2"></script>
 <script src="phone_verify.js?v=9"></script>
 <script src="qr_phone_fix.js?v=1"></script>

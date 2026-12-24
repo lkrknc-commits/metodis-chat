@@ -649,6 +649,17 @@ window.__mkRec = window.__mkRec || function (stream) {
   const online = id => !!(S.conns[id] && S.conns[id].open) || cloudOn(id);
   /* bulut 'cevrimici' bilgisi aramayi engellememeli */
   const reachable = id => !!id && id !== P.id;
+  let deletedIds = {};
+  try { deletedIds = JSON.parse(localStorage.getItem("p2p_deleted_ids") || "{}") || {}; } catch (e) {}
+  function isDeletedId(id) { return !!(id && deletedIds[id]); }
+  function markDeletedId(id) { if (!id) return; deletedIds[id] = 1; try { save("p2p_deleted_ids", deletedIds); } catch (e) {} }
+  window.P2PMask = {
+    isBlocked: function (id) { return !!(id && blocked[id]); },
+    isDeleted: function (id) { return isDeletedId(id); },
+    markDeleted: function (id) { markDeletedId(id); },
+    name: function (id, fb) { if (id && blocked[id]) return "Blocked user"; if (isDeletedId(id)) return "Silinen hesap"; return fb == null ? "" : fb; },
+    avatar: function (id, fb) { if (id && blocked[id]) return ""; if (isDeletedId(id)) return "icons/deleted.png"; return fb == null ? "" : fb; }
+  };
   const profOf = id => contacts[id] || { id, nick: (id || "").slice(0, 6), status: "available" };
 
   function attachConn(conn) {
@@ -1217,8 +1228,15 @@ window.__mkRec = window.__mkRec || function (stream) {
       const c = contacts[id], list = (msgs[id] || []).filter(m => !suppressed(id, m.ts, m.id, m.cloudId)), last = list[list.length - 1];
       const _cl = chatClearedCut(id);
       if (_cl && (!last || (Number(last.ts) || 0) <= _cl)) return; /* sohbet silindi: kisi durur, yeni mesaj gelince sohbet yeniden gorunur */
-      out.push({ chatId: id, name: c.nick || id, avatar: c.avatar, isGroup: false, ts: last ? last.ts : (c.ts || 0),
-        preview: last ? previewOf(last) : "Yeni sohbet", unread: unread[id] || 0, online: online(id), status: c.status });
+      const _del = isDeletedId(id);
+      out.push({ chatId: id, name: _del ? "Silinen hesap" : (c.nick || id), avatar: _del ? "icons/deleted.png" : c.avatar, isGroup: false, ts: last ? last.ts : (c.ts || 0),
+        preview: last ? previewOf(last) : "Yeni sohbet", unread: unread[id] || 0, online: _del ? false : online(id), status: c.status });
+    });
+    /* Engellenen kişiler: "Blocked user" satırı olarak listede kalır */
+    Object.keys(blocked).forEach(id => {
+      const b = blocked[id] || {};
+      out.push({ chatId: id, name: "Blocked user", avatar: "", isGroup: false, ts: b.ts || 0,
+        preview: "Engellendi", unread: 0, online: false, status: "available", blocked: true });
     });
     /* Gruplar yalnızca Topluluklar sekmesinde görünür (Sohbetler listesine eklenmez). */
     // çevrimiçi kişiler her zaman en üstte; sonra son etkinliğe göre
@@ -1260,6 +1278,17 @@ window.__mkRec = window.__mkRec || function (stream) {
       const s = c.isGroup ? null : st(c.status);
       const _pst = (window.__p2pCloudState || {})[c.chatId] || (c.online ? "on" : "off");
       const _pcol = _pst === "busy" ? "#ef4444" : _pst === "bg" ? "#f59e0b" : _pst === "on" ? "#34d399" : "#6b7a93";
+      if (c.blocked) {
+        li.classList.add("chat-blocked");
+        li.innerHTML =
+          '<div class="avatar blk-av">' + blockedAvatarHTML() + "</div>" +
+          '<div class="body"><div class="top-line"><span class="name">Blocked user</span>' +
+          '<span class="time">' + (c.ts ? dayLabel(c.ts) : "") + "</span></div>" +
+          '<div class="top-line"><span class="preview">Engellendi</span></div></div>';
+        li.addEventListener("click", () => openBlockedProfile(c.chatId));
+        ul.appendChild(li);
+        return;
+      }
       li.innerHTML =
         '<div class="avatar">' + (c.avatar ? '<img src="' + esc(c.avatar) + '" alt="">' : '<div class="avatar-fallback">' + esc((c.name || "?").slice(0, 1).toUpperCase()) + "</div>") +
         (c.isGroup ? "" : '<i class="chat-dot" style="background:' + _pcol + '"></i>') + "</div>" +
@@ -1297,6 +1326,8 @@ window.__mkRec = window.__mkRec || function (stream) {
     return { name: __ad, avatar: c.avatar, isGroup: false, members: [cid], status: c.status, loc: c.loc, slogan: c.slogan };
   }
   function openChat(cid) {
+    if (blocked[cid]) { openBlockedProfile(cid); return; }
+    if (isDeletedId(cid)) { openDeletedProfile(); return; }
     try { if (String(cid||'').indexOf('g:')===0) ensureConnForGroup((groups[String(cid).slice(2)]||{}).members||[]); } catch (e) {}
     try { window.__p2pActiveChat = cid; var _aIds = [String(cid)]; try { var _ac = (typeof contacts === "object" && contacts && contacts[cid]) || {}; var _ak = ["profileId","profile_id","uid","peerUid","pid"]; for (var _ai=0;_ai<_ak.length;_ai++){ var _av=_ac[_ak[_ai]]; if(_av) _aIds.push(String(_av)); } } catch (e2) {} window.__p2pActiveChatIds = _aIds; } catch (e) {}
     S.activeChat = cid; S.replyTo = null; hideReply();
@@ -1446,6 +1477,7 @@ window.__mkRec = window.__mkRec || function (stream) {
       if (uuidMu(kaynak.sender_id) && aranan.indexOf(kaynak.sender_id) < 0) aranan.push(kaynak.sender_id);
       if (!aranan.length) return;
       Promise.resolve(CL.profilesByIds(aranan)).then(function (rows) {
+        try { if (window.P2PMask && (!rows || (Array.isArray(rows) && !rows.length))) window.P2PMask.markDeleted(aranan[0]); } catch (eD) {}
         var r = profilTek(rows, pid) || {};
         var cc = contacts[cid] || (contacts[cid] = { id: cid });
         var ad = r.full_name || r.nick || r.username || "";
@@ -2479,6 +2511,8 @@ window.__mkRec = window.__mkRec || function (stream) {
   /* ---------------- info / medya çekmecesi ---------------- */
   let mapInst = null, mapTarget = null;
   function openInfo(cid) {
+    if (blocked[cid]) { openBlockedProfile(cid); return; }
+    if (isDeletedId(cid)) { openDeletedProfile(); return; }
     const m = chatMeta(cid);
     $("infoTitle").textContent = m.isGroup ? "Grup Bilgisi" : "Kişi Bilgisi";
     const body = $("infoBody");
@@ -3712,7 +3746,7 @@ window.__mkRec = window.__mkRec || function (stream) {
     ul.innerHTML = "";
     ids.forEach(id => {
       const li = document.createElement("li");
-      li.innerHTML = "<span>" + esc(blocked[id].nick || id) + '</span><button class="btn ghost sm">' + T("unblock") + "</button>";
+      li.innerHTML = '<span>Blocked user</span><button class="btn ghost sm">' + T("unblock") + '</button>';
       li.querySelector("button").onclick = () => { delete blocked[id]; save("p2p_blocked", blocked); renderBlockedList(); renderAll(); };
       ul.appendChild(li);
     });
@@ -3765,11 +3799,57 @@ window.__mkRec = window.__mkRec || function (stream) {
     if (cid.indexOf("g:") === 0) return leaveGroup(cid);
     forgetEvents(cid,msgs[cid],true);
     const _bc = contacts[cid] || {};
-    blocked[cid] = { id: cid, nick: _bc.nick || cid, profileId: String(_bc.profileId || delAlias(cid) || "") };
+    const _pid = String(_bc.profileId || delAlias(cid) || "");
+    blocked[cid] = { id: cid, nick: _bc.nick || cid, profileId: _pid, ts: Date.now() };
     save("p2p_blocked", blocked);
     delete contacts[cid]; save("p2p_contacts", contacts);
+    /* Sohbet geçmişi silinir */
+    try { msgs[cid] = []; unread[cid] = 0; save("p2p_msgs", msgs); save("p2p_unread", unread); } catch (e) {}
+    /* Bulut verisi (mesajlar, arkadaşlık, medya) silinir */
+    try { if (window.P2PCloud && window.P2PCloud.deleteConversation && _pid) window.P2PCloud.deleteConversation(_pid).catch(function(){}); } catch (e) {}
     if (S.conns[cid]) { try { S.conns[cid].send({ t: "blocked" }); S.conns[cid].close(); } catch (e) {} delete S.conns[cid]; }
     closeChat(); toast(T("blocked"), "ok"); renderAll();
+  }
+  function blockedAvatarHTML() {
+    return '<span class="blk-b">B</span>' +
+      '<svg class="blk-ban" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#e11d2a"/>' +
+      '<rect x="4.5" y="10.6" width="15" height="2.8" rx="1.4" fill="#0b1220" transform="rotate(45 12 12)"/></svg>';
+  }
+  function openBlockedProfile(cid) {
+    $("infoTitle").textContent = "Profil";
+    $("infoBody").innerHTML =
+      '<div class="blkpf">' +
+        '<div class="blkpf-ban"><svg viewBox="0 0 120 120" aria-hidden="true">' +
+          '<circle cx="60" cy="60" r="54" fill="#2a3346"/>' +
+          '<circle cx="60" cy="60" r="54" fill="none" stroke="#e11d2a" stroke-width="12"/>' +
+          '<rect x="24" y="52" width="72" height="16" rx="6" fill="#e11d2a" transform="rotate(45 60 60)"/>' +
+        '</svg></div>' +
+        '<h3 class="blkpf-name">Blocked user</h3>' +
+        '<div class="blkpf-handle">@blocked</div>' +
+        '<div class="blkpf-card">' +
+          '<div class="blkpf-lock">\uD83D\uDD12</div>' +
+          '<div class="blkpf-t">Bu hesap engellendi</div>' +
+          '<div class="blkpf-sk"><i></i><span></span></div>' +
+          '<div class="blkpf-sk"><i></i><span></span></div>' +
+        '</div>' +
+      '</div>';
+    openModal("infoModal");
+  }
+  function openDeletedProfile() {
+    $("infoTitle").textContent = "Profil";
+    $("infoBody").innerHTML =
+      '<div class="blkpf">' +
+        '<div class="blkpf-ban"><img src="icons/deleted.png" alt="Silinen hesap" style="width:120px;height:120px;border-radius:50%;object-fit:cover;display:block"></div>' +
+        '<h3 class="blkpf-name">Silinen hesap</h3>' +
+        '<div class="blkpf-handle">@silinen</div>' +
+        '<div class="blkpf-card">' +
+          '<div class="blkpf-lock">\uD83D\uDD12</div>' +
+          '<div class="blkpf-t">Bu hesap silindi</div>' +
+          '<div class="blkpf-sk"><i></i><span></span></div>' +
+          '<div class="blkpf-sk"><i></i><span></span></div>' +
+        '</div>' +
+      '</div>';
+    openModal("infoModal");
   }
   let delTarget = null;
   function openDeleteContact(cid) {

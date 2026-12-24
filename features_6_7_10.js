@@ -953,6 +953,7 @@
     const avatarHTML = p => p.avatar ? '<img src="' + esc(p.avatar) + '" alt="">'
       : '<div class="avatar-fallback">' + esc(String(p.nick || "?").slice(0, 1).toUpperCase()) + "</div>";
     const byOf = (id, prof) => {
+      try { if (window.P2PMask) { var _mk = window.P2PMask.name(id, ""); if (_mk) return { nick: _mk, username: "", avatar: window.P2PMask.avatar(id, "") }; } } catch (eM) {}
       if (prof && (prof.nick || prof.full_name || prof.username || prof.avatar || prof.avatar_url))
         return { nick: prof.nick || prof.full_name || prof.username || String(id || "").slice(0, 10),
                  username: prof.username || "", avatar: prof.avatar_url || prof.avatar || "" };

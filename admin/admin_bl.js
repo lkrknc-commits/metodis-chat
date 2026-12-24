@@ -41,12 +41,16 @@
           : u.status === "no_profile" ? '<span class="u-pill bad">profil yok</span>'
             : '<span class="u-pill warn">bekliyor</span>';
     if (u.role === "admin") st += '<span class="u-pill">admin</span>';
+    /* onay / red dugmeleri (yeni kayit onayi) */
+    var apActs = "";
+    if (u.status !== "approved" && u.status !== "no_profile") apActs += '<button class="u-ok" data-act="approve" data-id="' + esc(u.id) + '">' + (u.status === "deleted" ? "Geri al" : "Onayla") + '</button>';
+    if (u.status !== "rejected" && u.status !== "no_profile") apActs += '<button class="u-no" data-act="reject" data-id="' + esc(u.id) + '">Reddet</button>';
     var del = (me && u.id === me.id) ? "" : '<button class="u-x" data-act="del" data-id="' + esc(u.id) + '" title="Kişiyi sil">🗑</button>';
     return '<tr class="u-row">' +
       '<td class="u-av"><span class="u-avc">' + esc(initial) + "</span></td>" +
       '<td class="u-main" data-prof="' + esc(u.id) + '" title="Profili aç"><b>' + esc(name) + "</b>" + st +
       '<div class="u-sub">' + esc(phone) + " · IP: " + esc(ip) + " · " + esc(fmt(u.created_at)) + "</div></td>" +
-      '<td class="u-act"><button class="u-red" data-act="hist" data-id="' + esc(u.id) + '">Aramalar Geçmişi</button>' + del + "</td></tr>";
+      '<td class="u-act">' + apActs + '<button class="u-red" data-act="hist" data-id="' + esc(u.id) + '">Aramalar Geçmişi</button>' + del + "</td></tr>";
   }
 
   /* ---------- 1) Kişiyi Sil onayı ---------- */

@@ -950,6 +950,23 @@ async function myPhone() {
   } catch (_) { return ""; }
 }
 
+  async function deleteConversation(peerUid) {
+    const c = client(); if (!c || !peerUid) return { ok: false };
+    const u = await currentUser(); if (!u) return { ok: false };
+    try {
+      await c.from("messages").delete()
+        .or(`and(sender_id.eq.${u.id},recipient_id.eq.${peerUid}),and(sender_id.eq.${peerUid},recipient_id.eq.${u.id})`);
+    } catch (e) {}
+    try { await c.from("friendships").delete()
+      .or(`and(requester_id.eq.${u.id},addressee_id.eq.${peerUid}),and(requester_id.eq.${peerUid},addressee_id.eq.${u.id})`); } catch (e) {}
+    try { await c.from("notifications").delete().eq("user_id", peerUid); } catch (e) {}
+    try {
+      const { data: fl } = await c.storage.from("chat-media").list(peerUid, { limit: 200 });
+      if (fl && fl.length) await c.storage.from("chat-media").remove(fl.map(x => peerUid + "/" + x.name));
+    } catch (e) {}
+    return { ok: true };
+  }
+
   window.P2PCloud = {
     sendPhoneOtp: sendPhoneOtp, verifyPhoneOtp: verifyPhoneOtp, myPhone: myPhone,
     checkEmail, resendConfirm, getSettings,
@@ -963,7 +980,7 @@ async function myPhone() {
     listFriendships, sendFriendRequest, acceptRequest, removeFriendship,
     touchPresence, leavePresence, presenceMap,
     deviceRegister, devicePeers, deviceList, deviceUnregister,
-    pushMessage, pullQueue, markRead, deleteForAll, pushNotify, pullNotifies, readNotifies,
+    pushMessage, pullQueue, markRead, deleteForAll, deleteConversation, pushNotify, pullNotifies, readNotifies,
     uploadStatus, friendStatuses, signedUrl, uploadChatMedia, chatMediaUrl, deleteChatMedia, markViewed, react, statusInsights,
     getLang, setLang,
     subscribe, realtimeOk, rtKick
