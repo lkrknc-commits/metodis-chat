@@ -112,10 +112,70 @@
       if (sub) sub.textContent = "Tekrar hoş geldiniz — şifrenizle giriş yapın";
     } catch (e) {}
   }
+  function p2pHideAuthPanes(keep) {
+    ["providerPane","emailPane","tgPane","pwdPane","forgotPane","newPassPane","phonePane","telPane","smsPane","completePane"].forEach(function (id) {
+      if (id === keep) return;
+      var e = document.getElementById(id); if (e) e.classList.add("hidden");
+    });
+  }
+  function ensureLoginEntry() {
+    try {
+      var pp = document.getElementById("providerPane"); if (!pp) return;
+      if (document.getElementById("p2pLoginEntry")) return;
+      var b = document.createElement("button");
+      b.id = "p2pLoginEntry"; b.type = "button"; b.className = "btn ghost block";
+      b.style.cssText = "margin-top:10px";
+      b.textContent = "Zaten üyeyim — Giriş Yap";
+      b.onclick = function () {
+        try {
+          if (typeof window.__p2pShowPwd === "function") window.__p2pShowPwd(true);
+          p2pHideAuthPanes("pwdPane");
+          var p = document.getElementById("pwdPane"); if (p) p.classList.remove("hidden");
+          var em = document.getElementById("pwdEmail"); if (em) { try { em.focus(); } catch (e) {} }
+        } catch (e) {}
+      };
+      pp.parentNode.insertBefore(b, pp.nextSibling);
+    } catch (e) {}
+  }
+  window.__p2pShowComplete = function (phone) {
+    try {
+      var ov = document.getElementById("authOverlay");
+      if (!ov) {
+        if (window.P2PCloud && window.P2PCloud.configured()) buildCloudOverlay();
+        ov = document.getElementById("authOverlay");
+      }
+      if (!ov) return false;
+      ov.classList.remove("hidden");
+      var cp = document.getElementById("completePane");
+      if (!cp) return false;
+      p2pHideAuthPanes("completePane"); cp.classList.remove("hidden");
+      if (phone) {
+        var ph = document.getElementById("cpPhone");
+        if (ph && !ph.value) { ph.value = phone; ph.readOnly = true; }
+      }
+      var nb = document.getElementById("p2pOtherMethod");
+      if (!nb) {
+        nb = document.createElement("button");
+        nb.id = "p2pOtherMethod"; nb.type = "button"; nb.className = "btn ghost block";
+        nb.style.cssText = "margin-top:8px";
+        nb.textContent = "Farklı bir giriş yöntemi seç";
+        nb.onclick = function () {
+          try {
+            cp.classList.add("hidden");
+            var pp = document.getElementById("providerPane");
+            if (pp) pp.classList.remove("hidden");
+          } catch (e) {}
+        };
+        cp.appendChild(nb);
+      }
+      return true;
+    } catch (e) { return false; }
+  };
   function showOverlay() {
     if (window.P2PCloud && window.P2PCloud.configured()) { buildCloudOverlay(); }
     else { buildLocalOverlay(); setMode("register"); }
     const o = $("authOverlay"); if (o) o.classList.remove("hidden");
+    try { ensureLoginEntry(); } catch (e) {}
     if (typeof window.__p2pSimpleLogin === "function") window.__p2pSimpleLogin();
     returningUserPane();
   }
@@ -534,6 +594,7 @@
         ["providerPane", "emailPane", "tgPane"].forEach(x => $(x) && $(x).classList.add("hidden"));
         $("completePane").classList.remove("hidden");
         if (cp && cp.full_name) $("cpName").value = cp.full_name;
+        try { if (cp && cp.phone) { var _cph = $("cpPhone"); if (_cph && !_cph.value) { _cph.value = cp.phone; _cph.readOnly = true; } } } catch (e) {}
         $("cpUser").focus();
         if (!document.getElementById("cpSkip")) {
           const sk = document.createElement("button");
@@ -1035,6 +1096,7 @@
     if (on) b.removeAttribute("aria-hidden"); else b.setAttribute("aria-hidden", "true");
   }
   function apply(m) {
+    try { ensureLoginEntry(); } catch (e) {}
     setBtn("btnGoogle", m.google);
     ["btnPhone","btnSms","phoneBtn","smsBtn","btnTelefon","btnTelefonSms"].forEach(function (id) { setBtn(id, m.phone); });
     setBtn("btnLinkedin", m.linkedin);

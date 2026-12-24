@@ -467,6 +467,7 @@
     var n = 0, done = false;
     function fill() {
       try {
+        if (phone && typeof window.__p2pShowComplete === "function" && window.__p2pShowComplete(phone)) return;
         if (typeof window.__p2pShowPwd === "function") window.__p2pShowPwd(false);
         ["pwdPhone", "cpPhone", "regPhone", "onboardPhone"].forEach(function (id) {
           var el = $(id);
