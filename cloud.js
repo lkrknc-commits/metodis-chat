@@ -697,13 +697,67 @@
   /* ---------------- OAuth / OTP / Telegram ---------------- */
   async function signInWithOAuth(provider) {
     const cl = client(); if (!cl) throw new Error("Bulut yapılandırılmadı");
+    const native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    const redirectTo = native ? "metodischat://auth" : (location.origin + location.pathname);
     const { data, error } = await cl.auth.signInWithOAuth({
       provider,
-      options: { redirectTo: location.origin + location.pathname, skipBrowserRedirect: true }
+      options: { redirectTo: redirectTo, skipBrowserRedirect: true }
     });
     if (error) throw error;
-    if (data && data.url) { location.href = data.url; return { redirected: true }; }
+    if (data && data.url) {
+      if (native) {
+        // Google WebView'i engeller: Chrome'da ac. Donuste metodischat://auth uygulamayi acar.
+        try {
+          const u = data.url.replace(/^https?:\/\//, "");
+          location.href = "intent://" + u + "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" + encodeURIComponent(data.url) + ";end";
+          return { redirected: true, external: true };
+        } catch (e) {}
+      }
+      location.href = data.url; return { redirected: true };
+    }
     return { redirected: false };
+  }
+
+  /* -------- Derin baglanti: metodischat://auth?code=... (Chrome'dan donus) -------- */
+  async function handleDeepLink(url) {
+    const cl = client();
+    if (!cl || !url) return { handled: false };
+    let s = String(url || "");
+    if (!/^metodischat:\/\//i.test(s)) return { handled: false };
+    s = s.replace(/^metodischat:\/\//i, "https://deep.local/");
+    const q = {}, h = {};
+    try {
+      const u = new URL(s);
+      u.searchParams.forEach((v, k) => { q[k] = v; });
+      const hh = u.hash.replace(/^#/, "");
+      if (hh) new URLSearchParams(hh).forEach((v, k) => { h[k] = v; });
+    } catch (e) {}
+    const err = q.error_description || h.error_description || q.error || h.error;
+    if (err) return { handled: true, error: String(err).replace(/\+/g, " ") };
+    let session = null;
+    if (q.code) {
+      try {
+        const { data, error } = await cl.auth.exchangeCodeForSession(String(q.code));
+        if (error) {
+          const m = error.message || "exchange_failed";
+          if (/already|verifier|auth code/i.test(m)) {
+            const { data: gs } = await cl.auth.getSession();
+            session = gs ? gs.session : null;
+          }
+          if (!session) return { handled: true, error: m };
+        } else session = data ? data.session : null;
+      } catch (e) {}
+    }
+    if (!session && h.access_token) {
+      try {
+        const { data, error } = await cl.auth.setSession({ access_token: h.access_token, refresh_token: h.refresh_token || "" });
+        if (!error) session = data ? data.session : null;
+      } catch (e) {}
+    }
+    if (!session) {
+      try { const { data: gs } = await cl.auth.getSession(); session = gs ? gs.session : null; } catch (e) {}
+    }
+    return { handled: true, session: session || null };
   }
   /* ============ E-POSTA BEKCISI (kod yolu kaldirildi) ============
      email-otp fonksiyonu artik oturum ACMAZ; yalnizca adresin
@@ -854,7 +908,7 @@ async function myPhone() {
     configured, ready, client,
     currentUser, signUp, signIn, signOut, myProfile, sendComplaint, myComplaints,
     search, matchContacts, profilesByIds,
-    signInWithOAuth, signInEmailOtp, sendEmailOtp, verifyEmailOtp, telegramVerify, telegramBotName,
+    signInWithOAuth, handleDeepLink, signInEmailOtp, sendEmailOtp, verifyEmailOtp, telegramVerify, telegramBotName,
     handleRedirect, hasAuthRedirect, cleanAuthUrl, isRecovery,
     resetPassword, updatePassword,
     completeProfile, needsProfile,

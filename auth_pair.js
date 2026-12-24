@@ -850,6 +850,7 @@
   }
 
   async function boot() {
+    try { if (window.__p2pDeepLinkWait) await window.__p2pDeepLinkWait; } catch (e) {}
     // --- ŞİFRE SIFIRLAMA DÖNÜŞÜ (PASSWORD_RECOVERY / #type=recovery) ---
     if (window.P2PCloud && window.P2PCloud.isRecovery && window.P2PCloud.isRecovery()) {
       showAuthBusy("Şifre sıfırlama bağlantısı doğrulanıyor…");
@@ -1052,6 +1053,53 @@
     } catch (e) {}
     fin();
   }
+  /* ---------- Derin baglanti: Chrome'dan donus (metodischat://auth?code=...) ---------- */
+  function initDeepLink() {
+    var P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.DeepLink;
+    if (!P) return;
+    var busy = false;
+    async function onUrl(u) {
+      if (!u || busy) return;
+      busy = true;
+      try {
+        showAuthBusy("Giriş tamamlanıyor…");
+        try { await window.P2PCloud.ready(); } catch (e) {}
+        var r = null;
+        try { r = await window.P2PCloud.handleDeepLink(u); }
+        catch (e) { r = { handled: true, error: (e && e.message) || "Giriş tamamlanamadı" }; }
+        hideAuthBusy();
+        if (!r || !r.handled) return;
+        if (r.error) { showOverlay(); authWarn(oauthTr(r.error)); return; }
+        if (r.session) {
+          try {
+            var cp0 = await window.P2PCloud.myProfile();
+            if (window.P2PCloud.needsProfile(cp0)) {
+              buildCloudOverlay();
+              ["providerPane", "emailPane", "tgPane", "pwdPane"].forEach(function (x) { var el = $(x); if (el) el.classList.add("hidden"); });
+              var cpp = $("completePane"); if (cpp) cpp.classList.remove("hidden");
+              try { if (cp0 && cp0.phone) { var ph = $("cpPhone"); if (ph && !ph.value) { ph.value = cp0.phone; ph.readOnly = true; } } } catch (e) {}
+              return;
+            }
+            persistCloudProfile(cp0);
+          } catch (e) {}
+          finishAuth("Giriş başarılı"); return;
+        }
+        showOverlay();
+        authWarn("Oturum alınamadı. Lütfen tekrar giriş yapın.");
+      } finally { busy = false; }
+    }
+    try { P.addListener("url", function (ev) { try { onUrl(ev && ev.url); } catch (e) {} }); } catch (e) {}
+    try {
+      if (P.getLaunchUrl) {
+        window.__p2pDeepLinkWait = Promise.resolve(P.getLaunchUrl()).then(function (r) {
+          if (r && r.url) return onUrl(r.url);
+          return null;
+        }).catch(function () { return null; });
+      }
+    } catch (e) {}
+  }
+  try { initDeepLink(); } catch (e) {}
+
   window.P2PAuth = { boot, privacyInstall, cloudProfileToLocal, currentAccount, accountKey, findAccount, signOut: signOutAll };
   window.P2PWeb = { openPairing, pairIdFromCode, makeCode, webUrl, desktopListen };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);

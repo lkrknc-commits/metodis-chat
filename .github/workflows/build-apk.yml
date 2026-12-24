@@ -1120,6 +1120,93 @@ jobs:
           print("Downloader:", (base / "DownloaderPlugin.java").exists(), "| MainActivity:", "DownloaderPlugin" in ma.read_text(encoding="utf-8") if ma.exists() else False, "| izin:", "WRITE_EXTERNAL_STORAGE" in m)
           PY
 
+      - name: OAuth derin baglanti (metodischat://) ekle
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          base = pathlib.Path("apk-hazir/android/app/src/main/java/com/metodis/chat")
+          base.mkdir(parents=True, exist_ok=True)
+          plugin = r"""
+          package com.metodis.chat;
+
+          import android.content.Intent;
+          import android.net.Uri;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+
+          @CapacitorPlugin(name = "DeepLink")
+          public class DeepLinkPlugin extends Plugin {
+              private String pending = null;
+
+              @Override
+              public void load() {
+                  try {
+                      Intent it = getActivity().getIntent();
+                      Uri d = it != null ? it.getData() : null;
+                      if (d != null && "metodischat".equals(d.getScheme())) pending = d.toString();
+                  } catch (Exception e) {}
+              }
+
+              @Override
+              protected void handleOnNewIntent(Intent intent) {
+                  super.handleOnNewIntent(intent);
+                  try {
+                      Uri d = intent != null ? intent.getData() : null;
+                      if (d != null && "metodischat".equals(d.getScheme())) {
+                          pending = d.toString();
+                          JSObject o = new JSObject();
+                          o.put("url", d.toString());
+                          notifyListeners("url", o, true);
+                      }
+                  } catch (Exception e) {}
+              }
+
+              @PluginMethod
+              public void getLaunchUrl(PluginCall call) {
+                  JSObject o = new JSObject();
+                  if (pending != null) { o.put("url", pending); pending = null; }
+                  call.resolve(o);
+              }
+          }
+          """
+          (base / "DeepLinkPlugin.java").write_text(plugin, encoding="utf-8")
+          ma = base / "MainActivity.java"
+          if ma.exists():
+              x = ma.read_text(encoding="utf-8")
+              if "DeepLinkPlugin" not in x:
+                  if "registerPlugin(SpeechCaptionsPlugin.class);" in x:
+                      x = x.replace("registerPlugin(SpeechCaptionsPlugin.class);", "registerPlugin(SpeechCaptionsPlugin.class);\n        registerPlugin(DeepLinkPlugin.class);", 1)
+                  else:
+                      x = x.replace("super.onCreate(savedInstanceState);", "registerPlugin(DeepLinkPlugin.class);\n        super.onCreate(savedInstanceState);", 1)
+                  ma.write_text(x, encoding="utf-8")
+          else:
+              ma.write_text("package com.metodis.chat;\n\nimport android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;\n\npublic class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(DeepLinkPlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n}\n", encoding="utf-8")
+          mp = pathlib.Path("apk-hazir/android/app/src/main/AndroidManifest.xml")
+          m = mp.read_text(encoding="utf-8")
+          if 'android:scheme="metodischat"' not in m:
+              blocks = list(re.finditer(r"<activity\b[^>]*>(?:(?!</activity>).)*?</activity>", m, flags=re.S))
+              done = False
+              for mt in reversed(blocks):
+                  blk = mt.group(0)
+                  if "android.intent.action.MAIN" in blk:
+                      ins = ('\n            <intent-filter>\n'
+                             '                <action android:name="android.intent.action.VIEW" />\n'
+                             '                <category android:name="android.intent.category.DEFAULT" />\n'
+                             '                <category android:name="android.intent.category.BROWSABLE" />\n'
+                             '                <data android:scheme="metodischat" android:host="auth" />\n'
+                             '            </intent-filter>\n        ')
+                      nb = blk.replace("</activity>", ins + "</activity>", 1)
+                      m = m[:mt.start()] + nb + m[mt.end():]
+                      done = True
+                      break
+              if done:
+                  mp.write_text(m, encoding="utf-8")
+          print("DeepLink:", (base / "DeepLinkPlugin.java").exists(), "| MainActivity:", "DeepLinkPlugin" in ma.read_text(encoding="utf-8") if ma.exists() else False, "| scheme:", 'android:scheme="metodischat"' in mp.read_text(encoding="utf-8"))
+          PY
+
       - name: APK derle
         working-directory: apk-hazir/android
         run: ./gradlew assembleRelease --no-daemon --stacktrace
