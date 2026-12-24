@@ -580,6 +580,26 @@
     catch (e) { cErr("Bu sağlayıcı yapılandırılmamış: " + (e.message || e)); }
   }
 
+  /* Hesap kimligi degistiyse (silinip yeniden kayit olan kisi / baska hesap) eski hesabin
+     cihazda kalan sohbet, medya, rehber ve durum kayitlarini sil. Dil/tema/PIN korunur. */
+  function wipeOldAccountLocal() {
+    try {
+      var del = [];
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (!k) continue;
+        if (!/^p2p_/i.test(k)) continue;
+        if (/lang|theme|p2p_last_email|pin|lock/i.test(k)) continue;
+        if (k === "p2p_profile_v2") continue;
+        del.push(k);
+      }
+      for (var j = 0; j < del.length; j++) { try { localStorage.removeItem(del[j]); } catch (e) {} }
+    } catch (e) {}
+    try { indexedDB.deleteDatabase("p2p_files_v1"); } catch (e) {}
+    try { indexedDB.deleteDatabase("p2p_media_v1"); } catch (e) {}
+    try { indexedDB.deleteDatabase("p2p_files"); } catch (e) {}
+  }
+
   function persistCloudProfile(cp) {
     const prof = cp ? cloudProfileToLocal(cp) : null;
     if (!prof) return;
@@ -935,6 +955,7 @@
         }
         const local = LS.get(PROF_KEY, null);
         if (!local || local.id !== cp.id || !local.username) {
+          if (local && local.id && local.id !== cp.id) wipeOldAccountLocal();
           persistCloudProfile(cp);
           if (!sessionStorage.getItem("p2p_boot_once")) {
             sessionStorage.setItem("p2p_boot_once", "1");

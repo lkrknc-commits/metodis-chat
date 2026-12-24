@@ -41,16 +41,12 @@
           : u.status === "no_profile" ? '<span class="u-pill bad">profil yok</span>'
             : '<span class="u-pill warn">bekliyor</span>';
     if (u.role === "admin") st += '<span class="u-pill">admin</span>';
-    /* onay / red dugmeleri (yeni kayit onayi) */
-    var apActs = "";
-    if (u.status !== "approved" && u.status !== "no_profile") apActs += '<button class="u-ok" data-act="approve" data-id="' + esc(u.id) + '">' + (u.status === "deleted" ? "Geri al" : "Onayla") + '</button>';
-    if (u.status !== "rejected" && u.status !== "no_profile") apActs += '<button class="u-no" data-act="reject" data-id="' + esc(u.id) + '">Reddet</button>';
     var del = (me && u.id === me.id) ? "" : '<button class="u-x" data-act="del" data-id="' + esc(u.id) + '" title="Kişiyi sil">🗑</button>';
     return '<tr class="u-row">' +
       '<td class="u-av"><span class="u-avc">' + esc(initial) + "</span></td>" +
       '<td class="u-main" data-prof="' + esc(u.id) + '" title="Profili aç"><b>' + esc(name) + "</b>" + st +
       '<div class="u-sub">' + esc(phone) + " · IP: " + esc(ip) + " · " + esc(fmt(u.created_at)) + "</div></td>" +
-      '<td class="u-act">' + apActs + '<button class="u-red" data-act="hist" data-id="' + esc(u.id) + '">Aramalar Geçmişi</button>' + del + "</td></tr>";
+      '<td class="u-act"><button class="u-red" data-act="hist" data-id="' + esc(u.id) + '">Aramalar Geçmişi</button>' + del + "</td></tr>";
   }
 
   /* ---------- 1) Kişiyi Sil onayı ---------- */
@@ -78,19 +74,24 @@
   function askBlacklist(id, u) {
     var name = (u && (u.full_name || u.username)) || "—";
     var m = modal('<button class="bl-x" data-b="no">✕</button><h3>Kara Listeye Ekle</h3>' +
-      '<p class="bl-txt">Kullanıcı silindi. Bu kişiyi kara listeye eklemek ister misiniz? Eğer eklerseniz bu numara ve IP ile tekrar kayıt yapılamaz.</p>' +
+      '<p class="bl-txt">Kullanıcı silindi. Bu kişiyi kara listeye eklemek ister misiniz? Eğer eklerseniz bu numara, e-posta ve IP ile kayıt yapılamaz.</p>' +
       '<div class="bl-btns"><button class="bl-ghost" data-b="no">Hayır</button><button class="bl-red" data-b="yes">Evet, Kara Listeye Ekle</button></div>');
     m.querySelectorAll('[data-b="no"]').forEach(function (b) { b.onclick = function () { m.remove(); }; });
     var yes = m.querySelector('[data-b="yes"]');
     yes.onclick = async function () {
       yes.disabled = true; yes.textContent = "Ekleniyor…";
       var c = sb();
-      var phone = "", ip = "";
-      try { var pr = await c.rpc("admin_get_phone", { p_id: id }); if (!pr.error && pr.data) phone = String(pr.data); } catch (e) {}
-      try { var ir = await c.rpc("admin_get_ip", { p_id: id }); if (!ir.error && ir.data) ip = String(ir.data); } catch (e) {}
+      var phone = "", ip = "", email = (u && u.email) || "", nm = name;
+      try {
+        var dr = await c.rpc("admin_deleted_info", { p_id: id });
+        var dd = (!dr.error && dr.data) ? (Array.isArray(dr.data) ? dr.data[0] : dr.data) : null;
+        if (dd) { phone = dd.phone || phone; ip = dd.ip || ip; email = dd.email || email; nm = dd.name || nm; }
+      } catch (e) {}
+      if (!phone) { try { var pr = await c.rpc("admin_get_phone", { p_id: id }); if (!pr.error && pr.data) phone = String(pr.data); } catch (e) {} }
+      if (!ip) { try { var ir = await c.rpc("admin_get_ip", { p_id: id }); if (!ir.error && ir.data) ip = String(ir.data); } catch (e) {} }
       if (!phone && u) phone = u.phone_masked || "";
       if (!ip && u) ip = u.signup_ip || u.ip || "";
-      var r = await c.rpc("admin_block_user", { p_id: id, p_phone: phone, p_ip: ip, p_name: name });
+      var r = await c.rpc("admin_block_user", { p_id: id, p_phone: phone, p_ip: ip, p_name: nm, p_email: email });
       if (r.error) { yes.disabled = false; yes.textContent = "Evet, Kara Listeye Ekle"; miniToast("Kara listeye eklenemedi: " + (r.error.message || r.error.code) + " (SQL çalıştı mı?)", true); return; }
       m.remove(); miniToast("Kara listeye eklendi: " + name);
       refreshBadges(); showBlacklist();
@@ -111,7 +112,7 @@
       return '<div class="bl-row' + (x.reblocked ? " reblock" : "") + '" data-bl="' + esc(x.id) + '">' +
         '<span class="u-avc">' + esc(ini) + "</span>" +
         '<div class="bl-info"><b>' + esc(name) + "</b>" +
-        '<div class="u-sub">' + esc(x.phone || "—") + " · IP: " + esc(x.ip || "—") + " · " + esc(fmt(x.created_at)) + "</div></div>" +
+        '<div class="u-sub">' + esc(x.phone || "—") + " · IP: " + esc(x.ip || "—") + (x.email ? " · " + esc(x.email) : "") + " · " + esc(fmt(x.created_at)) + "</div></div>" +
         '<button class="u-red" data-unb="' + esc(x.id) + '">Unblockeds</button></div>';
     }).join("");
     box.querySelectorAll("[data-unb]").forEach(function (b) {
@@ -142,7 +143,7 @@
       return '<div class="bl-row' + cls + '" data-uid="' + esc(x.id) + '">' + ctl +
         '<span class="u-avc">' + esc(ini) + "</span>" +
         '<div class="bl-info"><b>' + esc(name) + (x.reblocked && !done ? " · daha önce kayıtlı" : "") + "</b>" +
-        '<div class="u-sub">' + esc(x.phone || "—") + " · IP: " + esc(x.ip || "—") + " · " + esc(fmt(x.unblocked_at)) + "</div></div>" +
+        '<div class="u-sub">' + esc(x.phone || "—") + " · IP: " + esc(x.ip || "—") + (x.email ? " · " + esc(x.email) : "") + " · " + esc(fmt(x.unblocked_at)) + "</div></div>" +
         (done ? "" : '<button class="u-red" data-ack1="' + esc(x.id) + '">Onayla</button>') + "</div>";
     }).join("");
     var btn = $("unbApprove");

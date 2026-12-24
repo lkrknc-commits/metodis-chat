@@ -8,8 +8,25 @@
   var ANON = CFG.anonKey || "";
   var DB = "p2p_phone_db", ST = "kv";
 
-  /* MODUL 4: normal kullanicilar icin onay kapisi kapali */
-  window.__p2pNeedsApproval = function () { return false; };
+  /* ONAY KAPISI: Admin panelindeki "Yeni kayitlar icin admin onayi gerekli" ayari ACIK ise
+     (varsayilan) yeni kayitlar admin onaylamadan uygulamayi kullanamaz. Ayar KAPALI ise
+     (p2p_require_approval -> false) kayit otomatik onaylanir ve kapi uygulanmaz. */
+  window.__p2pRequireApproval = true;
+  window.__p2pNeedsApproval = function () { return window.__p2pRequireApproval !== false; };
+  (function () {
+    function pull() {
+      try {
+        var c = (window.P2PCloud && window.P2PCloud.client) ? window.P2PCloud.client() : null;
+        if (!c || !c.rpc) return;
+        Promise.resolve(c.rpc("p2p_require_approval")).then(function (r) {
+          if (r && !r.error && typeof r.data === "boolean") window.__p2pRequireApproval = r.data;
+        }).catch(function () {});
+      } catch (e) {}
+    }
+    setTimeout(pull, 600);
+    setInterval(pull, 10000);
+    try { document.addEventListener("visibilitychange", function () { if (!document.hidden) pull(); }); } catch (e) {}
+  })();
 
   function openDb() {
     return new Promise(function (res) {
