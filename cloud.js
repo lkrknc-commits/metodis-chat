@@ -375,11 +375,20 @@
 
   /* ---------------- mesaj kuyruğu ---------------- */
   /* ---------------- varlik (online/offline) ---------------- */
-    async function touchPresence() {
+    async function touchPresence(state) {
       const c = client(); if (!c) return;
       const u = await currentUser(); if (!u) return;
       const now = new Date().toISOString();
-      try { await c.from("profiles").update({ is_online: true, last_seen: now }).eq("id", u.id); } catch (e) {}
+      const stt = (state === "bg" || state === "busy" || state === "off") ? state : "on";
+      const online = stt !== "off";
+      const av = stt === "busy" ? "occupied" : "available";
+      const bg = stt === "bg";
+      /* avail/bg sutunlari varsa yaz (yoksa sessizce eski yola dus) */
+      try {
+        const r = await c.from("profiles").update({ is_online: online, last_seen: now, avail: av, bg: bg }).eq("id", u.id);
+        if (!r || !r.error) return;
+      } catch (e) {}
+      try { await c.from("profiles").update({ is_online: online, last_seen: now }).eq("id", u.id); } catch (e) {}
     }
     async function leavePresence() {
       const c = client(); if (!c) return;
@@ -443,13 +452,31 @@
     async function presenceMap(ids) {
       const c = client(); if (!c) return {};
       if (!ids || !ids.length) return {};
-      const { data, error } = await c.from("profiles").select("id,is_online,last_seen").in("id", ids);
-      if (error) return {};
-      const map = {};
-      (data || []).forEach(p => {
+      let rows = null;
+      try {
+        const r = await c.from("profiles").select("id,is_online,last_seen,avail,bg").in("id", ids);
+        if (!r.error) rows = r.data || [];
+        else {
+          const r2 = await c.from("profiles").select("id,is_online,last_seen").in("id", ids);
+          if (r2.error) return {};
+          rows = r2.data || [];
+        }
+      } catch (e) { return {}; }
+      const map = {}, stMap = {}, now = Date.now();
+      (rows || []).forEach(p => {
         const seen = p.last_seen ? new Date(p.last_seen).getTime() : 0;
-        map[p.id] = !!p.is_online || (Date.now() - seen < 90000);
+        const age = seen ? (now - seen) : 1e12;
+        const fresh = age < 120000;              /* 25 sn kalp atisi + pay */
+        const bg = !!p.bg;
+        let st = "off";
+        if (p.is_online !== false) {
+          if (fresh) st = bg ? "bg" : ((p.avail === "dnd" || p.avail === "occupied" || p.avail === "busy") ? "busy" : "on");
+          else if (bg && age < 600000) st = "bg"; /* arka planda zamanlayici kisitli olabilir */
+        }
+        stMap[p.id] = st;
+        map[p.id] = st !== "off";
       });
+      try { window.__p2pCloudState = stMap; } catch (e) {}
       return map;
     }
 

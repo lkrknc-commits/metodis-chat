@@ -1258,9 +1258,11 @@ window.__mkRec = window.__mkRec || function (stream) {
       li.className = "chat-item" + (S.activeChat === c.chatId ? " active" : "");
       li.dataset.cid = c.chatId;
       const s = c.isGroup ? null : st(c.status);
+      const _pst = (window.__p2pCloudState || {})[c.chatId] || (c.online ? "on" : "off");
+      const _pcol = _pst === "busy" ? "#ef4444" : _pst === "bg" ? "#f59e0b" : _pst === "on" ? "#34d399" : "#6b7a93";
       li.innerHTML =
         '<div class="avatar">' + (c.avatar ? '<img src="' + esc(c.avatar) + '" alt="">' : '<div class="avatar-fallback">' + esc((c.name || "?").slice(0, 1).toUpperCase()) + "</div>") +
-        (c.isGroup ? "" : '<i class="chat-dot" style="background:' + (c.online ? "#34d399" : "#6b7a93") + '"></i>') + "</div>" +
+        (c.isGroup ? "" : '<i class="chat-dot" style="background:' + _pcol + '"></i>') + "</div>" +
         '<div class="body"><div class="top-line"><span class="name">' + esc(c.name) + (c.isGroup ? " 👥" : "") + "</span>" +
         '<span class="time">' + (c.ts ? dayLabel(c.ts) : "") + "</span></div>" +
         '<div class="top-line"><span class="preview">' + esc(c.preview) + "</span>" +
@@ -1847,14 +1849,17 @@ window.__mkRec = window.__mkRec || function (stream) {
     if (m.isGroup) {
       sub = m.members.length + " üye · " + m.members.filter(online).length + " çevrimiçi";
     } else {
-      sub = '<span class="' + (online(cid) ? "online" : "") + '">' + (online(cid) ? "● çevrimiçi" : "○ " + T("offline")) + "</span>";
+      var _pstt = (window.__p2pCloudState || {})[cid];
+      if (!_pstt) _pstt = online(cid) ? "on" : "off";
+      var _ptxt = _pstt === "busy" ? "Meşgul" : _pstt === "bg" ? "Beklemede" : _pstt === "on" ? "Müsait" : "Çevrimdışı";
+      sub = '<span class="' + (_pstt !== "off" ? "online" : "") + '">' + (_pstt !== "off" ? "● " : "○ ") + _ptxt + "</span>";
       if (m.slogan) sub += ' · <i style="opacity:.75">' + esc(m.slogan) + "</i>";
     }
     $("chatSub").innerHTML = sub;
     const dot = $("chatStatusDot");
     if (dot) {
       dot.style.background = m.isGroup ? (m.members.some(online) ? "#34d399" : "#6b7a93")
-        : (!online(cid) ? "#6b7a93" : (m.loc && Date.now() - (m.loc.ts || 0) < 90000 ? "#34d399" : sm.dot));
+        : (_pstt === "busy" ? "#ef4444" : _pstt === "bg" ? "#f59e0b" : _pstt === "on" ? "#34d399" : "#6b7a93");
       dot.style.display = "block";
     }
     $("chatAvatarBtn").onclick = () => m.isGroup ? renderGroupMgr(cid) : openInfo(cid);
@@ -4337,8 +4342,11 @@ window.__mkRec = window.__mkRec || function (stream) {
     try { window.__p2pPullNotif = pullNotif; } catch (e) {}
     try { window.__p2pPullQueue = pull; } catch (e) {}
     /* --- varlik (presence): kendim online, arkadaslarin durumunu cek --- */
+    const myStateNow = function () { try { var a = window.__p2pAutoState ? window.__p2pAutoState() : null; var lb = a && a.label ? a.label : ""; if (lb === "Meşgul") return "busy"; if (lb === "Beklemede") return "bg"; if (lb === "Çevrimdışı") return "off"; } catch (e) {} return "on"; };
+    let _lastStateSent = "";
     const beat = async () => {
-      try { if (window.P2PCloud.touchPresence) await window.P2PCloud.touchPresence(); } catch (e) {}
+      const _stt = myStateNow(); _lastStateSent = _stt;
+      try { if (window.P2PCloud.touchPresence) await window.P2PCloud.touchPresence(_stt); } catch (e) {}
       try {
         const ids = Object.keys(contacts || {}).filter(x => x.indexOf("g:") !== 0);
         if (ids.length && window.P2PCloud.presenceMap) {
@@ -4350,6 +4358,8 @@ window.__mkRec = window.__mkRec || function (stream) {
     };
     beat();
     setInterval(beat, 25000);
+    setInterval(function () { try { var s = myStateNow(); if (s !== _lastStateSent) { _lastStateSent = s; if (window.P2PCloud && window.P2PCloud.touchPresence) window.P2PCloud.touchPresence(s); } } catch (e) {} }, 4000);
+    try { window.addEventListener("pagehide", function () { try { if (window.P2PCloud && window.P2PCloud.touchPresence) window.P2PCloud.touchPresence("off"); } catch (e) {} }); } catch (e) {}
     document.addEventListener("visibilitychange", () => { if (!document.hidden) { try { if (window.P2PCloud.rtKick) window.P2PCloud.rtKick(); } catch (e) {} pull(); pullNotif(); beat(); } });
     window.addEventListener("online", () => { try { if (window.P2PCloud.rtKick) window.P2PCloud.rtKick(); } catch (e) {} pull(); });
     try {

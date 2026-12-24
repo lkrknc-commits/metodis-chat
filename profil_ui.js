@@ -668,6 +668,7 @@
   var sentKey = "";
   function pushAvail(force) {
     var s = myStatus(), bg = isBg(), key = s + "|" + bg;
+    try { if (window.__p2pAutoState && window.__p2pAutoState().label === "Meşgul") { s = "dnd"; bg = false; key = s + "|" + bg; } } catch (e) {}
     if (!force && key === sentKey) return;
     sentKey = key;
     rpc("p2p_set_avail", { p_avail: s, p_bg: bg });
@@ -679,11 +680,15 @@
     var p = peerCache[id];
     if (!p) return null;
     var seen = p.last_seen ? new Date(p.last_seen).getTime() : 0;
-    var online = !!p.is_online || (Date.now() - seen < OFF_MS);
-    if (!online) return C.off;
-    if (p.avail === "dnd") return C.dnd;
-    if (p.bg) return C.bg;
-    return C[p.avail] || C.available;
+    var age = seen ? (Date.now() - seen) : 1e12;
+    if (p.is_online === false) return C.off;
+    if (age < 120000) {
+      if (p.bg) return C.bg;
+      if (p.avail === "dnd" || p.avail === "occupied" || p.avail === "busy") return C.dnd;
+      return C.available;
+    }
+    if (p.bg && age < 600000) return C.bg;
+    return C.off;
   }
   function paintPeers() {
     try {

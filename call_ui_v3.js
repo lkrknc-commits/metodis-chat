@@ -292,6 +292,7 @@
     if (tt) { var st = $("cv3Strip"); if (st && !st.__n) { var t2 = (tt.textContent || "").trim(); if (t2) { st.innerHTML = stripHTML([t2, "Siz"]); st.__n = 1; } } }
     markCC();
   }
+  try { css(); } catch (e) {}
   setInterval(scan, 700);
   try { new MutationObserver(function () { setTimeout(scan, 60); }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] }); } catch (e) {}
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", scan); else scan();
