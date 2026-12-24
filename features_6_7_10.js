@@ -419,7 +419,7 @@
         if (typeof window.__p2pBroadcastStatus === "function") window.__p2pBroadcastStatus(rec);
         // BULUT: 24 saat herkese açık (gönderici çevrimdışı olsa da izlenir)
         if (window.P2PCloud && window.P2PCloud.configured()) {
-          window.P2PCloud.uploadStatus({ blob: f, type: rec.kind, durationSec: rec.durationSec || 0, musicUrl: rec.musicUrl || "", caption: "" })
+          window.P2PCloud.uploadStatus({ id: rec.id, blob: f, type: rec.kind, durationSec: rec.durationSec || 0, musicUrl: rec.musicUrl || "", caption: "" })
             .catch(e => toastMsg("Durum buluta yüklenemedi: " + (e.message || e), "err"));
         }
       }
@@ -473,7 +473,7 @@
     await dbPut(rec);
     if (typeof window.__p2pBroadcastStatus === "function") window.__p2pBroadcastStatus(rec);
     if (window.P2PCloud && window.P2PCloud.configured()) {
-      window.P2PCloud.uploadStatus({ blob: f, type: "image", durationSec: 0, musicUrl: "", caption: "" })
+      window.P2PCloud.uploadStatus({ id: rec.id, blob: f, type: "image", durationSec: 0, musicUrl: "", caption: "" })
         .catch(e => toastMsg("Durum buluta yüklenemedi: " + (e.message || e), "err"));
     }
     toastMsg("Durum eklendi", "ok");
@@ -665,7 +665,7 @@
         if (!x || !x.id || fetchedIds[x.id]) return;
         if (!(window.P2PCloud && window.P2PCloud.statusInsights)) return;
         fetchedIds[x.id] = 1;
-        window.P2PCloud.statusInsights(x.id).then(function (s2) {
+        window.P2PCloud.statusInsights(x.id, x.ts).then(function (s2) {
           if (!s2) return;
           var vmap = {};
           (x.views || []).forEach(function (v) { if (v && v.by) vmap[v.by] = v; });
@@ -986,7 +986,7 @@
     (async () => {
       try {
         if (!(window.P2PCloud && window.P2PCloud.statusInsights) || !x.id) return;
-        const s2 = await window.P2PCloud.statusInsights(x.id);
+        const s2 = await window.P2PCloud.statusInsights(x.id, x.ts);
         if (!s2) return;
         const vmap = {};
         local.forEach(v => { vmap[v.by] = v; });

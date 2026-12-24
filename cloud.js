@@ -574,10 +574,12 @@
     const c = client(); if (!c) return false;
     try { const r = await c.storage.from("chat-media").remove([path]); return !r.error; } catch (e) { return false; }
   }
-  async function uploadStatus({ blob, type, durationSec, musicUrl, caption }) {
+  async function uploadStatus(opts) {
+    const { blob, type, durationSec, musicUrl, caption } = opts || {};
     const c = client(); if (!c) throw new Error("Bulut yapılandırılmadı");
     const u = await currentUser(); if (!u) throw new Error("Oturum yok");
-    const id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2));
+    const _wid = (opts && opts.id) ? String(opts.id) : "";
+    const id = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(_wid) ? _wid : (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2));
     const ext = type === "video" ? "webm" : "jpg";
     const key = u.id + "/" + id + "." + ext;
     let stored = "";
@@ -630,12 +632,31 @@
     const u = await currentUser(); if (!u) return;
     await c.from("status_reactions").insert({ status_id: statusId, user_id: u.id, emoji: emoji || "", comment: comment || "" });
   }
-  async function statusInsights(statusId) {
+  async function statusInsights(statusId, ts) {
     const c = client(); if (!c) return { views: [], reactions: [] };
-    const [v, r] = await Promise.all([
+    let v, r;
+    [v, r] = await Promise.all([
       c.from("status_views").select("viewer_id,viewed_at").eq("status_id", statusId),
       c.from("status_reactions").select("user_id,emoji,comment,created_at").eq("status_id", statusId)
     ]);
+    // Eski kayitlarda bulut kimligi yerel kimlikten farkli olabilir: zaman damgasindan eslestir.
+    if (!((v && v.data && v.data.length) || (r && r.data && r.data.length)) && ts) {
+      try {
+        const u = await currentUser();
+        if (u) {
+          const t0 = new Date(+ts - 20000).toISOString(), t1 = new Date(+ts + 20000).toISOString();
+          const q = await c.from("statuses").select("id,created_at").eq("owner_id", u.id).gte("created_at", t0).lte("created_at", t1).order("created_at", { ascending: true }).limit(1);
+          const alt = q && q.data && q.data[0] && q.data[0].id;
+          if (alt && alt !== statusId) {
+            const [v2, r2] = await Promise.all([
+              c.from("status_views").select("viewer_id,viewed_at").eq("status_id", alt),
+              c.from("status_reactions").select("user_id,emoji,comment,created_at").eq("status_id", alt)
+            ]);
+            if ((v2 && v2.data && v2.data.length) || (r2 && r2.data && r2.data.length)) { v = v2; r = r2; }
+          }
+        }
+      } catch (e) {}
+    }
     const ids = [...new Set([...(v.data || []).map(x => x.viewer_id), ...(r.data || []).map(x => x.user_id)])];
     const profs = await profilesByIds(ids);
     return {

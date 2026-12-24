@@ -1306,6 +1306,7 @@ window.__mkRec = window.__mkRec || function (stream) {
     $("chatPane").classList.add("mobile-open");
     const m = chatMeta(cid);
     renderChatHead(); renderMessages(); renderSchedStrip(); renderChatList();
+    try { var _mb = $("messages"); if (_mb) { _mb.__pinOn = true; pinBottom(_mb); setTimeout(function () { try { _mb.__pinOn = true; pinBottom(_mb); } catch (e) {} }, 380); } } catch (e) {}
     if (!m.isGroup && !online(cid)) connectTo(cid);
     setTimeout(() => $("msgInput").focus(), 80);
   }
@@ -1870,8 +1871,10 @@ window.__mkRec = window.__mkRec || function (stream) {
       const t = document.createElement("div"); t.className = "msg-row"; t.innerHTML = '<div class="bubble"><div class="typing"><i></i><i></i><i></i></div></div>';
       box.appendChild(t);
     }
+    box.__pinOn = true;
     box.scrollTop = box.scrollHeight;
-    hydrate(box);
+    try { pinBottom(box); } catch (e) {}
+    try { Promise.resolve(hydrate(box)).then(function () { try { pinBottom(box); } catch (e) {} }); } catch (e) {}
     try { csApply(true); } catch (e) {}
   }
   function renderTyping() { renderMessages(); setTimeout(() => { if (S.typing[Object.keys(S.typing)[0]]) renderMessages(); }, 4200); }
@@ -2178,7 +2181,37 @@ window.__mkRec = window.__mkRec || function (stream) {
     } catch (e) {}
 
   }
-  function ensureVisible() { const m = $("messages"); if (m) m.scrollTop = m.scrollHeight; }
+  function ensureVisible() { const m = $("messages"); if (m) { try { m.scrollTop = m.scrollHeight; } catch (e) {} } }
+  /* sohbet acilinca / yeni mesajda en alta yapis: smooth-scroll ve gec yuklenen medya yuzunden kaymaz */
+  function pinBottom(box) {
+    box = box || $("messages"); if (!box) return;
+    var go = function () {
+      try {
+        var sb = box.style.scrollBehavior; box.style.scrollBehavior = "auto";
+        box.scrollTop = box.scrollHeight;
+        box.style.scrollBehavior = sb || "";
+      } catch (e) {}
+    };
+    go();
+    try { requestAnimationFrame(function () { go(); requestAnimationFrame(go); }); } catch (e) {}
+    [50, 120, 250, 450, 750, 1100, 1600].forEach(function (d) { setTimeout(go, d); });
+    try { box.querySelectorAll("img").forEach(function (im) { if (!im.complete) { im.addEventListener("load", go, { once: true }); im.addEventListener("error", go, { once: true }); } }); } catch (e) {}
+    try { box.querySelectorAll("video").forEach(function (md) { md.addEventListener("loadedmetadata", go, { once: true }); md.addEventListener("loadeddata", go, { once: true }); }); } catch (e) {}
+    try {
+      if (!box.__pinRO && window.ResizeObserver) {
+        box.__pinRO = new ResizeObserver(function () { if (box.__pinOn) go(); });
+        box.__pinMO = new MutationObserver(function () {
+          box.querySelectorAll(":scope > *").forEach(function (c) { if (!c.__pobs) { c.__pobs = 1; try { box.__pinRO.observe(c); } catch (e) {} } });
+          if (box.__pinOn) go();
+        });
+        box.__pinMO.observe(box, { childList: true });
+        box.addEventListener("scroll", function () {
+          try { box.__pinOn = (box.scrollHeight - box.scrollTop - box.clientHeight) < 90; } catch (e) {}
+        }, { passive: true });
+      }
+      if (box.__pinRO) box.querySelectorAll(":scope > *").forEach(function (c) { if (!c.__pobs) { c.__pobs = 1; try { box.__pinRO.observe(c); } catch (e) {} } });
+    } catch (e) {}
+  }
 
   function sendText() {
     const cid = S.activeChat; if (!cid) return;
