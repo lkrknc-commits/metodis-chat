@@ -47,7 +47,14 @@
       ".cv3-b.cv3-cc{font-size:13px;font-weight:800;letter-spacing:.5px}" +
       ".cv3-b.cv3-cc.on{background:rgba(34,197,94,.22);border-color:rgba(34,197,94,.55);color:#4ade80}" +
       ".cv3-add{height:46px;padding:0 16px;border-radius:23px;border:1px solid rgba(34,197,94,.45);background:rgba(34,197,94,.14);color:#4ade80;font-size:13.5px;font-weight:700;cursor:pointer}" +
-      "#cv2Wrap.cv3 #cv2End{width:52px !important;height:52px !important;min-width:52px;border-radius:50% !important;padding:0 !important;font-size:0 !important;background:#ef4444 !important;color:#fff !important;position:relative}" +
+      "#cv2Wrap.cv3 #cv2End{width:52px !important;height:52px !important;min-width:52px !important;flex:0 0 52px !important;max-width:52px !important;align-self:center !important;border-radius:50% !important;padding:0 !important;font-size:0 !important;background:#ef4444 !important;color:#fff !important;position:relative}" +
+      "#cv2Wrap.cv3{width:100vw !important;max-width:100vw !important;box-sizing:border-box !important}" +
+      "#cv2Wrap.cv3 .cv3-act{overflow:hidden;max-width:100vw}" +
+      "#cv2Wrap.cv3 #cv2Accept,#cv2Wrap.cv3 #cv2Decline{flex:0 0 56px !important}" +
+      "body.cv3-call #capToggle{display:none !important}" +
+      "#callOverlay.grp-on .call-bar{flex-wrap:wrap;overflow:hidden}" +
+      "#callOverlay.grp-on .call-bar .cbtn{flex:0 0 auto !important;min-width:0}" +
+      "#callOverlay.grp-on .call-bar #cv3GrpAdd{flex:0 0 auto !important;width:auto !important;min-width:0 !important;padding:0 12px;font-size:12.5px;font-weight:700;white-space:nowrap}" +
       "#cv2Wrap.cv3 #cv2End:after{content:'\\1F4DE';font-size:20px;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(135deg)}" +
       "#cv2Wrap.cv3 #cv2Accept,#cv2Wrap.cv3 #cv2Decline{width:56px !important;height:56px !important;min-width:56px;flex:0 0 56px !important;border-radius:50% !important;padding:0 !important;font-size:0 !important;position:relative}" +
       "#cv2Wrap.cv3 #cv2Accept{background:#22c55e !important}" +
@@ -177,7 +184,7 @@
     css();
     var vid = !!w.querySelector("#cv2Remote");
     w.classList.add("cv3", vid ? "cv3-vid" : "cv3-aud");
-    try { if (w.firstElementChild && w.firstElementChild.id !== "cv2Title" && !w.firstElementChild.className) w.firstElementChild.style.display = "none"; } catch (e) {}
+    try { var fc = w.firstElementChild; if (fc && fc.id !== "cv2Title" && fc.id !== "cv3Top" && !fc.className) fc.style.display = "none"; } catch (e) {}
 
     var head = document.createElement("div"); head.className = "cv3-top";
     head.innerHTML = '<button class="cv3-back" type="button" title="Geri">‹</button><div class="cv3-htxt"><b>Görüşme</b><span id="cv3Sub">' + (vid ? "Video Görüşmesi" : "Sesli Arama") + "</span></div>";
@@ -243,6 +250,14 @@
   function scan() {
     var w = $("cv2Wrap"); if (w) decorate1(w);
     decorateGroup();
+    try {
+      var ovg = $("callOverlay");
+      var grpOn = !!(ovg && !ovg.classList.contains("hidden") && ovg.classList.contains("grp-on"));
+      document.body.classList.toggle("cv3-call", !!(w || grpOn));
+      var ct = $("capToggle");
+      if ((w || grpOn) && ct) ct.style.setProperty("display", "none", "important");
+    } catch (e) {}
+    if (!w) { var oa = document.getElementById("cv2Audio"); if (oa) { try { oa.style.setProperty("max-width","100vw"); } catch(e){} } }
     var sub = $("cv3Sub"), tm = $("cv2Timer"), tt = $("cv2Title");
     if (sub) {
       var k = ($("cv2Remote") ? "Video Görüşmesi" : "Sesli Arama");
