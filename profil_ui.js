@@ -646,7 +646,7 @@
     if (isBg()) return C.bg;
     return C[s] || C.available;
   }
-  function selfLabel() { try { if (window.__p2pAutoState) return window.__p2pAutoState().label; } catch (e) {} return isBg() ? "Arka planda" : "Çevrimiçi"; }
+  function selfLabel() { try { if (window.__p2pAutoState) return window.__p2pAutoState().label; } catch (e) {} return isBg() ? "Beklemede" : "Müsait"; }
 
   function paintSelf() {
     var col = selfColor();
@@ -1311,7 +1311,7 @@
     if (inCall()) return { avail: "dnd", bg: false, color: "#ef4444", label: "Meşgul" };
     if (document.visibilityState === "hidden") return { avail: "available", bg: true, color: "#f59e0b", label: "Beklemede" };
     if (navigator.onLine === false) return { avail: "available", bg: false, color: "#9ca3af", label: "Çevrimdışı" };
-    return { avail: "available", bg: false, color: "#22c55e", label: "Çevrimiçi" };
+    return { avail: "available", bg: false, color: "#22c55e", label: "Müsait" };
   };
   document.addEventListener("input", function (e) {
     try { if (e.target && (e.target.id === "msgInput" || (e.target.closest && e.target.closest(".composer")))) lastTyping = Date.now(); } catch (x) {}
@@ -1335,7 +1335,7 @@
 /* ---- v22: isim altinda durum yazisi (nokta rengine gore) ---- */
 (function () {
   "use strict";
-  function st() { try { if (window.__p2pAutoState) return window.__p2pAutoState(); } catch (e) {} return { color: "#22c55e", label: "Çevrimiçi" }; }
+  function st() { try { if (window.__p2pAutoState) return window.__p2pAutoState(); } catch (e) {} return { color: "#22c55e", label: "Müsait" }; }
   function tick() {
     var s = st();
     var d = document.getElementById("meStatusDot");
