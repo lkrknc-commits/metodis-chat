@@ -935,6 +935,7 @@
   }
   function apply(m) {
     setBtn("btnGoogle", m.google);
+    ["btnPhone","btnSms","phoneBtn","smsBtn","btnTelefon","btnTelefonSms"].forEach(function (id) { setBtn(id, m.phone); });
     setBtn("btnLinkedin", m.linkedin);
     setBtn("btnTelegram", m.telegram);
     setBtn("btnEmail", m.email);
@@ -956,7 +957,7 @@
         note.textContent = "Yönetici tüm giriş yöntemlerini kapatmış. Lütfen daha sonra tekrar deneyin.";
       } else if (note) note.parentNode && note.parentNode.removeChild(note);
     }
-    var map = { emailPane: m.email, tgPane: m.telegram, pwdPane: m.email, forgotPane: m.email, newPassPane: m.email };
+    var map = { emailPane: m.email, tgPane: m.telegram, pwdPane: m.email, forgotPane: m.email, newPassPane: m.email, phonePane: m.phone, telPane: m.phone, smsPane: m.phone };
     Object.keys(map).forEach(function (id) {
       if (map[id]) return;
       var p = document.getElementById(id);
