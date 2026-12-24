@@ -238,7 +238,7 @@
           '<button class="auth-provider google" id="btnGoogle"><span>G</span> Google (Gmail) ile Devam Et</button>' +
           '<button class="auth-provider linkedin" id="btnLinkedin"><span>in</span> LinkedIn ile Devam Et</button>' +
           '<button class="auth-provider telegram" id="btnTelegram"><span>✈</span> Telegram Bot ile Kod Al</button>' +
-          '<button class="auth-provider email" id="btnEmail"><span>✉</span> E-posta ile 6 Haneli Kod</button>' +
+          '<button class="auth-provider email" id="btnEmail"><span>✉</span> E-posta ile 6 Haneli Kod</button><button class="auth-provider pwd" id="btnPwd"><span>🔑</span> E-posta + Şifre ile Giriş</button>' +
           '<button class="auth-provider phone" id="btnPhone"><span>📱</span> Telefon (SMS) ile Giriş</button>' +
         '</div>' +
         '<div id="phonePane" class="hidden">' +
@@ -331,7 +331,7 @@
     let PWD_REG = true;
     const showPane = id => ["providerPane","emailPane","tgPane","pwdPane","forgotPane","newPassPane","completePane","phonePane"].forEach(x => { const e=$(x); if (e) e.classList.toggle("hidden", x !== id); });
     const pErr = m => { const e=$("pwdErr"); if(!e) return; e.textContent=m||""; e.classList.toggle("hidden", !m); };
-    $("btnPwd").onclick = () => { cErr(""); pErr(""); showPane("pwdPane"); $("pwdEmail").focus(); };
+    var bPwd = $("btnPwd"); if (bPwd) bPwd.onclick = () => { cErr(""); pErr(""); showPane("pwdPane"); var pe0=$("pwdEmail"); if (pe0) pe0.focus(); };
     $("btnPhone").onclick = () => { cErr(""); const pe=$("phoneErr"); if(pe){pe.classList.add("hidden"); pe.textContent="";} showPane("phonePane"); const ph=$("phoneNumber"); if(ph) ph.focus(); };
     window.__p2pSimpleLogin = function () {
       const pp = $("providerPane"); if (pp) pp.classList.add("hidden");
@@ -432,6 +432,9 @@
           if (r.needsEmailConfirm) { pErr("Kayıt alındı. E-postanızdaki onay bağlantısına tıklayıp giriş yapın."); return; }
         } else {
           await window.P2PCloud.signIn(em, pw);
+          let _uid = "";
+          try { const _su = await window.P2PCloud.client().auth.getUser(); _uid = _su && _su.data && _su.data.user ? _su.data.user.id : ""; } catch (e2) {}
+          if (!_uid) { pErr("Giriş oturumu açılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin."); return; }
         }
         try { localStorage.setItem("p2p_last_email", em); } catch (e) {}
         await cloudAfterAuth();
@@ -618,7 +621,23 @@
       persistCloudProfile(cp);
       finishAuth("Giriş yapıldı…");
     } catch (e) {
-      const el = $("cloudErr"); if (el) { el.textContent = "Profil alınamadı: " + (e.message || e); el.classList.remove("hidden"); }
+      let _fixed = false;
+      try {
+        const _gu = await window.P2PCloud.client().auth.getUser();
+        const _u = _gu && _gu.data && _gu.data.user;
+        if (_u) {
+          const _md = _u.user_metadata || {};
+          persistCloudProfile({ id: _u.id, full_name: _md.full_name || _md.name || _md.nick || (_u.email ? _u.email.split("@")[0] : "Kullanıcı"), username: _md.username || (_u.email ? _u.email.split("@")[0] : ""), email: _u.email || "", phone: _md.phone || "", status: "approved", role: "user" });
+          finishAuth("Giriş yapıldı…");
+          _fixed = true;
+        }
+      } catch (e2) {}
+      if (!_fixed) {
+        const _msg = "Profil alınamadı: " + (e && e.message ? e.message : e);
+        const el = $("cloudErr"); if (el) { el.textContent = _msg; el.classList.remove("hidden"); }
+        const pe = $("pwdErr"); if (pe) { pe.textContent = _msg; pe.classList.remove("hidden"); }
+        try { if (window.toast) window.toast(_msg, "err"); } catch (e3) {}
+      }
     }
   }
 
@@ -700,7 +719,7 @@
   function finishAuth(msg) {
     try { if (!localStorage.getItem("p2p_lang")) localStorage.setItem("p2p_lang", "tr"); } catch (e) {}
     toastMsg(msg, "ok");
-    setTimeout(() => location.reload(), 400);
+    setTimeout(() => { try { location.reload(); } catch (e) {} setTimeout(() => { try { location.href = location.pathname + location.search; } catch (e2) {} }, 900); }, 400);
   }
 
   /* ---------- Web QR eşleştirme ---------- */
