@@ -94,19 +94,31 @@
   }
 
   function doLogout() {
-    var b = findLogout();
-    if (b) { try { b.click(); return; } catch (e) {} }
+    try { sessionStorage.setItem("p2p_logged_out", "1"); } catch (e) {}
+    try { if (G.P2PCloud && typeof G.P2PCloud.leavePresence === "function") G.P2PCloud.leavePresence(); } catch (e) {}
+    try { if (G.__p2pPeer && G.__p2pPeer.destroy) G.__p2pPeer.destroy(); } catch (e) {}
+    var once = false;
+    function finish() {
+      if (once) return; once = true;
+      try { if (G.P2PAuth && typeof G.P2PAuth.signOut === "function") { G.P2PAuth.signOut(); return; } } catch (e) {}
+      try {
+        Object.keys(localStorage).forEach(function (k) {
+          if (/^sb-/.test(k) || /auth-token/.test(k) || /supabase\.auth/.test(k)) localStorage.removeItem(k);
+        });
+        localStorage.removeItem("p2p_account");
+        localStorage.removeItem("p2p_profile_v2");
+        localStorage.removeItem("p2p_session");
+      } catch (e) {}
+      try { location.replace(location.origin + location.pathname); } catch (e) { location.reload(); }
+    }
     try {
-      var c = G.P2PCloud;
-      if (c && typeof c.signOut === "function") { c.signOut(); setTimeout(function () { location.reload(); }, 700); return; }
-      var sb = (c && (c.sb || c.client || c.supabase)) || G.sb || G.supabase;
-      if (sb && sb.auth && sb.auth.signOut) {
-        sb.auth.signOut().then(function () { location.reload(); }, function () { location.reload(); });
+      if (G.P2PCloud && typeof G.P2PCloud.signOut === "function") {
+        Promise.resolve(G.P2PCloud.signOut()).then(finish, finish);
+        setTimeout(finish, 2500);
         return;
       }
     } catch (e) {}
-    try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}
-    location.reload();
+    finish();
   }
 
   /* ---------- power ikonu ---------- */

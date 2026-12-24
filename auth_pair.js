@@ -973,7 +973,25 @@
     });
   })();
 
-  window.P2PAuth = { boot, privacyInstall, cloudProfileToLocal, currentAccount, accountKey, findAccount, signOut: () => { try { localStorage.removeItem(ACC_KEY); localStorage.removeItem(PROF_KEY); } catch (e) {} location.reload(); } };
+  function signOutAll() {
+    var once = false;
+    function fin() {
+      if (once) return; once = true;
+      try { localStorage.removeItem(ACC_KEY); localStorage.removeItem(PROF_KEY); } catch (e) {}
+      try { localStorage.removeItem("p2p_account"); localStorage.removeItem("p2p_profile_v2"); localStorage.removeItem("p2p_session"); } catch (e) {}
+      try { Object.keys(localStorage).forEach(function (k) { if (/^sb-/.test(k) || /auth-token/.test(k) || /supabase\.auth/.test(k)) localStorage.removeItem(k); }); } catch (e) {}
+      try { location.replace(location.origin + location.pathname); } catch (e) { location.reload(); }
+    }
+    try {
+      if (window.P2PCloud && typeof window.P2PCloud.signOut === "function") {
+        Promise.resolve(window.P2PCloud.signOut()).then(fin, fin);
+        setTimeout(fin, 2500);
+        return;
+      }
+    } catch (e) {}
+    fin();
+  }
+  window.P2PAuth = { boot, privacyInstall, cloudProfileToLocal, currentAccount, accountKey, findAccount, signOut: signOutAll };
   window.P2PWeb = { openPairing, pairIdFromCode, makeCode, webUrl, desktopListen };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
