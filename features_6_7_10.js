@@ -1472,24 +1472,38 @@ function renderCallsTab() {
     shown.forEach(c => {
       const k = contacts[c.peer] || {};
       const grpMissed = isMissedCall(c);
+      const isGrp = !!c.group;
+      const nm = isGrp ? (c.gname || "Grup Araması") : (k.nick || c.peer);
+      const kindLbl = isGrp
+        ? ((c.kind === "video" ? "Video" : "Sesli") + " · Grup")
+        : (c.kind === "video" ? "Video Görüşmesi" : "Telefon Görüşmesi");
+      const dirTxt = c.dir === "out" ? "Giden" : "Gelen";
       const statusTxt = c.answered
         ? (c.durSec ? fmtDur(c.durSec) : "Cevaplandı")
         : (c.dir === "out" ? "Cevap verilmedi" : "Cevapsız arama");
-      const dirTxt = c.dir === "out" ? "Giden" : "Gelen";
-      const nameTxt = esc(k.nick || c.peer);
       const okBtn = c.answered && !grpMissed;
-      const btnColor = okBtn ? "#25d366" : "#ef4444";
-      const ids = c.id;
-      h += '<div class="call-row' + (grpMissed ? " missed" : "") + '">' +
-        '<div class="avatar" data-av="' + esc(c.peer) + '" role="button" tabindex="0" style="cursor:pointer" title="Kişi kartı">' + (k.avatar ? '<img src="' + esc(k.avatar) + '" alt="">' : '<div class="avatar-fallback">' + esc((k.nick || "?").slice(0, 1).toUpperCase()) + "</div>") + "</div>" +
-        '<div class="call-info"><div class="call-name">' + nameTxt + "</div>" +
-        '<div class="call-meta">' + callIcon(c) + "<span>" + dirTxt + " · " + timeStr(c.ts) + "</span></div>" +
-        '<div class="call-status">' + esc(statusTxt) + "</div></div>" +
-        '<button class="call-del" data-del="' + esc(ids) + '" title="Bu kaydı sil">🗑️</button>' +
-        '<button class="call-back" data-peer="' + esc(c.peer) + '" data-kind="' + esc(c.kind || "audio") + '" title="' + (c.kind === "video" ? "Görüntülü ara" : "Sesli ara") + '" style="color:' + btnColor + ';background:transparent;border-color:transparent;box-shadow:none">' + callKindIco(c.kind, 24) + "</button></div>";
+      const col = okBtn ? "#25d366" : "#ef4444";
+      const bg = okBtn ? "rgba(37,211,102,.18)" : "rgba(239,68,68,.18)";
+      const ico = isGrp ? "👥" : (c.kind === "video" ? "🎥" : "📞");
+      const parts = isGrp ? (c.participants || []).filter(Boolean) : [];
+      h += '<div class="call-row-v3' + (grpMissed ? " missed" : "") + '" data-cid="' + esc(c.id) + '">' +
+        '<div class="call-ico-wrap" style="background:' + bg + ';color:' + col + ';font-size:18px">' + ico + '</div>' +
+        '<div class="call-info"><div class="call-name">' + esc(nm) + '</div>' +
+        '<div class="call-meta-v3">' + esc(kindLbl) + ' · ' + esc(dirTxt) + (c.ts ? ' · ' + esc(timeStr(c.ts)) : '') + '</div>' +
+        '<div class="call-meta-v3">' + esc(statusTxt) + (parts.length ? ' · ' + esc(parts.slice(0, 3).join(", ")) + (parts.length > 3 ? ' +' + (parts.length - 3) : '') : '') + '</div></div>' +
+        '<button class="call-del" data-del="' + esc(c.id) + '" title="Bu kaydı sil">🗑️</button>' +
+        '<button class="call-back" data-peer="' + esc(isGrp ? "" : c.peer) + '" data-kind="' + esc(c.kind || "audio") + '" data-group="' + (isGrp ? "1" : "0") + '" data-cid="' + esc(c.id) + '" title="' + (c.kind === "video" ? "Görüntülü ara" : "Sesli ara") + '" style="color:' + col + '">' + callKindIco(c.kind, 20) + '</button></div>';
     });
     panel.innerHTML = h;
-    panel.querySelectorAll(".call-back").forEach(b => b.onclick = () => { callNow(b.dataset.peer, b.dataset.kind); });
+    panel.querySelectorAll(".call-back").forEach(b => b.onclick = () => {
+      if (b.dataset.group === "1") {
+        const rec = (LS.get(CALLS_KEY, []) || []).find(x => String(x.id) === String(b.dataset.cid)) || {};
+        const uids = (rec.uids && rec.uids.length ? rec.uids : (rec.peers || [])).filter(Boolean);
+        if (window.P2PCallGrp && P2PCallGrp.araList && uids.length) { P2PCallGrp.araList(uids, rec.kind === "video" ? "video" : "audio", rec.gname || "Grup Araması"); return; }
+        toastMsg("Grup araması için katılımcı bulunamadı", "err"); return;
+      }
+      callNow(b.dataset.peer, b.dataset.kind);
+    });
     panel.querySelectorAll(".call-row .avatar[data-av]").forEach(av => av.onclick = e => { e.stopPropagation(); openCallAvatarCard(av.dataset.av); });
     panel.querySelectorAll(".call-filter-btn").forEach(b => b.onclick = () => {
       callsFilter = b.dataset.cf === "missed" ? "missed" : "all";

@@ -500,7 +500,7 @@
   function gonderSig(p) { if (!G.ch) return; try { if (p && !p.lang) { try { p.lang = (window.P2PCaptions && window.P2PCaptions.myLang) ? window.P2PCaptions.myLang() : ""; } catch (e0) {} } G.ch.send({ type: "broadcast", event: "sig", payload: p }); } catch (e) {} }
   function canliGec() {
     if (G.state === "out") {
-      G.state = "live";
+      G.state = "live"; G.answered = true;
       if (G.out) { clearTimeout(G.out); G.out = null; }
       if (G.inviteTimer) { clearInterval(G.inviteTimer); G.inviteTimer = null; }
       if (!G.timer) sureBasla();
@@ -694,7 +694,7 @@
       if (u && u !== me && uids.indexOf(u) < 0) uids.push(u);
     });
     if (!uids.length) { bildir("Grup uyesi bulunamadi"); return false; }
-    G.state = "out"; G.kind = kind === "video" ? "video" : "audio"; G.gid = gid; G.gname = g.name || "Grup";
+    G.state = "out"; G.kind = kind === "video" ? "video" : "audio"; G.gid = gid; G.gname = g.name || "Grup"; G.answered = false;
     G.room = "g" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
     G.creator = me;
     G.uids = uids;
@@ -762,6 +762,19 @@
     ISTEK = []; try { istekGoster(); } catch (e) {}
     zilDur();
     uiKapat();
+    try {
+      if (eskiState !== "idle" && eskiState !== "in") {
+        var _ans = !!G.answered || eskiState === "live";
+        var _dur = (_ans && G.t0) ? Math.max(0, Math.round((Date.now() - G.t0) / 1000)) : 0;
+        var _pn = [];
+        try { Object.keys(G.peers || {}).forEach(function (k) { if (G.peers[k] && G.peers[k].name && _pn.indexOf(G.peers[k].name) < 0) _pn.push(G.peers[k].name); }); } catch (e) {}
+        var _peers = []; try { _peers = Object.keys(G.peers || {}); } catch (e) {}
+        var _uids = []; try { if (Array.isArray(G.uids)) _uids = G.uids.slice(); } catch (e) {}
+        if (window.P2PFeat && typeof window.P2PFeat.logCall === "function") {
+          window.P2PFeat.logCall({ peer: "grp:" + (eskiGid || "adhoc"), dir: (eskiState === "in" ? "in" : "out"), answered: _ans, durSec: _dur, kind: (G.kind === "video" ? "video" : "audio"), group: true, gname: G.gname || "Grup Araması", participants: _pn, peers: _peers, uids: _uids, ts: Date.now() });
+        }
+      }
+    } catch (e) {}
     G.state = "idle"; G.room = null; G.gid = null; G.gname = ""; G.davet = null; G.creator = null; G.uids = null;
     if (eskiGid) { try { delete CANLI[eskiGid]; } catch (e) {} try { guncelleIsaret(); } catch (e) {} }
     var gMesaj = msg || ((benKurucu && eskiState !== "out") ? "Anlık toplantı sona erdi" : "");
@@ -805,7 +818,7 @@
   }
   async function cevaplaDavet(p) {
     p = p || G.davet; if (!p) return;
-    G.state = "live";
+    G.state = "live"; G.answered = true;
     uiKur(G.kind, G.gname);
     var ok = await odayaGir(p.room, G.kind, p.gid || "", G.gname, p.from);
     if (!ok) { bitir("Mikrofon/kamera izni yok"); return; }
@@ -1231,8 +1244,48 @@
   setTimeout(function () { dinle(); }, 800);
   document.addEventListener("visibilitychange", function () { try { if (!document.hidden) dinle(); } catch (e) {} });
 
+
+  /* ---- ad-hoc (grup olmayan) coklu arama + calisan aramaya kisi ekleme ---- */
+  async function araList(uids, kind, gname) {
+    if (G.state !== "idle") return false;
+    var c = client(); if (!c) return false;
+    var me = await kimlik(); if (!me) return false;
+    uids = (uids || []).map(String).filter(function (u) { return u && u !== me; });
+    if (!uids.length) { bildir("Kişi bulunamadı"); return false; }
+    var gid = "ad_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    try {
+      var gs = gruplar();
+      gs[gid] = { id: gid, name: gname || "Grup Araması", creator: me, members: [me].concat(uids), adhoc: true };
+      localStorage.setItem("p2p_groups", JSON.stringify(gs));
+      G.adhocGid = gid;
+    } catch (e) {}
+    G.state = "out"; G.kind = kind === "video" ? "video" : "audio"; G.gid = gid; G.gname = gname || "Grup Araması";
+    G.room = "g" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    G.creator = me; G.uids = uids; G.answered = false;
+    uiKur(G.kind, G.gname);
+    durum("Aranıyor... (" + uids.length + " kişi)");
+    var ok = await odayaGir(G.room, G.kind, gid, G.gname, me);
+    if (!ok) { bitir("Mikrofon/kamera izni yok"); return true; }
+    var payload = { room: G.room, from: me, name: adim(), kind: G.kind, video: G.kind === "video", gid: gid, gname: G.gname };
+    uids.forEach(function (u) { davetGonder(u, payload); });
+    if (G.inviteTimer) clearInterval(G.inviteTimer);
+    G.inviteTimer = setInterval(function () {
+      if (G.state !== "out") { clearInterval(G.inviteTimer); G.inviteTimer = null; return; }
+      uids.forEach(function (u) { davetGonder(u, payload); });
+    }, 5000);
+    if (G.out) clearTimeout(G.out);
+    G.out = setTimeout(function () { if (G.state === "out") bitir("Kimse yanıt vermedi"); }, 45000);
+    return true;
+  }
+  function davetEkle(uids) {
+    if (G.state === "idle" || !G.room) return false;
+    var me = UID || "";
+    var payload = { room: G.room, from: me, name: adim(), kind: G.kind, video: G.kind === "video", gid: G.gid, gname: G.gname };
+    (uids || []).forEach(function (u) { if (u && String(u) !== String(me)) { try { G.uids = (G.uids || []).concat([String(u)]); } catch (e) {} davetGonder(String(u), payload); } });
+    return true;
+  }
   window.P2PCallGrp = {
-    ara: ara, bitir: bitir, dinle: dinle,
+    ara: ara, bitir: bitir, dinle: dinle, araList: araList, davetEkle: davetEkle,
     durum: function () { return { state: G.state, kind: G.kind, room: G.room, peers: Object.keys(G.peers) }; }
   };
   try { window.P2PCallGrp = window.P2PCallGrp || {}; window.P2PCallGrp.onNotify = bildirimAl; } catch (e) {}
