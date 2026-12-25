@@ -96,13 +96,12 @@
   document.querySelectorAll(".tab").forEach(function (b) {
     b.onclick = function () {
       document.querySelectorAll(".tab").forEach(function (x) { x.classList.toggle("active", x === b); });
-      ["users", "notify", "version", "settings", "login_modes", "blacklist", "unblocked"].forEach(function (k) {
+      ["users", "notify", "version", "settings", "login_modes", "blacklist"].forEach(function (k) {
         var pn = $("pane-" + k); if (pn) pn.classList.toggle("hidden", k !== b.dataset.tab);
       });
       if (b.dataset.tab === "settings") fillSettings();
       if (b.dataset.tab === "login_modes") fillLoginModes();
       if (b.dataset.tab === "blacklist" && window.AdminBL) window.AdminBL.showBlacklist();
-      if (b.dataset.tab === "unblocked" && window.AdminBL) window.AdminBL.showUnblocked();
     };
   });
 

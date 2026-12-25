@@ -1,4 +1,4 @@
-/* Metodis Admin — Kara Liste / Unblockeds + yeni kullanıcı listesi (mockup arayüz) */
+/* Metodis Admin — Kara Liste + yeni kullanıcı listesi (mockup arayüz) */
 (function () {
   "use strict";
   function $(id) { return document.getElementById(id); }
@@ -98,7 +98,7 @@
       var r = await c.rpc("admin_block_user", { p_id: id, p_phone: phone, p_ip: ip, p_name: nm, p_email: email });
       if (r.error) { yes.disabled = false; yes.textContent = "Evet, Kara Listeye Ekle"; miniToast("Kara listeye eklenemedi: " + (r.error.message || r.error.code) + " (SQL çalıştı mı?)", true); return; }
       m.remove(); miniToast("Kara listeye eklendi: " + name);
-      refreshBadges(); showBlacklist();
+      showBlacklist();
     };
   }
 
@@ -113,74 +113,43 @@
     if (!BL.list.length) { box.innerHTML = '<div class="bl-empty">Kara listede kimse yok.</div>'; return; }
     box.innerHTML = BL.list.map(function (x) {
       var name = x.name || "—"; var ini = String(name).trim().charAt(0).toUpperCase() || "?";
-      return '<div class="bl-row' + (x.reblocked ? " reblock" : "") + '" data-bl="' + esc(x.id) + '">' +
+      return '<div class="bl-row" data-bl="' + esc(x.id) + '" data-name="' + esc(x.name || "") + '">' +
         '<span class="u-avc">' + esc(ini) + "</span>" +
         '<div class="bl-info"><b>' + esc(name) + "</b>" +
         '<div class="u-sub">' + esc(x.phone || "—") + " · IP: " + esc(x.ip || "—") + (x.email ? " · " + esc(x.email) : "") + " · " + esc(fmt(x.created_at)) + "</div></div>" +
-        '<button class="u-red" data-unb="' + esc(x.id) + '">Unblockeds</button></div>';
+        '<button class="u-red" data-unb="' + esc(x.id) + '">Kaldır</button></div>';
     }).join("");
     box.querySelectorAll("[data-unb]").forEach(function (b) {
-      b.onclick = async function () {
+      b.onclick = async function (ev) {
+        ev.stopPropagation();
         b.disabled = true; b.textContent = "…";
         var u = await c.rpc("admin_unblock", { p_id: b.dataset.unb });
-        if (u.error) { b.disabled = false; b.textContent = "Unblockeds"; miniToast("Çıkarılamadı: " + (u.error.message || u.error.code), true); return; }
-        miniToast("Kara listeden çıkarıldı → Unblockeds");
-        await showBlacklist(); await refreshBadges(); showUnblocked();
+        if (u.error) { b.disabled = false; b.textContent = "Kaldır"; miniToast("Çıkarılamadı: " + (u.error.message || u.error.code), true); return; }
+        miniToast("Kara listeden çıkarıldı");
+        await showBlacklist();
+      };
+    });
+    box.querySelectorAll(".bl-row").forEach(function (row) {
+      row.style.cursor = "pointer";
+      row.onclick = function () {
+        var hit = BL.list.filter(function (x) { return String(x.id) === String(row.dataset.bl); })[0];
+        if (hit) blInfo(hit);
       };
     });
   }
 
-  /* ---------- 4) Unblockeds sekmesi ---------- */
-  async function showUnblocked() {
-    var box = $("unbList"); if (!box) return;
-    box.innerHTML = '<div class="bl-empty">Yükleniyor…</div>';
-    var c = sb(); if (!c) { box.innerHTML = '<div class="bl-empty">Bağlantı yok</div>'; return; }
-    var r = await c.rpc("admin_list_unblocked");
-    if (r.error) { box.innerHTML = '<div class="bl-empty">Unblockeds okunamadı: ' + esc(r.error.message || r.error.code) + "</div>"; return; }
-    BL.unb = r.data || [];
-    if (!BL.unb.length) { box.innerHTML = '<div class="bl-empty">Unblockeds listesi boş.</div>'; return; }
-    box.innerHTML = BL.unb.map(function (x) {
-      var done = !!x.approved_at;
-      var cls = done ? " approved" : (x.reblocked ? " reblock" : "");
-      var name = x.name || "—"; var ini = String(name).trim().charAt(0).toUpperCase() || "?";
-      var ctl = done ? '<span class="bl-chk-done">✓</span>' : '<input type="checkbox" class="bl-chk" data-uid="' + esc(x.id) + '">';
-      return '<div class="bl-row' + cls + '" data-uid="' + esc(x.id) + '">' + ctl +
-        '<span class="u-avc">' + esc(ini) + "</span>" +
-        '<div class="bl-info"><b>' + esc(name) + (x.reblocked && !done ? " · daha önce kayıtlı" : "") + "</b>" +
-        '<div class="u-sub">' + esc(x.phone || "—") + " · IP: " + esc(x.ip || "—") + (x.email ? " · " + esc(x.email) : "") + " · " + esc(fmt(x.unblocked_at)) + "</div></div>" +
-        (done ? "" : '<button class="u-red" data-ack1="' + esc(x.id) + '">Onayla</button>') + "</div>";
-    }).join("");
-    var btn = $("unbApprove");
-    if (btn) btn.onclick = async function () {
-      var ids = [].slice.call(document.querySelectorAll(".bl-chk:checked")).map(function (c2) { return c2.dataset.uid; });
-      if (!ids.length) { miniToast("Onaylamak için en az bir kişi seçin", true); return; }
-      btn.disabled = true;
-      for (var i = 0; i < ids.length; i++) {
-        var a = await c.rpc("admin_ack_unblocked", { p_id: ids[i] });
-        if (a.error) { miniToast("Onaylanamadı: " + (a.error.message || a.error.code), true); btn.disabled = false; return; }
-      }
-      btn.disabled = false; miniToast("Onaylandı — bir daha aynı telefon/IP ile kullanılamaz");
-      await showUnblocked(); await refreshBadges();
-    };
-    box.querySelectorAll("[data-ack1]").forEach(function (b) {
-      b.onclick = async function () {
-        b.disabled = true; var a = await c.rpc("admin_ack_unblocked", { p_id: b.dataset.ack1 });
-        if (a.error) { b.disabled = false; miniToast("Onaylanamadı", true); return; }
-        miniToast("Onaylandı"); await showUnblocked(); await refreshBadges();
-      };
-    });
+  /* ---------- 5) Kara liste kaydı: tüm bilgiler (yalnız admin) ---------- */
+  function kv(label, val) {
+    return '<div style="display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px solid #223047">' +
+      '<span style="color:#8fa3bf;font-size:13px">' + label + '</span>' +
+      '<b style="color:#e6edf7;font-size:14px;text-align:right;word-break:break-all">' + esc(val || "—") + "</b></div>";
   }
-
-  /* ---------- 5) Unblockeds kırmızı uyarı rozeti ---------- */
-  async function refreshBadges() {
-    var c = sb(); if (!c) return;
-    try {
-      var r = await c.rpc("admin_list_unblocked");
-      if (r.error) return;
-      var n = (r.data || []).filter(function (x) { return x.reblocked && !x.approved_at; }).length;
-      var b = $("blBadge");
-      if (b) { b.textContent = String(n); b.classList.toggle("hidden", n === 0); }
-    } catch (e) {}
+  function blInfo(x) {
+    var m = modal('<button class="bl-x" data-b="no">✕</button><h3>Kara Liste Kaydı</h3>' +
+      '<p class="bl-txt">Bu bilgiler yalnızca admin panelinde görünür.</p>' +
+      '<div style="margin-top:8px">' + kv("Ad", x.name) + kv("Telefon", x.phone) + kv("E-posta", x.email) + kv("IP", x.ip) + kv("Tarih", fmt(x.created_at)) + "</div>" +
+      '<div class="bl-btns" style="margin-top:16px"><button class="bl-ghost" data-b="no">Kapat</button></div>');
+    m.querySelectorAll('[data-b="no"]').forEach(function (b) { b.onclick = function () { m.remove(); }; });
   }
 
   /* ---------- 6) Aramalar Geçmişi ---------- */
@@ -206,8 +175,6 @@
 
   window.AdminBL = {
     userRow: userRow, confirmDelete: confirmDelete, askBlacklist: askBlacklist,
-    showBlacklist: showBlacklist, showUnblocked: showUnblocked,
-    refreshBadges: refreshBadges, openHistory: openHistory
+    showBlacklist: showBlacklist, blInfo: blInfo, openHistory: openHistory
   };
-  setTimeout(refreshBadges, 800);
 })();

@@ -659,7 +659,7 @@ window.__mkRec = window.__mkRec || function (stream) {
     isDeleted: function (id) { return isDeletedId(id); },
     markDeleted: function (id) { markDeletedId(id); },
     name: function (id, fb) { if (id && blocked[id]) return "Blocked user"; if (isDeletedId(id)) return "Silinen hesap"; return fb == null ? "" : fb; },
-    avatar: function (id, fb) { if (id && blocked[id]) return ""; if (isDeletedId(id)) return "icons/deleted.png"; return fb == null ? "" : fb; }
+    avatar: function (id, fb) { if (id && blocked[id]) return "icons/deleted.png"; if (isDeletedId(id)) return "icons/deleted.png"; return fb == null ? "" : fb; }
   };
   const profOf = id => contacts[id] || { id, nick: (id || "").slice(0, 6), status: "available" };
 
@@ -1236,7 +1236,7 @@ window.__mkRec = window.__mkRec || function (stream) {
     /* Engellenen kişiler: "Blocked user" satırı olarak listede kalır */
     Object.keys(blocked).forEach(id => {
       const b = blocked[id] || {};
-      out.push({ chatId: id, name: "Blocked user", avatar: "", isGroup: false, ts: b.ts || 0,
+      out.push({ chatId: id, name: "Blocked user", avatar: "icons/deleted.png", isGroup: false, ts: b.ts || 0,
         preview: "Engellendi", unread: 0, online: false, status: "available", blocked: true });
     });
     /* Gruplar yalnızca Topluluklar sekmesinde görünür (Sohbetler listesine eklenmez). */
@@ -3875,11 +3875,7 @@ window.__mkRec = window.__mkRec || function (stream) {
     $("infoTitle").textContent = "Profil";
     $("infoBody").innerHTML =
       '<div class="blkpf">' +
-        '<div class="blkpf-ban"><svg viewBox="0 0 120 120" aria-hidden="true">' +
-          '<circle cx="60" cy="60" r="54" fill="#2a3346"/>' +
-          '<circle cx="60" cy="60" r="54" fill="none" stroke="#e11d2a" stroke-width="12"/>' +
-          '<rect x="24" y="52" width="72" height="16" rx="6" fill="#e11d2a" transform="rotate(45 60 60)"/>' +
-        '</svg></div>' +
+        '<div class="blkpf-ban"><img src="icons/deleted.png" alt="Blocked user" style="width:120px;height:120px;border-radius:50%;object-fit:cover;display:block">' +
         '<h3 class="blkpf-name">Blocked user</h3>' +
         '<div class="blkpf-handle">@blocked</div>' +
         '<div class="blkpf-card">' +

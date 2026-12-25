@@ -36,7 +36,6 @@
     <button class="tab" data-tab="settings">Ayarlar</button>
     <button class="tab" data-tab="login_modes">Giriş Modları</button>
     <button class="tab" data-tab="blacklist">Kara Liste</button>
-    <button class="tab" data-tab="unblocked">Unblockeds<span id="blBadge" class="bl-badge hidden">0</span></button>
   </nav>
 
   <main>
@@ -123,16 +122,8 @@
     <!-- KARA LİSTE -->
     <section class="pane hidden" id="pane-blacklist">
       <div class="pane-head"><h2>Kara Liste</h2><button class="x-btn" id="blReload" type="button" title="Yenile">⟳</button></div>
-      <p class="tiny">Kara listedeki kişiler aynı telefon numarası veya aynı IP ile uygulamaya tekrar kayıt olamaz. "Unblockeds" düğmesi kişiyi listeden çıkarır ve Unblockeds sekmesine taşır.</p>
+      <p class="tiny">Kara listedeki kişiler aynı telefon numarası veya aynı IP ile uygulamaya tekrar kayıt olamaz. "Kaldır" düğmesi kişiyi kara listeden çıkarır. Bir kişiye tıklayınca kayıtlı bilgileri görünür.</p>
       <div id="blList" class="bl-list"></div>
-    </section>
-
-    <!-- UNBLOCKEDS -->
-    <section class="pane hidden" id="pane-unblocked">
-      <div class="pane-head"><h2>Unblockeds</h2><button class="u-red" id="unbApprove" type="button">Onayla</button></div>
-      <p class="tiny">Kara listeden çıkarılanlar burada listelenir. Onayla → seçili kişi bir daha asla aynı telefon veya IP ile kullanılamaz; satır siyah olur ve listenin en altına iner.</p>
-      <div id="unbList" class="bl-list"></div>
-      <div class="unb-note">Onaylananlar (kalıcı olarak engellenir)</div>
     </section>
   </main>
   <div id="toast" class="toast hidden"></div>
@@ -141,8 +132,8 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../config.js"></script>
 <script src="inbox.js?v=bl-1"></script>
-<script src="admin.js?v=bl-2"></script>
+<script src="admin.js?v=bl-3"></script>
 <script src="admin_call.js?v=3"></script>
-<script src="admin_bl.js?v=4"></script>
+<script src="admin_bl.js?v=5"></script>
 </body>
 </html>

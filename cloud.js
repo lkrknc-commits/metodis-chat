@@ -1041,3 +1041,25 @@ window.P2PCloud = { saveAvatar: saveAvatar,
   }
   window.p2pCheckEmail = function (email) { return pickCheck()(email); };
 })();
+
+/* ---- IP yakalama: giris sonrasi sunucuya signup_ip yazar ---- */
+(function(){
+  var busy=false;
+  async function pubIp(){
+    try { var r=await fetch("https://api.ipify.org?format=json",{cache:"no-store"}); var j=await r.json(); return (j&&j.ip)?String(j.ip):""; } catch(e){ return ""; }
+  }
+  async function captureIp(){
+    if (busy) return null; busy=true;
+    try {
+      var C=window.P2PCloud; if(!C||typeof C.client!=="function") return null;
+      var c=C.client(); if(!c) return null;
+      var ss=await c.auth.getSession(); if(!ss||!ss.data||!ss.data.session) return null;
+      var ip=await pubIp();
+      var r=await c.rpc("p2p_set_signup_ip",{ p_ip: ip||null });
+      if (r && r.error) { try{ console.warn("p2p_set_signup_ip", r.error.message); }catch(e){} return null; }
+      return (r&&r.data)||ip||null;
+    } catch(e){ return null; } finally { busy=false; }
+  }
+  try { window.P2PCloud.captureIp=captureIp; } catch(e){}
+  try { setTimeout(function tick(){ captureIp(); setTimeout(tick,60000); }, 4000); } catch(e){}
+})();
