@@ -469,7 +469,8 @@
     function fill() {
       try {
         if (phone && typeof window.__p2pShowComplete === "function" && window.__p2pShowComplete(phone)) return;
-        if (typeof window.__p2pShowPwd === "function") window.__p2pShowPwd(false);
+        var _emL = ""; try { _emL = localStorage.getItem("p2p_last_email") || ""; } catch (e) {}
+        if (typeof window.__p2pShowPwd === "function") window.__p2pShowPwd(!!_emL);
         ["pwdPhone", "cpPhone", "regPhone", "onboardPhone"].forEach(function (id) {
           var el = $(id);
           if (el && phone) { el.value = phone; if (id === "pwdPhone" || id === "cpPhone") el.readOnly = true; }
@@ -502,6 +503,26 @@
     }, 400);
   }
 
+  /* Kaydi olan kisi (once e-posta ile giris yapmis): SMS/profil ekrani yerine
+     dogrudan e-posta + sifre giris paneline gelir. */
+  function openLoginEmail() {
+    s(K.done, "1");
+    var n = 0;
+    var iv = setInterval(function () {
+      var ov = $("authOverlay");
+      var fn = window.__p2pShowPwd;
+      if (ov && typeof fn === "function") {
+        clearInterval(iv);
+        try { ov.classList.remove("hidden"); fn(true); } catch (e0) {}
+        var em = ""; try { em = localStorage.getItem("p2p_last_email") || ""; } catch (e1) {}
+        var pe = $("pwdEmail"); if (pe && em && !pe.value) pe.value = em;
+        var pw = $("pwdPass"); if (pw) { try { pw.focus(); } catch (e2) {} }
+        return;
+      }
+      if (++n > 60) { clearInterval(iv); if (typeof fallback === "function") fallback(""); }
+    }, 250);
+  }
+
   function init() {
     /* Giriş Modları: SMS (telefon) kapalıysa doğrudan e-posta/şifre formuna geç */
     setTimeout(function () {
@@ -514,6 +535,8 @@
       } catch (e) {}
     }, 500);
     if (loggedIn()) { watchStoredPhone(); return; }
+    var _em0 = ""; try { _em0 = localStorage.getItem("p2p_last_email") || ""; } catch (e) {}
+    if (_em0 && g(K.done, "") === "1") { openLoginEmail(); return; }
     if (g(K.done, "") === "1") { watchStoredPhone(); return; }
     build();
     show(1);
