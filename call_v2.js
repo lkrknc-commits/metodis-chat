@@ -126,7 +126,13 @@
       if (S.state === "idle") return false;
       if (!el("cv2Wrap")) return true;
       if (S.state === "live" || S.state === "out") {
-        if (!S.pc) return S.state === "live";
+        if (!S.pc) {
+          if (S.state !== "live") return false;
+          /* cevap verildi ama teklif henuz gelmedi -> hemen olu sayma */
+          if (!S.liveT0) S.liveT0 = Date.now();
+          return (Date.now() - S.liveT0) > 20000;
+        }
+        S.liveT0 = 0;
         var cs = S.pc.connectionState || S.pc.iceConnectionState || "";
         if (cs === "failed" || cs === "closed") return true;
         if (cs === "disconnected") {
@@ -267,6 +273,7 @@
 
   /* ---------------- bitirme ---------------- */
   function temizle() {
+    S.liveT0 = 0;
     if (S.ringT) { clearTimeout(S.ringT); S.ringT = null; }
     if (S.timer) { clearInterval(S.timer); S.timer = null; }
     if (S.invRepeat) { clearInterval(S.invRepeat); S.invRepeat = null; }
@@ -526,7 +533,7 @@
     zilDur();
     var c = client(); if (!c) { durum("Baglanti yok"); return; }
     if (S.state === "live") return;
-    S.state = "live"; S.kind = kind; S.room = room; S.candIn = 0; S.candOut = 0; S.gotOffer = false;
+    S.state = "live"; S.liveT0 = Date.now(); S.kind = kind; S.room = room; S.candIn = 0; S.candOut = 0; S.gotOffer = false;
     var a = el("cv2Accept"), d = el("cv2Decline"), e = el("cv2End");
     if (a) a.style.display = "none";
     if (d) d.style.display = "none";
@@ -600,6 +607,7 @@
           return;
         }
         if (!p.room) return;
+        if (S.state === "live") return;          /* arama surerken tekrar davet -> yoksay */
         davetTemizle();
         if (S.state !== "idle") { if (!oluAramayiKapat()) return; }
         if (el("cv2Wrap")) kapatUI();

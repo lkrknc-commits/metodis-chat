@@ -652,6 +652,7 @@ window.__mkRec = window.__mkRec || function (stream) {
   let deletedIds = {};
   try { deletedIds = JSON.parse(localStorage.getItem("p2p_deleted_ids") || "{}") || {}; } catch (e) {}
   function isDeletedId(id) { return !!(id && deletedIds[id]); }
+  function isDeletedContact(cid) { if (!cid) return false; if (isDeletedId(cid)) return true; var c = contacts[cid]; return !!(c && c.profileId && isDeletedId(c.profileId)); }
   function markDeletedId(id) { if (!id) return; deletedIds[id] = 1; try { save("p2p_deleted_ids", deletedIds); } catch (e) {} }
   window.P2PMask = {
     isBlocked: function (id) { return !!(id && blocked[id]); },
@@ -1228,7 +1229,7 @@ window.__mkRec = window.__mkRec || function (stream) {
       const c = contacts[id], list = (msgs[id] || []).filter(m => !suppressed(id, m.ts, m.id, m.cloudId)), last = list[list.length - 1];
       const _cl = chatClearedCut(id);
       if (_cl && (!last || (Number(last.ts) || 0) <= _cl)) return; /* sohbet silindi: kisi durur, yeni mesaj gelince sohbet yeniden gorunur */
-      const _del = isDeletedId(id);
+      const _del = isDeletedContact(id);
       out.push({ chatId: id, name: _del ? "Silinen hesap" : (c.nick || id), avatar: _del ? "icons/deleted.png" : c.avatar, isGroup: false, ts: last ? last.ts : (c.ts || 0),
         preview: last ? previewOf(last) : "Yeni sohbet", unread: unread[id] || 0, online: _del ? false : online(id), status: c.status });
     });
@@ -1327,7 +1328,7 @@ window.__mkRec = window.__mkRec || function (stream) {
   }
   function openChat(cid) {
     if (blocked[cid]) { openBlockedProfile(cid); return; }
-    if (isDeletedId(cid)) { openDeletedProfile(); return; }
+    if (isDeletedContact(cid)) { openDeletedProfile(); return; }
     try { if (String(cid||'').indexOf('g:')===0) ensureConnForGroup((groups[String(cid).slice(2)]||{}).members||[]); } catch (e) {}
     try { window.__p2pActiveChat = cid; var _aIds = [String(cid)]; try { var _ac = (typeof contacts === "object" && contacts && contacts[cid]) || {}; var _ak = ["profileId","profile_id","uid","peerUid","pid"]; for (var _ai=0;_ai<_ak.length;_ai++){ var _av=_ac[_ak[_ai]]; if(_av) _aIds.push(String(_av)); } } catch (e2) {} window.__p2pActiveChatIds = _aIds; } catch (e) {}
     S.activeChat = cid; S.replyTo = null; hideReply();
@@ -1478,6 +1479,7 @@ window.__mkRec = window.__mkRec || function (stream) {
       if (!aranan.length) return;
       Promise.resolve(CL.profilesByIds(aranan)).then(function (rows) {
         try { if (window.P2PMask && (!rows || (Array.isArray(rows) && !rows.length))) window.P2PMask.markDeleted(aranan[0]); } catch (eD) {}
+        try { if (!rows || (Array.isArray(rows) && !rows.length)) markDeletedId(cid); } catch (eD2) {}
         var r = profilTek(rows, pid) || {};
         var cc = contacts[cid] || (contacts[cid] = { id: cid });
         var ad = r.full_name || r.nick || r.username || "";
@@ -2512,7 +2514,7 @@ window.__mkRec = window.__mkRec || function (stream) {
   let mapInst = null, mapTarget = null;
   function openInfo(cid) {
     if (blocked[cid]) { openBlockedProfile(cid); return; }
-    if (isDeletedId(cid)) { openDeletedProfile(); return; }
+    if (isDeletedContact(cid)) { openDeletedProfile(); return; }
     const m = chatMeta(cid);
     $("infoTitle").textContent = m.isGroup ? "Grup Bilgisi" : "Kişi Bilgisi";
     const body = $("infoBody");
@@ -3766,11 +3768,16 @@ window.__mkRec = window.__mkRec || function (stream) {
         (map[pid] = map[pid] || []).push(cid);
       });
       if (!ids.length) return;
-      Promise.resolve(CL.profilesByIds(ids)).then(function (rows) {
+      Promise.resolve(CL.profilesByIds(ids, true)).then(function (rows) {
         if (!rows) return;
-        var chg = false;
+        var chg = false, delChg = false;
         Object.keys(map).forEach(function (pid) {
-          var r = rows[pid]; if (!r) return;
+          var r = rows[pid];
+          if (!r) {
+            if (!isDeletedId(pid)) { markDeletedId(pid); delChg = true; }
+            map[pid].forEach(function (cid) { if (!isDeletedId(cid)) { markDeletedId(cid); delChg = true; } });
+            return;
+          }
           var av = r.avatar_url || "";
           if (!av) return;
           map[pid].forEach(function (cid) {
@@ -3778,7 +3785,7 @@ window.__mkRec = window.__mkRec || function (stream) {
             if (cc.avatar !== av) { cc.avatar = av; chg = true; }
           });
         });
-        if (chg) {
+        if (chg || delChg) {
           try { save("p2p_contacts", contacts); } catch (e) {}
           try { renderChatList(); } catch (e) {}
           try { if (S.activeChat) renderChatHead(); } catch (e) {}
