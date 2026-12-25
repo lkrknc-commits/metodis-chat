@@ -113,7 +113,7 @@
     } catch (e) {}
   }
   function p2pHideAuthPanes(keep) {
-    ["providerPane","emailPane","tgPane","pwdPane","forgotPane","newPassPane","phonePane","telPane","smsPane","completePane"].forEach(function (id) {
+    ["providerPane","emailPane","tgPane","pwdPane","forgotPane","newPassPane","phonePane","telPane","smsPane","completePane","regConfirmPane"].forEach(function (id) {
       if (id === keep) return;
       var e = document.getElementById(id); if (e) e.classList.add("hidden");
     });
@@ -139,6 +139,9 @@
   }
   window.__p2pShowComplete = function (phone) {
     try {
+      var __sess = null;
+      try { for (var __k in localStorage) { if (/^sb-.*auth-token$/.test(__k)) { var __v = null; try { __v = JSON.parse(localStorage.getItem(__k) || "null"); } catch (e00) {} if (__v && (__v.access_token || __v.user)) __sess = __v; } } } catch (e00) {}
+      if (!__sess) { if (typeof window.__p2pShowPwd === "function") window.__p2pShowPwd(false); p2pHideAuthPanes("pwdPane"); var __pp = document.getElementById("pwdPane"); if (__pp) __pp.classList.remove("hidden"); if (phone) { var __ph = document.getElementById("pwdPhone"); if (__ph) __ph.value = phone; } return true; }
       var ov = document.getElementById("authOverlay");
       if (!ov) {
         if (window.P2PCloud && window.P2PCloud.configured()) buildCloudOverlay();
@@ -328,8 +331,79 @@
     $("btnLinkedin").onclick = () => cloudOauth("linkedin_oidc", cErr);
     $("btnEmail").onclick = () => { cErr(""); pane("emailPane"); const m=$("otpMsg"); if(m){m.classList.add("hidden"); m.innerHTML="";} const vp=$("otpVerifyPane"); if(vp) vp.classList.add("hidden"); const tg=$("otpCodeToggle"); if(tg) tg.classList.remove("hidden"); const oe=$("otpEmail"); if(oe) oe.focus(); };
     /* ---- e-posta + şifre ---- */
+    /* ---- e-posta kayıt onay kodu ekranı ---- */
+    function ensureRegConfirmPane() {
+      var d = document.getElementById("regConfirmPane");
+      if (d) return d;
+      var host = null;
+      try { var cp = document.getElementById("completePane"); host = cp && cp.parentNode; } catch (e) {}
+      if (!host) { try { host = document.querySelector("#authOverlay .auth-card") || document.getElementById("authOverlay"); } catch (e) {} }
+      if (!host) return null;
+      d = document.createElement("div");
+      d.id = "regConfirmPane";
+      d.className = "hidden";
+      d.innerHTML =
+        '<p class="auth-sub">\ud83d\udce7 E-postan\u0131za <b>6 haneli onay kodu</b> g\u00f6nderdik. Kodu girip kayd\u0131n\u0131z\u0131 tamamlay\u0131n.</p>' +
+        '<div class="hint" id="regConfirmEmail" style="margin-bottom:6px"></div>' +
+        '<label class="field"><span>Onay kodu (6 hane)</span><input id="regCode" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="______" style="letter-spacing:8px;text-align:center;font-size:22px"></label>' +
+        '<button class="btn primary block" id="btnRegVerify">Do\u011frula ve Kayd\u0131 Tamamla</button>' +
+        '<div id="regCodeErr" class="err hidden"></div>' +
+        '<div class="auth-row" style="margin-top:8px">' +
+          '<button class="btn ghost xs" id="btnRegResend">Kodu tekrar g\u00f6nder</button>' +
+          '<button class="btn ghost xs" id="btnRegBack">\u2190 Giri\u015f / Kay\u0131t ekran\u0131na d\u00f6n</button>' +
+        '</div>' +
+        '<p class="hint" style="margin-top:8px">Kod gelmezse e-postan\u0131zdaki onay ba\u011flant\u0131s\u0131na da t\u0131klayabilirsiniz. Gereksiz/spam klas\u00f6r\u00fcne bak\u0131n.</p>';
+      host.appendChild(d);
+      var ce = function (m) { var e = document.getElementById("regCodeErr"); if (!e) return; if (m) { e.textContent = m; e.classList.remove("hidden"); } else { e.textContent = ""; e.classList.add("hidden"); } };
+      var vb = document.getElementById("btnRegVerify");
+      if (vb) vb.onclick = async function () {
+        ce("");
+        var code = (document.getElementById("regCode").value || "").replace(/\D/g, "");
+        if (code.length !== 6) { ce("6 haneli kodu girin."); return; }
+        var em = window.__lastSignupEmail || "";
+        if (!em) { ce("E-posta bulunamad\u0131. Kay\u0131t ekran\u0131na d\u00f6n\u00fcp tekrar deneyin."); return; }
+        try {
+          vb.disabled = true;
+          var cl = window.P2PCloud.client();
+          var r = await cl.auth.verifyOtp({ email: em, token: code, type: "signup" });
+          if (r && r.error) throw r.error;
+          await cloudAfterAuth();
+        } catch (e) {
+          ce("Kod hatal\u0131 veya s\u00fcresi dolmu\u015f. Yeni kod isteyin.");
+        } finally { vb.disabled = false; }
+      };
+      var rb = document.getElementById("btnRegResend");
+      if (rb) rb.onclick = async function () {
+        ce("");
+        var em = window.__lastSignupEmail || "";
+        if (!em) { ce("E-posta bulunamad\u0131."); return; }
+        try {
+          rb.disabled = true;
+          if (window.P2PCloud && typeof window.P2PCloud.resendConfirm === "function") await window.P2PCloud.resendConfirm(em);
+          else { var cl = window.P2PCloud.client(); var rr = await cl.auth.resend({ type: "signup", email: em, options: { emailRedirectTo: (window.P2P_SITE_BASE || location.origin + "/") } }); if (rr && rr.error) throw rr.error; }
+          ce("Kod tekrar g\u00f6nderildi. Gereksiz/spam klas\u00f6r\u00fcne bak\u0131n.");
+        } catch (e) { ce("G\u00f6nderilemedi: " + ((e && e.message) || e)); }
+        finally { rb.disabled = false; }
+      };
+      var bb = document.getElementById("btnRegBack");
+      if (bb) bb.onclick = function () {
+        d.classList.add("hidden");
+        try { if (typeof window.__p2pShowPwd === "function") window.__p2pShowPwd(false); } catch (e) {}
+        var pp = document.getElementById("pwdPane"); if (pp) pp.classList.remove("hidden");
+      };
+      return d;
+    }
+    function showRegConfirm(email) {
+      window.__lastSignupEmail = email || window.__lastSignupEmail || "";
+      var d = ensureRegConfirmPane(); if (!d) return;
+      var lbl = document.getElementById("regConfirmEmail"); if (lbl) lbl.textContent = "Kodun g\u00f6nderildi\u011fi adres: " + (window.__lastSignupEmail || "");
+      try { p2pHideAuthPanes("regConfirmPane"); } catch (e) {}
+      ["providerPane","emailPane","tgPane","pwdPane","forgotPane","newPassPane","completePane","phonePane","telPane","smsPane"].forEach(function (id) { var e = document.getElementById(id); if (e) e.classList.add("hidden"); });
+      d.classList.remove("hidden");
+      var re = document.getElementById("regCode"); if (re) { re.value = ""; try { re.focus(); } catch (e) {} }
+    }
     let PWD_REG = true;
-    const showPane = id => ["providerPane","emailPane","tgPane","pwdPane","forgotPane","newPassPane","completePane","phonePane"].forEach(x => { const e=$(x); if (e) e.classList.toggle("hidden", x !== id); });
+    const showPane = id => ["providerPane","emailPane","tgPane","pwdPane","forgotPane","newPassPane","completePane","phonePane","regConfirmPane"].forEach(x => { const e=$(x); if (e) e.classList.toggle("hidden", x !== id); });
     const pErr = m => { const e=$("pwdErr"); if(!e) return; e.textContent=m||""; e.classList.toggle("hidden", !m); };
     var bPwd = $("btnPwd"); if (bPwd) bPwd.onclick = () => { cErr(""); pErr(""); showPane("pwdPane"); var pe0=$("pwdEmail"); if (pe0) pe0.focus(); };
     $("btnPhone").onclick = () => { cErr(""); const pe=$("phoneErr"); if(pe){pe.classList.add("hidden"); pe.textContent="";} showPane("phonePane"); const ph=$("phoneNumber"); if(ph) ph.focus(); };
@@ -421,6 +495,7 @@
       btn.textContent = PWD_REG ? "Kayıt olunuyor…" : "Giriş yapılıyor…";
       try {
         if (PWD_REG) {
+          if (!em || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { pErr("Geçerli bir e-posta adresi girin."); return; }
           const nm = ($("pwdName").value||"").trim(), ph = ($("pwdPhone").value||"").trim();
           const pw2 = ($("pwdPass2") ? $("pwdPass2").value || "" : "");
           if (nm.length < 3) { pErr("Ad Soyad girin."); return; }
@@ -429,7 +504,7 @@
           const base = (em.split("@")[0] || "user").toLowerCase().replace(/[^a-z0-9_.]/g, "").slice(0, 14) || "user";
           const un = (base.length >= 3 ? base : "user" + base).slice(0, 20);
           const r = await window.P2PCloud.signUp({ email: em, password: pw, username: un, fullName: nm, phone: ph });
-          if (r.needsEmailConfirm) { pErr("Kayıt alındı. E-postanızdaki onay bağlantısına tıklayıp giriş yapın."); return; }
+          if (r.needsEmailConfirm) { try { localStorage.setItem("p2p_pending_signup", JSON.stringify({ email: em, phone: ph, name: nm, username: un, at: Date.now() })); } catch (e) {} showRegConfirm(em); return; }
         } else {
           await window.P2PCloud.signIn(em, pw);
           let _uid = "";
@@ -618,6 +693,16 @@
         $("completePane").classList.remove("hidden");
         if (cp && cp.full_name) $("cpName").value = cp.full_name;
         try { if (cp && cp.phone) { var _cph = $("cpPhone"); if (_cph && !_cph.value) { _cph.value = cp.phone; _cph.readOnly = true; } } } catch (e) {}
+        try { var _ps = JSON.parse(localStorage.getItem("p2p_pending_signup") || "null"); if (_ps) {
+          if (_ps.name && $("cpName") && !$("cpName").value) $("cpName").value = _ps.name;
+          if (_ps.username && $("cpUser") && !$("cpUser").value) $("cpUser").value = _ps.username;
+          if (_ps.phone && $("cpPhone") && !$("cpPhone").value) $("cpPhone").value = _ps.phone;
+        } } catch (e) {}
+        try { var _gu2 = await window.P2PCloud.client().auth.getUser(); var _u2 = _gu2 && _gu2.data && _gu2.data.user; var _md2 = (_u2 && _u2.user_metadata) || {};
+          if (_md2.phone && $("cpPhone") && !$("cpPhone").value) $("cpPhone").value = _md2.phone;
+          if (_md2.full_name && $("cpName") && !$("cpName").value) $("cpName").value = _md2.full_name;
+          if (_md2.username && $("cpUser") && !$("cpUser").value) $("cpUser").value = _md2.username;
+        } catch (e) {}
         $("cpUser").focus();
         if (!document.getElementById("cpSkip")) {
           const sk = document.createElement("button");
@@ -682,7 +767,7 @@
     if (window.P2PCloud && window.P2PCloud.configured()) {
       try {
         const res = await window.P2PCloud.signUp({ email: mail, password: pass, username: user, fullName: name, phone: phoneRaw });
-        if (res.needsEmailConfirm) return window.p2pShowConfirm(window.__lastSignupEmail || "");
+        if (res.needsEmailConfirm) { try { localStorage.setItem("p2p_pending_signup", JSON.stringify({ email: mail, phone: phoneRaw, name: name, username: user, at: Date.now() })); } catch (e) {} return window.p2pShowConfirm(window.__lastSignupEmail || ""); }
         const cp = await window.P2PCloud.myProfile();
         const prof = cp ? cloudProfileToLocal(cp) : { id: res.userId, nick: name, email: mail, username: user };
         sessionStart({ id: prof.id, name: name, email: mail, username: user, phone: phoneRaw, at: Date.now() });
@@ -737,6 +822,7 @@
     finishAuth("Giriş yapıldı…");
   }
   function finishAuth(msg) {
+    try { localStorage.removeItem("p2p_pending_signup"); } catch (e) {}
     try { if (!localStorage.getItem("p2p_lang")) localStorage.setItem("p2p_lang", "tr"); } catch (e) {}
     toastMsg(msg, "ok");
     setTimeout(() => { try { location.reload(); } catch (e) {} setTimeout(() => { try { location.href = location.pathname + location.search; } catch (e2) {} }, 900); }, 400);

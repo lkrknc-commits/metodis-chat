@@ -153,7 +153,7 @@
     const c = client(); if (!c) throw new Error("Bulut yapılandırılmadı");
     const { data, error } = await c.auth.signUp({
       email, password,
-      options: { data: { username, full_name: fullName } }
+      options: { data: { username, full_name: fullName, phone: phone || "" } }
     });
     if (error) throw error;
     const uid = data.user && data.user.id;

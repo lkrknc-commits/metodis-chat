@@ -468,12 +468,12 @@
     var n = 0, done = false;
     function fill() {
       try {
-        if (phone && typeof window.__p2pShowComplete === "function" && window.__p2pShowComplete(phone)) return;
         var _emL = ""; try { _emL = localStorage.getItem("p2p_last_email") || ""; } catch (e) {}
         if (typeof window.__p2pShowPwd === "function") window.__p2pShowPwd(!!_emL);
+        try { ["providerPane","emailPane","tgPane","forgotPane","newPassPane","completePane","phonePane","telPane","smsPane","regConfirmPane"].forEach(function (id) { var el = $(id); if (el) el.classList.add("hidden"); }); var _pw = $("pwdPane"); if (_pw) _pw.classList.remove("hidden"); } catch (e0) {}
         ["pwdPhone", "cpPhone", "regPhone", "onboardPhone"].forEach(function (id) {
           var el = $(id);
-          if (el && phone) { el.value = phone; if (id === "pwdPhone" || id === "cpPhone") el.readOnly = true; }
+          if (el && phone) { el.value = phone; if (id === "cpPhone") el.readOnly = true; }
         });
         var em = $("pwdEmail"); if (em) { try { em.focus(); } catch (e) {} }
       } catch (e) {}

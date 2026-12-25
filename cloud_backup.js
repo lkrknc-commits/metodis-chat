@@ -143,8 +143,8 @@
   function normPh(x) { var s = String(x || "").replace(/[\s\-().]/g, ""); if (!s) return ""; if (s.charAt(0) === "+") return "+" + s.slice(1).replace(/\D/g, ""); s = s.replace(/\D/g, ""); if (s.indexOf("00") === 0) return "+" + s.slice(2); if (s.charAt(0) === "0") return "+90" + s.slice(1); if (s.length === 10 && s.charAt(0) === "5") return "+90" + s; if (s.indexOf("90") === 0 && s.length === 12) return "+" + s; return "+" + s; }
   function kvGetP(k) { return new Promise(function (r) { try { var q = indexedDB.open("p2p_phone_db", 1); q.onupgradeneeded = function (e) { var x = e.target.result; if (!x.objectStoreNames.contains("kv")) x.createObjectStore("kv"); }; q.onsuccess = function () { try { var g = q.result.transaction("kv", "readonly").objectStore("kv").get(k); g.onsuccess = function () { r(g.result || null); }; g.onerror = function () { r(null); }; } catch (e) { r(null); } }; q.onerror = function () { r(null); }; } catch (e) { r(null); } }); }
   async function phone() { try { var v = await kvGetP("verified"); if (v && v.phone) return normPh(v.phone); } catch (e) {} try { var b = await kvGet("backup_phone"); if (b) return normPh(b); } catch (e) {} try { var b2 = await kvGetP("backup_phone"); if (b2) return normPh(b2); } catch (e) {} try { var p = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); return normPh(p.phone || ""); } catch (e) { return ""; } }
-  async function wreq(method, path, body, ctype) {
-    var tk = await jwt(), ph = await phone();
+  async function wreq(method, path, body, ctype, phoneOverride) {
+    var tk = await jwt(), ph = phoneOverride ? normPh(phoneOverride) : await phone();
     if (!worker()) throw new Error("WORKER_URL");
     if (!tk) throw new Error("NO_SESSION");
     var r = await fetch(worker() + path, { method: method, headers: { "Authorization": "Bearer " + tk, "apikey": ANON, "x-p2p-phone": ph, "Content-Type": ctype || "application/octet-stream" }, body: body });
@@ -580,6 +580,7 @@
       await kvSet("cfg", { enabled: true, period: cfg0.period || "daily", lastAt: 0, parts: {}, lastHash: "" });
       await doBackup("", key, function () {});
       try { await contactsPush(); } catch (e) {}
+      try { var _op = normPh(oldPhone || ""); if (_op && _op !== np) { var _dr = await wreq("DELETE", "/backup/manifest", null, null, _op); if (_dr && _dr.ok && _dr.deleted) { try { if (window.toast) toast("Eski numaradaki bulut yedegi silindi", "ok"); } catch (e) {} } } } catch (e) {}
       try { if (window.toast) toast("Bulut yedegi yeni numaraya tasindi", "ok"); } catch (e) {}
     } catch (e) { try { console.warn("phone-changed backup", e && e.message); } catch (_) {} }
   }

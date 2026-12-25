@@ -356,6 +356,23 @@ export default {
         await commitTree(env, [{ path: "backups/" + id + ".p2pb." + n, mode: "100644", type: "blob", sha: null }], "del " + n);
         return json({ ok: true, deleted: true });
       }
+      if (p === "/backup/manifest" && req.method === "DELETE") {
+        const base = await baseRef(env);
+        const tr = await gh(env, "GET", "/git/trees/" + base.treeSha + "?recursive=1");
+        if (!tr.ok) return json({ ok: false, error: "tree:" + tr.status }, 502);
+        const manPath = "backups/" + id + ".json";
+        const pref = "backups/" + id + ".p2pb.";
+        const entries = [];
+        let parts = 0, hasMan = false;
+        for (const x of (tr.data.tree || [])) {
+          if (x.type !== "blob") continue;
+          if (x.path === manPath) { hasMan = true; entries.push({ path: x.path, mode: "100644", type: "blob", sha: null }); }
+          else if (x.path.indexOf(pref) === 0) { parts++; entries.push({ path: x.path, mode: "100644", type: "blob", sha: null }); }
+        }
+        if (!entries.length) return json({ ok: true, deleted: false, manifest: false, parts: 0 });
+        await commitTree(env, entries, "del backup " + id.slice(0, 6));
+        return json({ ok: true, deleted: true, manifest: hasMan, parts: parts });
+      }
       return json({ ok: false, error: "not_found" }, 404);
     } catch (e) {
       return json({ ok: false, error: String((e && e.message) || e) }, 500);
