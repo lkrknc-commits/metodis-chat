@@ -65,7 +65,7 @@
     const rec = { id: p.id, username: p.username || "", name: p.nick || "", avatar: p.avatar || "",
       emailHash: p.email ? await sha("p2psmartchat:mail:" + normMail(p.email)) : "",
       phoneHash: p.phone ? await sha("p2psmartchat:v2:" + normTel(p.phone)) : "",
-      email: pr.showEmail ? (p.email || "") : "", phone: pr.showPhone ? (p.phone || "") : "",
+      email: "", phone: pr.showPhone ? (p.phone || "") : "",
       ts: Date.now() };
     cachePut(rec);
     if (window.P2PDir) window.P2PDir.publish(rec).catch(() => {});
@@ -374,7 +374,7 @@
   function openMiniProfile(id) {
     const c = (LS.get("p2p_contacts", {}) || {})[id] || {};
     const prof = LS.get("p2p_profile_v2", {}) || {};
-    const showMail = c.showEmail !== false, showPhone = c.showPhone !== false;
+    const showMail = false, showPhone = c.showPhone !== false;
     let m = $("miniProfile");
     if (m) m.remove();
     m = document.createElement("div");

@@ -3809,6 +3809,7 @@ async function contactTakenCheck(email, phone){
 async function saveProfile() {
     const nick = $("profNick").value.trim() || P.nick;
     const phoneEl = $("profPhone");
+    const __prevPhone = P.phone || "";
     let phone = phoneEl ? trPhone(phoneEl.value) : "";
     if (!phone) phone = P.phone || "";
     if (!phone) { try { const st = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); if (st && st.phone) phone = st.phone; } catch (e) {} }
@@ -3832,6 +3833,7 @@ async function saveProfile() {
     } else if (phone) { P.phone = phone; }
     save("p2p_profile_v2", P);
     if (!hadPhone && phone) { try { window.dispatchEvent(new CustomEvent("p2p-phone-save", { detail: { phone: phone } })); } catch (e) {} }
+    if (__prevPhone && phone && __prevPhone !== phone) { try { window.dispatchEvent(new CustomEvent("p2p-phone-changed", { detail: { oldPhone: __prevPhone, newPhone: phone } })); } catch (e) {} }
     broadcast({ t: "prof", nick: P.nick, avatar: P.avatar, slogan: P.slogan, status: P.status });
     if (__avChg || (P.avatar && String(P.avatar).indexOf("data:") === 0)) {
       try {
@@ -4002,9 +4004,17 @@ async function saveProfile() {
     $("onboardSave").onclick = async () => {
       const nick = $("onboardNick").value.trim();
       if (!nick) return toast("Lütfen bir ad girin", "err");
-      const phone = trPhone($("onboardPhone").value);
+      const mail = String(($("onboardEmail") || {}).value || "").trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return toast("Geçerli bir e-posta adresi girin (zorunlu)", "err");
+      const rawPh = String(($("onboardPhone") || {}).value || "").trim();
+      if (!rawPh) return toast("Telefon numarası zorunlu", "err");
+      const phone = (window.__p2pNormPhone ? window.__p2pNormPhone(rawPh) : trPhone(rawPh));
+      if (!phone || phone.charAt(0) !== "+" || phone.replace(/\D/g, "").length < 10) return toast("Telefon numarası ülke kodu ile olmalı (ör. +90 5xx xxx xx xx)", "err");
+      if (window.P2PContactTaken && typeof window.P2PContactTaken.check === "function") {
+        try { const r = await window.P2PContactTaken.check(mail, phone); if (r && r.taken) { if (window.P2PContactTaken.popup) window.P2PContactTaken.popup(r.field || "email"); return; } } catch (e) {}
+      }
       const id = (await phoneToId(phone)) || randId(10);
-      P = { id, nick, avatar: S.avatarTemp || "", slogan: "", status: "available", phone,
+      P = { id, nick, email: mail, avatar: S.avatarTemp || "", slogan: "", status: "available", phone,
         shareLoc: false, pin: "", autoLock: false, sounds: { msg: "crystal", call: "corporate", video: "meeting" } };
       save("p2p_profile_v2", P);
       enterApp();

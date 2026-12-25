@@ -125,10 +125,15 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
       <input id="onboardNick" maxlength="24" placeholder="Adınız" />
     </label>
     <label class="field">
-      <span data-i18n="phoneLabel">Telefon numarası (isteğe bağlı)</span>
+      <span>E-posta adresi (zorunlu)</span>
+      <input id="onboardEmail" type="email" maxlength="80" inputmode="email" autocomplete="email" placeholder="ornek@eposta.com" />
+    </label>
+    <label class="field">
+      <span>Telefon numarası (zorunlu · ülke kodu ile: +90…)</span>
       <input id="onboardPhone" maxlength="20" inputmode="tel" placeholder="+90 5xx xxx xx xx" />
     </label>
     <p class="hint" data-i18n="phoneHint">Numaranız kimseyle paylaşılmaz; yalnızca QR kodunuz ve kimliğiniz üretilir.</p>
+    <p class="hint">E-posta ve telefon numarası zorunludur; bulut hesabınız bu iki bilgiyle açılır. E-postanız diğer kullanıcılara gösterilmez.</p>
     <button id="onboardSave" class="btn primary block" data-i18n="start">Başla</button>
   </div>
 </section>
@@ -292,13 +297,6 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
           <select id="privSearchable" class="select-sm">
             <option value="1">Görün</option>
             <option value="0">Görünme</option>
-          </select>
-        </div>
-        <div class="row-between">
-          <span class="label-mini">E-postam görünsün</span>
-          <select id="privShowEmail" class="select-sm">
-            <option value="0">Kapalı</option>
-            <option value="1">Açık</option>
           </select>
         </div>
         <div class="row-between">
@@ -693,7 +691,7 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
   <script src="rehber_tab.js?v=10"></script>
 <style id="grpIconCss">.call-row .call-back[data-gdel],.comm-row .call-back[data-gdel]{background:transparent!important;border-color:transparent!important;box-shadow:none!important;border-radius:0!important}.call-row .call-back,.comm-row .call-back{box-shadow:none!important}.call-row .call-back:has(svg){background:transparent!important;border-color:transparent!important;border-radius:0!important}</style>
 <script src="backup.js?v=3"></script>
-<script src="cloud_backup.js?v=3"></script>
+<script src="cloud_backup.js?v=7"></script>
 <script src="qr_login.js?v=3"></script>
 <script src="onboarding.js?v=t46-1"></script>
 <script src="duyuru_popup.js?v=1"></script>

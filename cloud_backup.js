@@ -177,6 +177,7 @@
     await kvSet("last", { hash: hash, at: cfg.lastAt });
     for (var n in old) { if (!pm[n]) { try { await wreq("DELETE", "/backup/part?name=" + n); } catch (e) {} } }
     p(100, "Yedeklendi");
+    try { await contactsPush(); } catch (e) {}
     return { ok: true, hash: hash, bytes: enc.length };
   }
 
@@ -190,6 +191,102 @@
     if (await sha256hex(enc) !== man.sha256) throw new Error("CORRUPT");
     return enc;
   }
+  /* ---------- Rehber (kisiler) bulut senkronu ----------
+     Telefon numarasindan turetilen anahtarla (PBKDF2) sifrelenir; P2PB1 zarfi kullanilir.
+     Worker'da yedek alani icinde "rehber" parca adiyla durur: /backup/part?name=rehber */
+  var REHBER_PART = "rehber";
+  function rehberLs() {
+    var o = {};
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (!k) continue;
+        if (k === "p2p_contacts" || k === "p2p_yerel_rehber_v1" || k.indexOf("p2p_contact_") === 0) o[k] = localStorage.getItem(k);
+      }
+    } catch (e) {}
+    return o;
+  }
+  async function rehberKey() {
+    try { var k = await kvGet("key"); if (k) { var ks = await kvGet("keySalt"); return { key: k, salt: ks && ks.salt ? ub64(ks.salt) : null, iters: (ks && ks.iters) || 600000 }; } } catch (e) {}
+    return null;
+  }
+  async function contactsPush() {
+    try {
+      var ph = await phone(); if (!ph) return false;
+      var ls = rehberLs(); if (!Object.keys(ls).length) return false;
+      var payload = JSON.stringify({ v: 1, at: Date.now(), phone: ph, ls: ls });
+      var enc = null, rk = await rehberKey();
+      if (rk && rk.key) {
+        enc = await encryptBytes("", new TextEncoder().encode(payload), rk.key, null, 600000);
+      } else {
+        var salt = crypto.getRandomValues(new Uint8Array(16));
+        var key = await deriveKey(ph, salt, 150000);
+        enc = await encryptBytes("", new TextEncoder().encode(payload), key, salt, 150000);
+      }
+      await wreq("PUT", "/backup/part?name=" + REHBER_PART, enc);
+      try { localStorage.setItem("p2p_rehber_cloud_at", String(Date.now())); } catch (e) {}
+      return true;
+    } catch (e) { try { console.warn("[rehber-cloud]", e && e.message); } catch (e0) {} return false; }
+  }
+  function rehberBirlestir(ls) {
+    var added = 0;
+    if (!ls || typeof ls !== "object") return 0;
+    try {
+      var inC = JSON.parse(ls.p2p_contacts || "{}") || {};
+      var curC = {}; try { curC = JSON.parse(localStorage.getItem("p2p_contacts") || "{}") || {}; } catch (e) {}
+      var ch = 0;
+      for (var id in inC) {
+        if (!Object.prototype.hasOwnProperty.call(inC, id)) continue;
+        if (!curC[id]) { curC[id] = inC[id]; ch++; }
+        else if (inC[id] && inC[id].avatar && !curC[id].avatar) { curC[id].avatar = inC[id].avatar; ch++; }
+      }
+      if (ch) { localStorage.setItem("p2p_contacts", JSON.stringify(curC)); added += ch; }
+    } catch (e) {}
+    try {
+      var inR = JSON.parse(ls.p2p_yerel_rehber_v1 || "[]") || [];
+      var curR = []; try { curR = JSON.parse(localStorage.getItem("p2p_yerel_rehber_v1") || "[]") || []; } catch (e) {}
+      var seen = {};
+      curR.forEach(function (x) { var d = String((x && x.tel) || "").replace(/\D/g, ""); seen[d.slice(-10)] = 1; });
+      var ch2 = 0;
+      inR.forEach(function (x) { var d = String((x && x.tel) || "").replace(/\D/g, ""); var kk = d.slice(-10); if (d && !seen[kk]) { curR.push(x); seen[kk] = 1; ch2++; } });
+      if (ch2) { localStorage.setItem("p2p_yerel_rehber_v1", JSON.stringify(curR)); added += ch2; }
+    } catch (e) {}
+    return added;
+  }
+  async function contactsPull(apply) {
+    try {
+      var ph = await phone(); if (!ph) return null;
+      var r = await wreq("GET", "/backup/part?name=" + REHBER_PART); if (!r) return null;
+      var buf = new Uint8Array(await r.arrayBuffer());
+      var js = null, rk = await rehberKey();
+      if (rk && rk.key) { try { js = await decryptBytesKey(rk.key, buf); } catch (e) { js = null; } }
+      if (!js) { try { js = await decryptBytes(ph, buf); } catch (e2) { return null; } }
+      var data = JSON.parse(js);
+      if (apply && data && data.ls) { data.added = rehberBirlestir(data.ls); }
+      return data;
+    } catch (e) { return null; }
+  }
+  var REHBER_SON = 0, REHBER_BUSY = false, REHBER_RELOADED = false;
+  async function autoContacts(force) {
+    if (REHBER_BUSY) return; if (!force && Date.now() - REHBER_SON < 15000) return;
+    REHBER_BUSY = true; REHBER_SON = Date.now();
+    try {
+      var ph = await phone(); if (!ph) return;
+      var tk = await jwt(); if (!tk) return;
+      var data = await contactsPull(true);
+      if (data && data.added > 0) {
+        try { window.dispatchEvent(new CustomEvent("p2p-contacts-updated", { detail: data })); } catch (e) {}
+        try { if (window.P2PRehber && typeof window.P2PRehber.otoOku === "function") window.P2PRehber.otoOku(); } catch (e) {}
+        var once = false; try { once = sessionStorage.getItem("p2p_rehber_reload") === "1"; } catch (e) {}
+        if (!once && !REHBER_RELOADED) {
+          REHBER_RELOADED = true;
+          try { sessionStorage.setItem("p2p_rehber_reload", "1"); } catch (e) {}
+          setTimeout(function () { try { location.reload(); } catch (e) {} }, 400);
+        }
+      }
+    } catch (e) {} finally { REHBER_BUSY = false; }
+  }
+
   async function doRestore(pw, saveKey) {
     var enc = await fetchBackupBytes();
     var h = null, js;
@@ -218,115 +315,219 @@
   /* ---------- Arayuz ---------- */
   var EYE_ON = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>';
   var EYE_OFF = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.31-.78l3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01z"/></svg>';
-  var modal = null;
+  var modal = null, CLOUD_HAS = null;
   function mk(tag, css, txt) { var e = document.createElement(tag); if (css) e.style.cssText = css; if (txt !== undefined) e.textContent = txt; return e; }
-  function openModal() {
-    if (modal) { modal.style.display = "flex"; return; }
+  function el(id) { try { return modal ? modal.querySelector("#" + id) : null; } catch (e) { return null; } }
+  function showMode(m) {
+    var map = { create: "cbCreate", login: "cbLogin", ready: "cbReady", fp: "cbFp" };
+    Object.keys(map).forEach(function (k) { var e = el(map[k]); if (e) e.style.display = (k === m) ? "" : "none"; });
+  }
+  async function appEmail() { try { var c = window.P2PCloud.client(); var r = await c.auth.getUser(); return (r && r.data && r.data.user && r.data.user.email) || ""; } catch (e) { return ""; } }
+  function fillIdentity() {
+    var pe = el("cbPhone"), me = el("cbMail");
+    phone().then(function (ph) { if (pe) pe.value = ph || ""; });
+    appEmail().then(function (em) { if (me) me.value = em || ""; });
+  }
+  function pwErr(t) { var s = el("cbState"); if (s) s.textContent = t || ""; }
+  async function checkCloud() {
+    CLOUD_HAS = null;
+    try { var mr = await wreq("GET", "/backup/manifest"); CLOUD_HAS = !!mr; } catch (e) { CLOUD_HAS = false; }
+    return CLOUD_HAS;
+  }
+  function buildModal() {
     modal = mk("div", "position:fixed;inset:0;z-index:99980;background:rgba(3,7,18,.72);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto");
     modal.id = "p2pCloudModal";
     var box = mk("div", "max-width:420px;width:100%;background:#131c2e;border:1px solid #233149;border-radius:14px;padding:18px;color:#e6edf7;font-family:system-ui,sans-serif");
-    box.innerHTML = '<style>input[type=password]::-ms-reveal,input[type=password]::-ms-clear{display:none!important}</style>' + '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px"><h2 style="margin:0 0 4px;font-size:18px">Bulut Yedekleme</h2><button type="button" id="cbX" aria-label="Kapat" title="Kapat" style="flex:0 0 auto;width:36px;height:36px;border:1px solid #2b3b57;border-radius:8px;background:#0e1626;color:#e6edf7;font-size:18px;line-height:1;cursor:pointer;padding:0">✕</button></div>' +
-      '<p style="margin:0 0 12px;font-size:13px;color:#9aa9c2">Uçtan uca şifreli. Şifre cihazdan çıkmaz.</p>' +
-      '<label style="display:block;font-size:13px;margin:8px 0 4px">Bilgilerimi buluta kaydet</label>' +
-      '<select id="cbPeriod" style="width:100%;padding:10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff"><option value="hourly">Her saat</option><option value="daily">Her gun</option><option value="weekly">Her hafta</option><option value="yearly">Yilda bir</option></select>' +
-      '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:10px 0"><input type="checkbox" id="cbEnable"> <span>Zaman araligi yedeklemesi acik</span></label>' +
-      '<div id="cbPwBox">' +
-      '<label style="display:block;font-size:13px;margin:8px 0 4px">Yedek sifresi (bir kez belirlenir)</label>' +
-      '<div style="position:relative"><input type="text" id="cbPw1" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="En az 8 karakter" style="width:100%;box-sizing:border-box;padding:10px 48px 10px 10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff;-webkit-text-security:disc;text-security:disc">' +
-      '<button type="button" class="cb-eye" data-eye="cbPw1" title="Sifreyi goster" aria-label="Sifreyi goster" aria-pressed="false" style="position:absolute;right:2px;top:50%;transform:translateY(-50%);width:40px;height:40px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:8px;color:#9aa9c2;cursor:pointer;padding:0">' + EYE_ON + '</button></div>' +
-      '<div style="position:relative;margin-top:6px"><input type="text" id="cbPw2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Sifre tekrar" style="width:100%;box-sizing:border-box;padding:10px 48px 10px 10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff;-webkit-text-security:disc;text-security:disc">' +
-      '<button type="button" class="cb-eye" data-eye="cbPw2" title="Sifreyi goster" aria-label="Sifreyi goster" aria-pressed="false" style="position:absolute;right:2px;top:50%;transform:translateY(-50%);width:40px;height:40px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:8px;color:#9aa9c2;cursor:pointer;padding:0">' + EYE_ON + '</button></div>' +
-      '<p style="font-size:12px;color:#9aa9c2;margin:6px 0 0">Bu sifre bu cihazda bir kez girilir; sonraki kayitlarda tekrar sorulmaz. Giris parolanizdan ayridir. Unutulan yedek sifresi geri alinamaz.</p>' +
-      '</div>' +
-      '<p id="cbPwSet" style="display:none;font-size:12px;color:#4ade80;margin:6px 0 0">Bulut sifresi bu cihazda kayitli. Tekrar sorulmaz.</p>' +
-      '<label style="display:block;font-size:13px;margin:10px 0 4px">Telefon numarasi (yedek kimligi icin)</label>' +
-      '<input type="tel" id="cbPhone" placeholder="+90 5xx xxx xx xx" style="width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff">' +
-      '<button id="cbSave" style="margin-top:12px;width:100%;padding:11px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-weight:600">Kaydet</button>' +
-      '<button id="cbCancel" style="margin-top:8px;width:100%;padding:11px;border:0;border-radius:10px;background:#334155;color:#fff">Vazgec</button>' +
-      '<hr style="border-color:#233149;margin:14px 0">' +
-      '<button id="cbRestore" style="width:100%;padding:11px;border:0;border-radius:10px;background:#0f7b4f;color:#fff;font-weight:600">Buluttan bilgilerimi indir</button>' +
-      '<p id="cbState" style="font-size:12px;color:#9aa9c2;margin:10px 0 0"></p>';
-    try { if (!(window.CSS && CSS.supports && CSS.supports("-webkit-text-security", "disc"))) { box.querySelector("#cbPw1").type = "password"; box.querySelector("#cbPw2").type = "password"; } } catch (e) {}
+    var inp = 'style="width:100%;box-sizing:border-box;padding:10px 48px 10px 10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff;-webkit-text-security:disc;text-security:disc"';
+    var lock = 'style="width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #233149;background:#0b1220;color:#9aa9c2" readonly';
+    function eyeBtn(id) { return '<button type="button" class="cb-eye" data-eye="' + id + '" title="Şifreyi göster" aria-label="Şifreyi göster" aria-pressed="false" style="position:absolute;right:2px;top:50%;transform:translateY(-50%);width:40px;height:40px;display:flex;align-items:center;justify-content:center;background:transparent;border:0;border-radius:8px;color:#9aa9c2;cursor:pointer;padding:0">' + EYE_ON + '</button>'; }
+    function pwField(id, ph) { return '<div style="position:relative;margin-top:6px"><input type="text" id="' + id + '" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + ph + '" ' + inp + '>' + eyeBtn(id) + '</div>'; }
+    var L = function (t) { return '<div style="font-size:11px;color:#8fa3bf;letter-spacing:.06em;margin:10px 0 4px">' + t + '</div>'; };
+    var B = function (id, bg, t, mt) { return '<button id="' + id + '" style="margin-top:' + (mt === undefined ? 10 : mt) + 'px;width:100%;padding:11px;border:0;border-radius:10px;background:' + bg + ';color:#fff;font-weight:600">' + t + '</button>'; };
+    box.innerHTML = '<style>input[type=password]::-ms-reveal,input[type=password]::-ms-clear{display:none!important}</style>' +
+      '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px"><h2 style="margin:0 0 4px;font-size:18px">Bulut Hesabı</h2><button type="button" id="cbX" aria-label="Kapat" title="Kapat" style="flex:0 0 auto;width:36px;height:36px;border:1px solid #2b3b57;border-radius:8px;background:#0e1626;color:#e6edf7;font-size:18px;line-height:1;cursor:pointer;padding:0">✕</button></div>' +
+      '<p style="margin:0 0 10px;font-size:12px;color:#9aa9c2">Uçtan uca şifreli. Telefon ve e-posta uygulamadaki hesabınızdan gelir, değiştirilemez.</p>' +
+      L("TELEFON (UYGULAMADAN)") + '<input type="text" id="cbPhone" ' + lock + '>' +
+      L("E-POSTA (HESABINIZDAN)") + '<input type="text" id="cbMail" ' + lock + '>' +
+      '<div id="cbCreate" style="display:none">' + L("BULUT ŞİFRESİ") + pwField("cbPw1", "En az 8 karakter") + pwField("cbPw2", "Şifre (tekrar)") +
+      '<p style="font-size:12px;color:#9aa9c2;margin:6px 0 0">Bu şifre cihazda kayıtlı kalır; uygulamadan çıkış yapsanız da silinmez. Yalnızca uygulamayı kaldırınca veya verileri silince yeniden istenir.</p>' +
+      B("cbCreateBtn", "#2563eb", "Bulut Hesabı Oluştur") + '</div>' +
+      '<div id="cbLogin" style="display:none">' + L("BULUT ŞİFRESİ") + pwField("cbPw3", "Şifrenizi girin") +
+      '<div style="display:flex;gap:8px;margin-top:10px"><button id="cbRestore" style="flex:1;padding:11px;border:0;border-radius:10px;background:#0f7b4f;color:#fff;font-weight:600">⬇ Buluttan İndir</button><button id="cbSave" style="flex:1;padding:11px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-weight:600">⬆ Buluta Yükle</button></div>' +
+      '<button id="cbForgot" style="margin-top:8px;width:100%;padding:9px;border:0;border-radius:10px;background:transparent;color:#60a5fa;text-decoration:underline">Şifremi unuttum</button></div>' +
+      '<div id="cbReady" style="display:none"><p style="font-size:12px;color:#4ade80;margin:10px 0 0">Bulut şifresi bu cihazda kayıtlı. Tekrar sorulmaz.</p>' +
+      '<div style="display:flex;gap:8px;margin-top:10px"><button id="cbRestore2" style="flex:1;padding:11px;border:0;border-radius:10px;background:#0f7b4f;color:#fff;font-weight:600">⬇ Buluttan İndir</button><button id="cbSave2" style="flex:1;padding:11px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-weight:600">⬆ Buluta Yükle</button></div></div>' +
+      '<div id="cbFp" style="display:none">' + L("ŞİFREMİ UNUTTUM") +
+      '<p style="font-size:12px;color:#9aa9c2;margin:0 0 8px">Kayıtlı e-postanıza 6 haneli doğrulama kodu gönderilir.</p>' +
+      B("cbFpSend", "#2563eb", "Kod Gönder", 0) +
+      '<div id="cbFpStep2" style="display:none">' + L("KOD") + '<input type="text" id="cbFpCode" inputmode="numeric" maxlength="6" placeholder="6 haneli kod" style="width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #2b3b57;background:#0e1626;color:#fff">' + B("cbFpVerify", "#0f7b4f", "Doğrula", 8) + '</div>' +
+      '<div id="cbFpStep3" style="display:none">' + L("YENİ BULUT ŞİFRESİ") + pwField("cbFpPw1", "En az 8 karakter") + pwField("cbFpPw2", "Şifre (tekrar)") +
+      '<p style="font-size:12px;color:#fbbf24;margin:6px 0 0">Dikkat: Eski bulut yedeği bu şifreyle açılamaz. Yeni şifre kaydedilince eski yedek silinir ve bu cihazdaki verilerle yeni yedek oluşturulur.</p>' +
+      B("cbFpSave", "#2563eb", "Şifreyi Kaydet", 8) + '</div>' +
+      '<button id="cbFpBack" style="margin-top:8px;width:100%;padding:9px;border:0;border-radius:10px;background:transparent;color:#9aa9c2">← Geri</button></div>' +
+      '<p id="cbState" style="font-size:12px;color:#9aa9c2;margin:10px 0 0"></p>' +
+      '<button id="cbCancel" style="margin-top:10px;width:100%;padding:10px;border:0;border-radius:10px;background:#334155;color:#fff">Kapat</button>';
+    try { if (!(window.CSS && CSS.supports && CSS.supports("-webkit-text-security", "disc"))) { ["cbPw1","cbPw2","cbPw3","cbFpPw1","cbFpPw2"].forEach(function (id) { var e = el(id); if (e) e.type = "password"; }); } } catch (e) {}
     modal.appendChild(box);
-    try { var _x = box.querySelector("#cbX"); if (_x) _x.onclick = function(){ try { modal.style.display = "none"; } catch(e){} }; } catch (e) {}
-    modal.addEventListener("click", function (e) { if (e.target === modal) modal.style.display = "none"; });
     document.body.appendChild(modal);
-    box.querySelector("#cbCancel").onclick = function () { modal.style.display = "none"; };
-    box.querySelector("#cbSave").onclick = saveSettings;
-    box.querySelector("#cbRestore").onclick = restoreUi;
+    modal.addEventListener("click", function (e) { if (e.target === modal) modal.style.display = "none"; });
+    el("cbX").onclick = el("cbCancel").onclick = function () { modal.style.display = "none"; };
+    el("cbCreateBtn").onclick = createCloud;
+    el("cbSave").onclick = uploadWithPw;
+    el("cbSave2").onclick = uploadWithKey;
+    el("cbRestore").onclick = downloadWithPw;
+    el("cbRestore2").onclick = downloadWithKey;
+    el("cbForgot").onclick = openForgot;
+    el("cbFpSend").onclick = fpSend;
+    el("cbFpVerify").onclick = fpVerify;
+    el("cbFpSave").onclick = fpSave;
+    el("cbFpBack").onclick = function () { showMode("login"); pwErr(""); };
     box.querySelectorAll("button[data-eye]").forEach(function (b) {
       b.onclick = function () {
-        var inp = box.querySelector("#" + b.getAttribute("data-eye")); if (!inp) return;
+        var inp2 = el(b.getAttribute("data-eye")); if (!inp2) return;
         var show = b.getAttribute("aria-pressed") !== "true";
-        if (inp.type === "password") { inp.type = show ? "text" : "password"; } else { inp.style.webkitTextSecurity = show ? "none" : "disc"; inp.style.textSecurity = show ? "none" : "disc"; }
+        if (inp2.type === "password") { inp2.type = show ? "text" : "password"; } else { inp2.style.webkitTextSecurity = show ? "none" : "disc"; inp2.style.textSecurity = show ? "none" : "disc"; }
         b.style.color = show ? "#60a5fa" : "#9aa9c2";
-        b.title = show ? "Sifreyi gizle" : "Sifreyi goster";
+        b.title = show ? "Şifreyi gizle" : "Şifreyi göster";
         b.setAttribute("aria-label", b.title);
         b.setAttribute("aria-pressed", show ? "true" : "false");
         b.innerHTML = show ? EYE_OFF : EYE_ON;
       };
     });
-    kvGet("cfg").then(function (c) { if (c) { box.querySelector("#cbPeriod").value = c.period || "daily"; box.querySelector("#cbEnable").checked = !!c.enabled; } });
-    kvGet("key").then(function (k) { var pb = box.querySelector("#cbPwBox"), ps = box.querySelector("#cbPwSet"); if (k) { if (pb) pb.style.display = "none"; if (ps) ps.style.display = "block"; } });
-    paintState();
-    phone().then(function (ph) { var e = box.querySelector("#cbPhone"); if (e && ph) e.value = ph; });
   }
   async function paintState() {
-    var st = document.getElementById("cbState"); if (!st) return;
-    var l = await kvGet("last"); var cfg = await kvGet("cfg");
-    if (l && l.at) { var d = Date.now() - l.at; st.textContent = "Son yedek: " + (d < 60000 ? "az once" : d < 3600000 ? Math.round(d / 60000) + " dk once" : Math.round(d / 3600000) + " saat once") + (cfg && cfg.period ? " - " + cfg.period : ""); } else st.textContent = "Henuz yedek yok.";
+    var st = el("cbState"); if (!st) return;
+    var l = await kvGet("last");
+    if (l && l.at) { var d = Date.now() - l.at; st.textContent = "Son yedek: " + (d < 60000 ? "az önce" : d < 3600000 ? Math.round(d / 60000) + " dk önce" : Math.round(d / 3600000) + " saat önce"); }
+    else st.textContent = "";
   }
-  async function saveSettings() {
-    var box = modal, st = box.querySelector("#cbState");
-    var period = box.querySelector("#cbPeriod").value, en = box.querySelector("#cbEnable").checked;
-    var phEl = box.querySelector("#cbPhone");
-    var ph = normPh((phEl && phEl.value) || "");
-    if (!/^\+[1-9]\d{7,14}$/.test(ph)) { st.textContent = "Telefon numarasi gerekli (or. +90 5xx xxx xx xx)."; return; }
-    try { await kvSet("backup_phone", ph); } catch (e) {}
-    var key = null; try { key = await kvGet("key"); } catch (e) {}
-    if (!key) {
-      var p1 = box.querySelector("#cbPw1").value, p2 = box.querySelector("#cbPw2").value;
-      if (p1.length < 8) { st.textContent = "Sifre en az 8 karakter olmali."; return; }
-      if (p1 !== p2) { st.textContent = "Sifreler eslesmiyor."; return; }
-      try { var mr = await wreq("GET", "/backup/manifest"); if (mr) { var ok = confirm("Bulutta bu numaraya ait bir yedek var. Bu cihazdaki verilerle uzerine yazilsin mi?\nTamam = uzerine yaz\nIptal = vazgec (once 'Buluttan bilgilerimi indir'e basin)"); if (!ok) { st.textContent = "Iptal edildi. Once 'Buluttan bilgilerimi indir'e basin."; return; } } } catch (e0) {}
-      st.textContent = "Anahtar uretiliyor (PBKDF2 600.000)...";
-      var salt = crypto.getRandomValues(new Uint8Array(16));
-      key = await deriveKey(p1, salt, 600000);
-      await kvSet("key", key); await kvSet("keySalt", { salt: b64(salt), iters: 600000 });
-    }
+  async function ensureIdentity() {
+    var ph = await phone(), mail = await appEmail();
+    if (!ph) { pwErr("Telefon numarası uygulamadaki profilinizde yok. Önce profilinize telefon ekleyin."); return null; }
+    if (!mail) { pwErr("Hesabınızda e-posta yok. Profilinize e-posta ekleyin."); return null; }
+    return { ph: ph, mail: mail };
+  }
+  async function makeKey(p1, p2) {
+    if (!p1 || p1.length < 8) { pwErr("Şifre en az 8 karakter olmalı."); return null; }
+    if (p1 !== p2) { pwErr("Şifreler eşleşmiyor."); return null; }
+    var salt = crypto.getRandomValues(new Uint8Array(16));
+    var key = await deriveKey(p1, salt, 600000);
+    await kvSet("key", key); await kvSet("keySalt", { salt: b64(salt), iters: 600000 });
+    return key;
+  }
+  async function uploadWithKey() {
+    var key = await kvGet("key"); if (!key) { showMode("login"); return; }
     var cfg0 = (await kvGet("cfg")) || {};
-    await kvSet("cfg", { enabled: en, period: period, lastAt: cfg0.lastAt || 0, parts: cfg0.parts || {}, lastHash: cfg0.lastHash || "" });
-    st.textContent = "Yedek aliniyor...";
+    await kvSet("cfg", { enabled: true, period: cfg0.period || "daily", lastAt: 0, parts: {}, lastHash: "" });
     try {
-      var r = await doBackup("", key, function (p, t) { st.textContent = t + " (" + p + "%)"; });
-      try { box.querySelector("#cbPw1").value = ""; box.querySelector("#cbPw2").value = ""; } catch (e) {}
-      st.textContent = r && r.ok ? "Yedek tamamlandi." : r && r.unchanged ? "Degisiklik yok, yedek guncel." : "Yedek durumu: " + JSON.stringify(r);
-      var pb = box.querySelector("#cbPwBox"), ps = box.querySelector("#cbPwSet"); if (pb) pb.style.display = "none"; if (ps) ps.style.display = "block";
-    } catch (e) { var m0 = String((e && e.message) || e); st.textContent = m0.indexOf("HTTP_400") === 0 ? "Hata: telefon numarasi eksik/gecersiz (400)." : "Hata: " + m0; }
+      var r = await doBackup("", key, function (p, t) { pwErr(t + " (" + p + "%)"); });
+      await contactsPush();
+      pwErr(r && r.ok ? "Buluta yüklendi." : r && r.unchanged ? "Değişiklik yok, yedek güncel." : "Durum: " + JSON.stringify(r));
+      showMode("ready");
+    } catch (e) { pwErr("Hata: " + String((e && e.message) || e)); }
   }
-  async function restoreUi() {
-    var st = modal.querySelector("#cbState");
-    if (!(await phone())) { st.textContent = "Once telefon numarasini girip Kaydet'e basin."; return; }
-    var key = null; try { key = await kvGet("key"); } catch (e) {}
-    var pw = "";
-    if (!key) { pw = prompt("Yedek sifrenizi girin:"); if (!pw) return; }
-    var hasData = false; try { hasData = !!(localStorage.getItem("p2p_contacts") || localStorage.getItem("p2p_groups")); } catch (e) {}
-    var mode = "overwrite";
-    if (hasData) { mode = confirm("Cihazdaki mevcut veri silinsin mi? Tamam = uzerine yaz, Iptal = birlestir.") ? "overwrite" : "merge"; }
+  async function createCloud() {
+    var id = await ensureIdentity(); if (!id) return;
+    var p1 = (el("cbPw1") && el("cbPw1").value) || "", p2 = (el("cbPw2") && el("cbPw2").value) || "";
+    pwErr("Bulut hesabı oluşturuluyor...");
+    var key = await makeKey(p1, p2); if (!key) return;
+    await uploadWithKey();
+  }
+  async function uploadWithPw() {
+    var p = (el("cbPw3") && el("cbPw3").value) || "";
+    if (!p) { pwErr("Bulut şifrenizi girin."); return; }
+    pwErr("Şifre kontrol ediliyor...");
+    try { await doRestore(p, true); } catch (e) { pwErr((e && e.message) === "BAD_PASSWORD" ? "Şifre hatalı." : "Hata: " + ((e && e.message) || e)); return; }
+    await uploadWithKey();
+  }
+  function chooseMode() {
+    var hasData = false; try { hasData = !!(localStorage.getItem("p2p_contacts") || localStorage.getItem("p2p_groups") || (JSON.parse(localStorage.getItem("p2p_yerel_rehber_v1") || "[]") || []).length); } catch (e) {}
+    if (!hasData) return "merge";
+    return confirm("Cihazdaki mevcut veri silinsin mi? Tamam = üzerine yaz, İptal = birleştir.") ? "overwrite" : "merge";
+  }
+  async function finishDownload(snap) {
+    await restoreAll(snap, chooseMode());
+    try { await contactsPull(true); } catch (e) {}
+    pwErr("Geri yüklendi. Yeniden başlatılıyor...");
+    setTimeout(function () { location.reload(); }, 600);
+  }
+  async function downloadWithPw() {
+    var p = (el("cbPw3") && el("cbPw3").value) || "";
+    if (!p) { pwErr("Bulut şifrenizi girin."); return; }
+    pwErr("İndiriliyor ve çözülüyor...");
+    try { var snap = await doRestore(p, true); await finishDownload(snap); }
+    catch (e) { var m = String((e && e.message) || e); pwErr(m === "BAD_PASSWORD" ? "Şifre hatalı veya dosya bozuk." : m === "NO_BACKUP" ? "Bulutta yedek bulunamadı." : "Hata: " + m); }
+  }
+  async function downloadWithKey() {
+    var key = await kvGet("key"); if (!key) { showMode("login"); return; }
+    pwErr("İndiriliyor ve çözülüyor...");
+    try { var snap = await doRestoreKey(key); await finishDownload(snap); }
+    catch (e) { var m = String((e && e.message) || e); pwErr(m === "BAD_PASSWORD" ? "Şifre hatalı veya dosya bozuk." : "Hata: " + m); }
+  }
+  function openForgot() {
+    var s2 = el("cbFpStep2"), s3 = el("cbFpStep3"); if (s2) s2.style.display = "none"; if (s3) s3.style.display = "none";
+    showMode("fp"); pwErr("");
+  }
+  async function fpSend() {
+    var id = await ensureIdentity(); if (!id) return;
+    pwErr("Kod gönderiliyor...");
     try {
-      st.textContent = "Indiriliyor ve cozuluyor...";
-      var snap;
-      if (key) {
-        try { snap = await doRestoreKey(key); }
-        catch (e4) { if ((e4 && e4.message) === "BAD_PASSWORD") { pw = prompt("Yedek sifrenizi girin:"); if (!pw) return; snap = await doRestore(pw, true); } else throw e4; }
-      } else { snap = await doRestore(pw, true); }
-      await restoreAll(snap, mode);
-      st.textContent = "Geri yuklendi. Yeniden baslatiliyor...";
-      setTimeout(function () { location.reload(); }, 600);
-    } catch (e) {
-      var m = String((e && e.message) || e);
-      st.textContent = m === "BAD_PASSWORD" ? "Sifre hatali veya dosya bozuk." : m === "NO_BACKUP" ? "Bulutta yedek bulunamadi." : "Hata: " + m;
-    }
+      var c = window.P2PCloud.client();
+      var r = await c.auth.signInWithOtp({ email: id.mail, options: { shouldCreateUser: false } });
+      if (r && r.error) throw r.error;
+      pwErr("6 haneli kod e-postanıza gönderildi.");
+      var s2 = el("cbFpStep2"); if (s2) s2.style.display = "";
+    } catch (e) { pwErr("Kod gönderilemedi: " + String((e && e.message) || e)); }
+  }
+  async function fpVerify() {
+    var id = await ensureIdentity(); if (!id) return;
+    var code = ((el("cbFpCode") && el("cbFpCode").value) || "").replace(/\D/g, "");
+    if (code.length !== 6) { pwErr("6 haneli kodu girin."); return; }
+    try {
+      var c = window.P2PCloud.client();
+      var r = await c.auth.verifyOtp({ email: id.mail, token: code, type: "email" });
+      if (r && r.error) throw r.error;
+      pwErr("Doğrulandı. Yeni bulut şifresini belirleyin.");
+      var s3 = el("cbFpStep3"); if (s3) s3.style.display = "";
+    } catch (e) { pwErr("Kod hatalı veya süresi dolmuş."); }
+  }
+  async function fpSave() {
+    var p1 = (el("cbFpPw1") && el("cbFpPw1").value) || "", p2 = (el("cbFpPw2") && el("cbFpPw2").value) || "";
+    if (!p1 || p1.length < 8) { pwErr("Şifre en az 8 karakter olmalı."); return; }
+    if (p1 !== p2) { pwErr("Şifreler eşleşmiyor."); return; }
+    var oldParts = [];
+    try { var mr = await wreq("GET", "/backup/manifest"); if (mr) { var man = await mr.json(); oldParts = (man.parts || []).map(function (x) { return x.name; }); } } catch (e) {}
+    pwErr("Yeni şifre kaydediliyor...");
+    var salt = crypto.getRandomValues(new Uint8Array(16));
+    var key = await deriveKey(p1, salt, 600000);
+    await kvSet("key", key); await kvSet("keySalt", { salt: b64(salt), iters: 600000 });
+    await kvSet("cfg", { enabled: true, period: "daily", lastAt: 0, parts: {}, lastHash: "" });
+    await uploadWithKey();
+    try {
+      var cfg = (await kvGet("cfg")) || {}, pm = cfg.parts || {};
+      for (var i = 0; i < oldParts.length; i++) {
+        if (oldParts[i] === REHBER_PART) continue;
+        if (!pm[oldParts[i]]) { try { await wreq("DELETE", "/backup/part?name=" + oldParts[i]); } catch (e2) {} }
+      }
+    } catch (e3) {}
+    pwErr("Yeni şifre kaydedildi. Eski yedek silindi, yeni yedek oluşturuldu.");
+    showMode("ready");
+  }
+  async function refreshModal() {
+    fillIdentity();
+    var k = null; try { k = await kvGet("key"); } catch (e) {}
+    if (k) { showMode("ready"); paintState(); return; }
+    showMode("login"); pwErr("Kontrol ediliyor...");
+    var ph = await phone(), mail = await appEmail();
+    if (!ph) { pwErr("Telefon numarası uygulamadaki profilinizde yok. Önce profilinize telefon ekleyin."); return; }
+    if (!mail) { pwErr("Hesabınızda e-posta yok. Profilinize e-posta ekleyin."); return; }
+    var has = await checkCloud();
+    showMode(has ? "login" : "create"); pwErr("");
+  }
+  function openModal() {
+    if (!modal) buildModal();
+    modal.style.display = "flex";
+    refreshModal();
   }
 
   function addIcon() {
@@ -344,5 +545,43 @@
   try { window.addEventListener("online", function () { runPeriodic(false); }); } catch (e) {}
   try { setInterval(function () { runPeriodic(false); }, 60000); } catch (e) {}
 
-  window.P2PCloudBackup = { open: openModal, collectAll: collectAll, restoreAll: restoreAll, encryptBytes: encryptBytes, decryptBytes: decryptBytes, decryptBytesKey: decryptBytesKey, doBackup: doBackup, doRestore: doRestore, doRestoreKey: doRestoreKey, runPeriodic: runPeriodic, _setWorker: function (u) { localStorage.setItem("p2p_backup_worker", u); }, _b64: b64, _ub64: ub64 };
+  try { setInterval(function () { autoContacts(false); }, 15000); document.addEventListener("DOMContentLoaded", function () { setTimeout(function () { autoContacts(true); }, 2500); }); } catch (e) {}
+  try { document.addEventListener("visibilitychange", function () { if (!document.hidden) autoContacts(false); }); } catch (e) {}
+  try { window.addEventListener("online", function () { autoContacts(false); }); } catch (e) {}
+
+
+  /* Bulut hesabi zorunlu: giris var, telefon+e-posta var, cihazda anahtar yok -> pencereyi kendiliginden ac */
+  async function autoPrompt() {
+    try {
+      if (sessionStorage.getItem("p2p_cloud_autoprompt") === "1") return;
+      var tk = await jwt(); if (!tk) return;
+      var k = null; try { k = await kvGet("key"); } catch (e) {}
+      if (k) return;
+      var ph = await phone(), mail = await appEmail();
+      if (!ph || !mail) return;
+      sessionStorage.setItem("p2p_cloud_autoprompt", "1");
+      openModal();
+    } catch (e) {}
+  }
+  try { setTimeout(function () { addIcon(); autoPrompt(); }, 6000); } catch (e) {}
+
+  window.P2PCloudBackup = { open: openModal, collectAll: collectAll, restoreAll: restoreAll, encryptBytes: encryptBytes, decryptBytes: decryptBytes, decryptBytesKey: decryptBytesKey, doBackup: doBackup, doRestore: doRestore, doRestoreKey: doRestoreKey, runPeriodic: runPeriodic, _setWorker: function (u) { localStorage.setItem("p2p_backup_worker", u); }, contactsPush: contactsPush, contactsPull: contactsPull, autoContacts: autoContacts, _b64: b64, _ub64: ub64 };
+
+  /* --- Telefon numarasi degisince bulutun yeni numaraya tasinmasi (t53) --- */
+  function kvSetP(k, v) { return new Promise(function (r) { try { var q = indexedDB.open("p2p_phone_db", 1); q.onupgradeneeded = function (e) { var x = e.target.result; if (!x.objectStoreNames.contains("kv")) x.createObjectStore("kv"); }; q.onsuccess = function () { try { var t = q.result.transaction("kv", "readwrite").objectStore("kv").put(v, k); t.onsuccess = function () { r(true); }; t.onerror = function () { r(false); }; } catch (e) { r(false); } }; q.onerror = function () { r(false); }; } catch (e) { r(false); } }); }
+  async function onPhoneChanged(oldPhone, newPhone) {
+    try {
+      var np = normPh(newPhone || ""); if (!np) return;
+      try { await kvSetP("verified", { phone: np, source: "profile", at: Date.now() }); } catch (e) {}
+      try { await kvSet("backup_phone", np); } catch (e) {}
+      var key = await kvGet("key"); if (!key) return;
+      /* Yeni numara yeni bulut kimligi demek; eski cfg.lastHash yuzunden "degisiklik yok" dememesi icin sifirla */
+      var cfg0 = (await kvGet("cfg")) || {};
+      await kvSet("cfg", { enabled: true, period: cfg0.period || "daily", lastAt: 0, parts: {}, lastHash: "" });
+      await doBackup("", key, function () {});
+      try { await contactsPush(); } catch (e) {}
+      try { if (window.toast) toast("Bulut yedegi yeni numaraya tasindi", "ok"); } catch (e) {}
+    } catch (e) { try { console.warn("phone-changed backup", e && e.message); } catch (_) {} }
+  }
+  try { window.addEventListener("p2p-phone-changed", function (ev) { var d = (ev && ev.detail) || {}; onPhoneChanged(d.oldPhone, d.newPhone); }); } catch (e) {}
 })();
