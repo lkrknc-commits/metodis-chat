@@ -673,9 +673,10 @@
       $("pfX").onclick = function () { m.remove(); };
       m.addEventListener("click", function (e) { if (e.target === m) m.remove(); });
       var body = $("pfBody");
-      var r = await sb.from("profiles").select("id,username,full_name,email,avatar_url,phone_masked,status,role,is_online,last_seen,created_at").eq("id", id).maybeSingle();
+      var r = await sb.from("profiles").select("id,username,full_name,avatar_url,phone_masked,status,role,is_online,last_seen,created_at").eq("id", id).maybeSingle();
       if (r.error || !r.data) { body.textContent = "Profil bulunamadı." + (r.error ? " (" + (r.error.message || r.error.code) + ")" : ""); return; }
       var p = r.data;
+      try { var _pc = await sb.rpc("admin_profile_card", { p_id: id }); if (!_pc.error && _pc.data && _pc.data.email) p.email = _pc.data.email; } catch (e) {}
       var fullPhone = "";
       try { var ph = await sb.rpc("admin_get_phone", { p_id: id }); if (!ph.error && ph.data) fullPhone = String(ph.data); } catch (e) {}
       if (!fullPhone) fullPhone = p.phone_masked || "";
