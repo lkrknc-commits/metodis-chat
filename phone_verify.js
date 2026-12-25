@@ -49,9 +49,16 @@
     if (!s) return "";
     if (s.indexOf("00") === 0) s = "+" + s.slice(2);
     if (s.charAt(0) === "+") return "+" + s.slice(1).replace(/\D/g, "");
-    // ulke kodu yok: + EKLEMEYIZ (dogrulama "ulke kodu eksik" der)
-    return s.replace(/\D/g, "");
+    // "+" yok: sistem tamamlar (TR numaralari icin +90, digerleri sadece + ile)
+    var d = s.replace(/\D/g, "");
+    if (!d) return "";
+    if (d.length === 11 && d.charAt(0) === "0") d = "90" + d.slice(1);
+    else if (d.length === 10 && d.charAt(0) === "5") d = "90" + d;
+    else if (d.length === 12 && d.indexOf("90") === 0) { /* zaten 90 ile */ }
+    else if (d.length === 10 || d.length === 11) { if (d.indexOf("90") !== 0) d = "90" + d; }
+    return "+" + d;
   }
+  try { window.__p2pNormPhone = normPhone; } catch (e) {}
   var PHONE_ERR = {
     empty: "Telefon numarasi bos. Ulke kodu ile tam numara girin (or. +90 532 123 45 67).",
     nocountry: "Ulke kodu eksik. Numara + ile baslamali: +90 532 123 45 67",
@@ -61,9 +68,8 @@
     tr: "Turkiye numarasi +90 ile tam 12 hane olmali: +90 5xx xxx xx xx"
   };
   function phoneIssue(raw) {
-    var s = String(raw || "").trim().replace(/[\s\-().]/g, "");
+    var s = normPhone(raw);
     if (!s) return "empty";
-    if (s.indexOf("00") === 0) s = "+" + s.slice(2);
     if (s.charAt(0) !== "+") return "nocountry";
     if (!/^\+[1-9]\d*$/.test(s)) return "bad";
     var d = s.slice(1);
@@ -212,6 +218,7 @@
     });
   }
   function setProfilePhone(phone) {
+    try { if (window.__p2pNormPhone && phone) phone = window.__p2pNormPhone(phone); } catch (e0) {}
     try { var p = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); p.phone = phone; localStorage.setItem("p2p_profile_v2", JSON.stringify(p)); } catch (e) {}
     lockFields(phone);
     try { window.dispatchEvent(new CustomEvent("p2p-phone-set", { detail: { phone: phone } })); } catch (e) {}

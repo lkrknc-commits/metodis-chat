@@ -3797,13 +3797,23 @@ window.__mkRec = window.__mkRec || function (stream) {
   try { document.addEventListener("visibilitychange", function () { if (!document.hidden) avatarTazele(); }); } catch (e) {}
   try { window.addEventListener("online", function () { avatarTazele(); }); } catch (e) {}
 
-  async function saveProfile() {
+  
+/* ---- t45: telefon +ulke kodu normalizasyonu ve benzersizlik uyarisi ---- */
+function trPhone(raw){ try { if (window.__p2pNormPhone) return window.__p2pNormPhone(raw); } catch(e){} return String(raw||"").trim(); }
+async function contactTakenCheck(email, phone){
+  try {
+    if (!(window.P2PContactTaken && P2PContactTaken.check)) return null;
+    return await P2PContactTaken.check(email || null, phone || null);
+  } catch(e) { return null; }
+}
+async function saveProfile() {
     const nick = $("profNick").value.trim() || P.nick;
     const phoneEl = $("profPhone");
-    let phone = phoneEl ? phoneEl.value.trim() : "";
+    let phone = phoneEl ? trPhone(phoneEl.value) : "";
     if (!phone) phone = P.phone || "";
     if (!phone) { try { const st = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); if (st && st.phone) phone = st.phone; } catch (e) {} }
     if (phoneEl && phone && !phoneEl.value.trim()) phoneEl.value = phone;
+    if (phone) { try { const _ct = await contactTakenCheck(null, phone); if (_ct && _ct.taken) { if (phoneEl) phoneEl.value = P.phone || ""; try { if (window.P2PContactTaken && P2PContactTaken.popup) P2PContactTaken.popup(_ct.field || "phone"); } catch (e0) {} return; } } catch (e0) {} }
     const hadPhone = !!(P.phone || "");
     const slogan = $("profSlogan").value.trim();
     const oldId = P.id;
@@ -3992,7 +4002,7 @@ window.__mkRec = window.__mkRec || function (stream) {
     $("onboardSave").onclick = async () => {
       const nick = $("onboardNick").value.trim();
       if (!nick) return toast("Lütfen bir ad girin", "err");
-      const phone = $("onboardPhone").value.trim();
+      const phone = trPhone($("onboardPhone").value);
       const id = (await phoneToId(phone)) || randId(10);
       P = { id, nick, avatar: S.avatarTemp || "", slogan: "", status: "available", phone,
         shareLoc: false, pin: "", autoLock: false, sounds: { msg: "crystal", call: "corporate", video: "meeting" } };

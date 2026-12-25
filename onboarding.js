@@ -438,6 +438,7 @@
   }
 
   function saveProfilePhone(phone) {
+    try { if (window.__p2pNormPhone && phone) phone = window.__p2pNormPhone(phone); } catch (e0) {}
     try {
       var raw = localStorage.getItem("p2p_profile_v2");
       if (!raw) return;

@@ -1162,6 +1162,10 @@
       telegram: v.telegram !== false, qr: v.qr !== false
     };
   }
+  function cachedModes() {
+    try { var v = JSON.parse(localStorage.getItem("p2p_login_modes") || "null"); if (v) return norm(v); } catch (e) {}
+    return null;
+  }
   async function load(force) {
     if (!force && modes && Date.now() - at < 20000) return modes;
     try {
@@ -1171,8 +1175,13 @@
         var r = await C.client().from("app_settings").select("key,value").eq("key", "login_modes").maybeSingle();
         st = {}; if (r && r.data) st.login_modes = r.data.value;
       }
-      modes = norm(st && st.login_modes); at = Date.now();
-    } catch (e) { if (!modes) modes = D; }
+      if (st && st.login_modes) {
+        modes = norm(st.login_modes); at = Date.now();
+        try { localStorage.setItem("p2p_login_modes", JSON.stringify(modes)); } catch (e0) {}
+      } else if (!modes) {
+        modes = cachedModes() || D; at = Date.now();
+      }
+    } catch (e) { if (!modes) modes = cachedModes() || D; }
     return modes;
   }
   window.__p2pLoginModes = load;
