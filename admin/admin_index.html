@@ -32,7 +32,6 @@
   <nav class="tabs">
     <button class="tab active" data-tab="users">Kullanıcılar</button>
     <button class="tab" data-tab="notify">Bildirim</button>
-    <button class="tab" data-tab="version">Sürüm</button>
     <button class="tab" data-tab="settings">Ayarlar</button>
     <button class="tab" data-tab="login_modes">Giriş Modları</button>
     <button class="tab" data-tab="blacklist">Kara Liste</button>
@@ -62,20 +61,6 @@
       <p class="tiny">Uygulama açık olan kullanıcılara <b>anında</b> düşer (Realtime). Kapalı uygulamaya sistem bildirimi göndermek FCM/APK gerektirir; o kullanıcı uygulamayı açınca görür.</p>
       <h3>Son gönderilenler</h3>
       <div id="nList" class="mini"></div>
-    </section>
-
-    <!-- SÜRÜM -->
-    <section class="pane hidden" id="pane-version">
-      <h3>Yeni sürüm yayınla</h3>
-      <div class="row">
-        <input id="vVer" placeholder="1.2.3" class="w120">
-        <input id="vUrl" placeholder="APK / indirme adresi (https://…)" class="grow">
-      </div>
-      <label class="f"><span>Notlar</span><textarea id="vNotes" rows="2" placeholder="Neler değişti?"></textarea></label>
-      <label class="chk"><input type="checkbox" id="vForce"> <span>Zorunlu güncelleme</span></label>
-      <button class="btn primary" id="vAdd">Yayınla</button>
-      <h3>Sürümler</h3>
-      <div id="vList" class="mini"></div>
     </section>
 
     <!-- AYARLAR -->

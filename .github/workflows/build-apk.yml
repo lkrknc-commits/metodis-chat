@@ -93,7 +93,8 @@ jobs:
           import json, pathlib, os
           p = pathlib.Path("apk-hazir/capacitor.config.json")
           cfg = json.loads(p.read_text(encoding="utf-8"))
-          ver = "apk-" + os.environ.get("GITHUB_RUN_NUMBER", "0")
+          rn0 = int(os.environ.get("GITHUB_RUN_NUMBER", "0") or 0)
+          ver = "1.0." + str(max(0, rn0 - 68))
           ua = (cfg.get("appendUserAgent") or "").strip()
           if "MetodisAPK/" not in ua:
               ua = (ua + " MetodisAPK/" + ver).strip()
@@ -1060,7 +1061,7 @@ jobs:
           p = pathlib.Path("apk-hazir/android/app/build.gradle")
           s = p.read_text(encoding="utf-8")
           rn = os.environ.get("GITHUB_RUN_NUMBER", "0")
-          ver = "apk-" + rn
+          ver = "1.0." + str(max(0, int(rn or 0) - 68))
           s = re.sub(r'versionName\s+"[^"]*"', 'versionName "%s"' % ver, s)
           s = re.sub(r"versionName\s+'[^']*'", "versionName '%s'" % ver, s)
           s = re.sub(r'versionCode\s+\d+', 'versionCode %s' % rn, s)
@@ -1248,8 +1249,8 @@ jobs:
       - name: Release olustur
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: apk-${{ github.run_number }}
-          name: Metodis APK ${{ github.run_number }}
+          tag_name: v1.0.${{ github.run_number - 68 }}
+          name: Metodis APK 1.0.${{ github.run_number - 68 }}
           body: |
             Imzali surum - ${{ github.sha }}
             FCM push destegi dahil.

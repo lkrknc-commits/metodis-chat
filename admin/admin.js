@@ -96,7 +96,7 @@
   document.querySelectorAll(".tab").forEach(function (b) {
     b.onclick = function () {
       document.querySelectorAll(".tab").forEach(function (x) { x.classList.toggle("active", x === b); });
-      ["users", "notify", "version", "settings", "login_modes", "blacklist"].forEach(function (k) {
+      ["users", "notify", "settings", "login_modes", "blacklist"].forEach(function (k) {
         var pn = $("pane-" + k); if (pn) pn.classList.toggle("hidden", k !== b.dataset.tab);
       });
       if (b.dataset.tab === "settings") fillSettings();
@@ -107,7 +107,7 @@
 
   /* ---------------- yükleme ---------------- */
   async function loadAll() {
-    await Promise.all([loadUsers(), loadSettings(), loadVersions(), loadNotices(), loadInvites()]);
+    await Promise.all([loadUsers(), loadSettings(), loadNotices(), loadInvites()]);
   }
 
   async function loadUsers() {
@@ -321,9 +321,11 @@
       '</div>';
   }
   function vPaint() {
+    if (!$("vList")) return;
     $("vList").innerHTML = vRows.length ? vRows.map(vRowHTML).join("") : '<div class="empty">Sürüm kaydı yok</div>';
   }
   async function loadVersions() {
+    if (!$("vList")) return;
     var r = await sb.from("app_versions").select("id,version,url,notes,force_update,is_current,created_at").order("created_at", { ascending: false }).limit(50);
     if (r.error) { if (!missingSchema(r.error)) fail(r.error); return; }
     vRows = r.data || [];
@@ -390,6 +392,7 @@
       else if (act === "cur") { vMakeCurrent(id); }
     });
   }
+  if ($("vAdd")) {
   $("vAdd").onclick = async function () {
     var ver = vFmt($("vVer").value);
     if (!vValid(ver)) { toast("Sürüm biçimi: 1.2.3 veya apk-15", true); return; }
@@ -408,6 +411,7 @@
     $("vVer").value = ""; $("vUrl").value = APK_FIXED; $("vNotes").value = ""; $("vForce").checked = false;
     toast("Sürüm yayınlandı"); loadVersions();
   };
+  }
 
   /* ---------------- ayarlar ---------------- */
   async function loadSettings() {

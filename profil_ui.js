@@ -849,6 +849,8 @@
         var tag = String((j && (j.tag_name || j.name)) || "");
         var m = tag.match(/apk[\s._-]*(\d+)/i);
         if (m) { var t = "apk-" + m[1]; relSave(t); return t; }
+        var sv = tag.match(/(\d+\.\d+\.\d+(?:\.\d+)?)/);
+        if (sv) { relSave(sv[1]); return sv[1]; }
         return (c && c.tag) || "";
       })
       .catch(function () { return (c && c.tag) || ""; });
@@ -926,6 +928,22 @@
   function compute() {
     var rows = S.rows || [], i;
     S.latest = null; S.update = false; S.count = 0;
+    /* GitHub son surumu (1.0.x): tablo bos ya da tablodaki kayit eski aile (apk-N) ise
+       tek kaynak GitHub releases/latest olur; admin panelinden surum eklemek gerekmez. */
+    var curS = norm(S.cur), relS = norm(S.rel || "");
+    if (native() && vfam(curS) === "sem" && vfam(relS) === "sem") {
+      var lt0 = null, useRel = !rows.length;
+      for (i = 0; i < rows.length; i++) if (rows[i] && rows[i].is_current) { lt0 = rows[i]; break; }
+      if (!lt0) lt0 = rows[0] || null;
+      if (lt0 && vfam(lt0.version) !== "sem") useRel = true;
+      if (useRel) {
+        var cmp0 = vcmp(curS, relS);
+        S.ok = true;
+        S.latest = { id: "gh", version: relS, url: "https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/app-release.apk", notes: "", force_update: false, is_current: true };
+        if (cmp0 !== null && cmp0 < 0) { S.update = true; S.count = 1; } else { S.update = false; S.count = 0; }
+        return;
+      }
+    }
     if (!rows.length) { S.ok = false; return; }
     var latest = null;
     for (i = 0; i < rows.length; i++) if (rows[i] && rows[i].is_current) { latest = rows[i]; break; }

@@ -275,17 +275,18 @@
   var PEERS = "p2p_qr_peers", ACK = "p2p_qr_ack";
   function activePeers() {
     var p = lsGet(PEERS, {}), now = Date.now(), out = [];
+    try { var lk = lsGet("p2p_qr_last", null); if (lk && lk.sid && !p[lk.sid] && (now - (lk.at || 0) < 1800000)) p[lk.sid] = { at: lk.at, name: lk.name || "Bilgisayar", seen: now }; } catch (e) {}
     for (var sid in p) {
       var x = p[sid]; if (!x) continue;
       var seen = x.seen || x.at || 0;
-      if (now - seen < 45000) out.push({ sid: sid, at: x.at || seen, name: x.name || "Bilgisayar", seen: seen });
+      if (now - seen < 300000) out.push({ sid: sid, at: x.at || seen, name: x.name || "Bilgisayar", seen: seen });
     }
     out.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
     return out;
   }
   function prunePeers() {
     var p = lsGet(PEERS, {}), now = Date.now(), chg = false;
-    for (var sid in p) { var seen = (p[sid] && (p[sid].seen || p[sid].at)) || 0; if (now - seen > 45000) { delete p[sid]; chg = true; } }
+    for (var sid in p) { var seen = (p[sid] && (p[sid].seen || p[sid].at)) || 0; if (now - seen > 300000) { delete p[sid]; chg = true; } }
     if (chg) { lsSet(PEERS, p); renderBadge(); }
   }
   function addPeer(sid, at, name) {
@@ -480,7 +481,7 @@
       var res = null;
       try { res = await chx.send({ type: "broadcast", event: "sess", payload: { code: kod, access_token: s.access_token, refresh_token: s.refresh_token || "", phone: ph || "", sid: sid } }); } catch (e) { res = "err"; }
       if (res === "ok") {
-        addPeer(sid, Date.now(), "Bilgisayar");
+        addPeer(sid, Date.now(), "Bilgisayar"); try { localStorage.setItem("p2p_qr_last", JSON.stringify({ sid: sid, at: Date.now(), name: "Bilgisayar" })); } catch (e) {}
         set("\u2714 Bilgisayarda giris yapildi");
         setTimeout(function () { closeScanner(); ensurePhoneAgent(); renderBadge(); }, 1200);
       }
@@ -494,6 +495,7 @@
     document.addEventListener("click", function (e) {
       var t = e.target, b = null;
       try { b = t && t.closest ? t.closest("#myQrBtn") : null; } catch (er) {}
+      if (pop && !document.body.contains(pop)) pop = null;
       if (!b || sc || pop) return;
       if (activePeers().length) {
         e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
