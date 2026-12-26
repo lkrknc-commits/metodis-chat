@@ -205,8 +205,16 @@
   function hideOverlay() { if (ov) ov.style.display = "none"; }
 
   function lockFields(phone) {
+    var isAdmin = !!window.__p2pAdminRole;
     ["profPhone", "onboardPhone"].forEach(function (id) {
       var el = document.getElementById(id); if (!el) return;
+      if (isAdmin) {
+        /* Admin kendi numarasini degistirebilir: deger yazilir ama alan kilitlenmez */
+        if (phone && !el.value) el.value = phone;
+        el.readOnly = false; el.removeAttribute("readonly");
+        el.title = "Admin: telefon numaranizi degistirebilirsiniz";
+        return;
+      }
       if (phone) {
         el.value = phone;
         el.readOnly = true; el.setAttribute("readonly", "readonly");
@@ -267,7 +275,7 @@
     try {
       var cp = await profile();
       if (!cp || !cp.id) { window.__pvBooted = 0; hideOverlay(); return; }
-      if (cp.role === "admin") { window.__pvBooted = 1; hideOverlay(); return; }
+      if (cp.role === "admin") { window.__p2pAdminRole = true; window.__pvBooted = 1; hideOverlay(); try { var _ap = normPhone((cp.phone || cp.phone_raw || cp.phone_number) || ""); if (_ap) { ["profPhone","onboardPhone"].forEach(function(id){ var e=document.getElementById(id); if(e && !e.value) e.value=_ap; }); } } catch(e0){} return; }
       var cph = normPhone((cp && (cp.phone || cp.phone_raw || cp.phone_number)) || "");
       if (cph && validPhone(cph)) {
         await kvSet("verified", { phone: cph, source: "cloud", at: Date.now() });

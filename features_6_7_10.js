@@ -732,19 +732,20 @@
       }
       if (i + 1 < list.length) show(i + 1);
       else if (queue && queue.owners && queue.owners.length > 1) {
-        // son durum bitti: siradaki kullanicinin durumlarina gec (tum durumlar bitene kadar dongu)
-        var qn = queue.owners.length, nx = -1;
-        var base = (typeof queue.at === "number" ? queue.at : 0);
-        for (var t = 1; t <= qn; t++) {
-          var cand = (base + t) % qn;
-          var cl = queue.byOwner[queue.owners[cand]] || [];
-          if (cl.length) { nx = cand; break; }
+        // son durum bitti: siradaki kullaniciya gec; her kullanici EN FAZLA BIR KEZ izlenir
+        var vis = (queue.visited && queue.visited.slice()) || [];
+        if (vis.indexOf(owner) < 0) vis.push(owner);
+        var nx = -1;
+        for (var t = 0; t < queue.owners.length; t++) {
+          var cand = queue.owners[t];
+          if (vis.indexOf(cand) >= 0) continue;
+          if ((queue.byOwner[cand] || []).length) { nx = t; break; }
         }
-        if (nx < 0) { close(); return; }
+        if (nx < 0) { close(); return; }        // tum kullanicilarin durumlari izlendi -> pencere kapanir, bastan baslamaz
         var nowner = queue.owners[nx];
         var nlist = queue.byOwner[nowner] || [];
         close();
-        openStatusViewer(nowner, nlist, { owners: queue.owners, byOwner: queue.byOwner, at: nx });
+        openStatusViewer(nowner, nlist, { owners: queue.owners, byOwner: queue.byOwner, at: nx, visited: vis });
       }
       else close();                              // son durum bitti: pencere kapansın
     }

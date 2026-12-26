@@ -140,7 +140,7 @@
   window.__p2pShowComplete = function (phone) {
     try {
       var __sess = null;
-      try { for (var __k in localStorage) { if (/^sb-.*auth-token$/.test(__k)) { var __v = null; try { __v = JSON.parse(localStorage.getItem(__k) || "null"); } catch (e00) {} if (__v && (__v.access_token || __v.user)) __sess = __v; } } } catch (e00) {}
+      try { for (var __k in localStorage) { if (/^sb-.*auth-token$/.test(__k)) { var __v = null; try { __v = JSON.parse(localStorage.getItem(__k) || "null"); } catch (e00) {} if (__v && (__v.access_token || __v.user)) { var __exp = __v.expires_at || (__v.user && __v.user.expires_at) || 0; if (!__exp || (__exp * 1000) > (Date.now() + 5000)) __sess = __v; } } } } catch (e00) {}
       if (!__sess) { if (typeof window.__p2pShowPwd === "function") window.__p2pShowPwd(false); p2pHideAuthPanes("pwdPane"); var __pp = document.getElementById("pwdPane"); if (__pp) __pp.classList.remove("hidden"); if (phone) { var __ph = document.getElementById("pwdPhone"); if (__ph) __ph.value = phone; } return true; }
       var ov = document.getElementById("authOverlay");
       if (!ov) {
@@ -506,7 +506,7 @@
           const r = await window.P2PCloud.signUp({ email: em, password: pw, username: un, fullName: nm, phone: ph });
           if (r.needsEmailConfirm) { try { localStorage.setItem("p2p_pending_signup", JSON.stringify({ email: em, phone: ph, name: nm, username: un, at: Date.now() })); } catch (e) {} showRegConfirm(em); return; }
         } else {
-          await window.P2PCloud.signIn(em, pw);
+          await withTimeout(window.P2PCloud.signIn(em, pw), 15000);
           let _uid = "";
           try { const _su = await window.P2PCloud.client().auth.getUser(); _uid = _su && _su.data && _su.data.user ? _su.data.user.id : ""; } catch (e2) {}
           if (!_uid) { pErr("Giriş oturumu açılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin."); return; }
@@ -613,13 +613,14 @@
       if (n.length < 2) return err("cpErr", "Ad soyad girin.");
       if (ph.replace(/\D/g, "").length < 6) return err("cpErr", "Geçerli bir telefon numarası girin.");
       try {
-        const up = await window.P2PCloud.completeProfile({ username: u, fullName: n, phone: ph });
-        persistCloudProfile(up); finishAuth("Kayıt tamamlandı…");
+        const up = await withTimeout(window.P2PCloud.completeProfile({ username: u, fullName: n, phone: ph }), 15000);
+        persistCloudProfile(up);
+        try { await cloudAfterAuth(); } catch (e2) { finishAuth("Kayıt tamamlandı…"); }
       } catch (e) {
         if (e.code === "USERNAME_TAKEN") return err("cpErr", "Bu kullanıcı adı zaten alınmış.");
         if (e.code === "PHONE_TAKEN") return err("cpErr", "Bu telefon numarası ile sistemde zaten kayıt mevcut.");
         err("cpErr", e.message || "Kayıt tamamlanamadı.");
-      }
+      } finally { var _bc2 = document.getElementById("btnComplete"); if (_bc2) _bc2.disabled = false; }
     };
   }
 
@@ -684,9 +685,10 @@
     LS.set(ACC_KEY, { id: prof.id, name: prof.nick, email: prof.email, username: prof.username, at: Date.now() });
   }
 
+  function withTimeout(p, ms) { return Promise.race([Promise.resolve(p), new Promise(function (_, rej) { setTimeout(function () { rej(new Error("timeout")); }, ms); })]); }
   async function cloudAfterAuth() {
     try {
-      const cp = await window.P2PCloud.myProfile();
+      const cp = await withTimeout(window.P2PCloud.myProfile(), 15000);
       if (window.P2PCloud.needsProfile(cp)) {
         buildCloudOverlay();
         ["providerPane", "emailPane", "tgPane"].forEach(x => $(x) && $(x).classList.add("hidden"));
@@ -703,6 +705,7 @@
           if (_md2.full_name && $("cpName") && !$("cpName").value) $("cpName").value = _md2.full_name;
           if (_md2.username && $("cpUser") && !$("cpUser").value) $("cpUser").value = _md2.username;
         } catch (e) {}
+        try { var _cph2 = $("cpPhone"); if (_cph2 && _cph2.value) _cph2.readOnly = true; } catch (e) {}
         $("cpUser").focus();
         if (!document.getElementById("cpSkip")) {
           const sk = document.createElement("button");
@@ -719,7 +722,7 @@
         ["providerPane", "emailPane", "tgPane", "pwdPane", "forgotPane", "completePane", "newPassPane"].forEach(x => {
           const el = $(x); if (el) el.classList.add("hidden");
         });
-        if (window.p2pShowPending) { window.p2pShowPending(cp); return; }
+        if (window.p2pShowPending) { window.p2pShowPending(cp); return; } var _pe = document.getElementById("pwdErr"); if (_pe) { _pe.textContent = "Hesabınız yönetici onayı bekliyor."; _pe.classList.remove("hidden"); }
         return;
       }
       try { if (cp && cp.email) localStorage.setItem("p2p_last_email", cp.email); } catch (e) {}
@@ -799,8 +802,8 @@
     // --- BULUT GİRİŞ (Supabase) ---
     if (window.P2PCloud && window.P2PCloud.configured()) {
       try {
-        const user = await window.P2PCloud.signIn(mail, pass);
-        const cp = await window.P2PCloud.myProfile();
+        const user = await withTimeout(window.P2PCloud.signIn(mail, pass), 15000);
+        const cp = await withTimeout(window.P2PCloud.myProfile(), 15000);
         const prof = cp ? cloudProfileToLocal(cp) : { id: user.id, nick: user.email, email: mail };
         sessionStart({ id: prof.id, name: prof.nick, email: mail, username: prof.username || "", at: Date.now() });
         LS.set(PROF_KEY, prof);
@@ -808,6 +811,7 @@
         return;
       } catch (e) {
         const msg = String(e && (e.message || e));
+        if (/timeout/i.test(msg)) return err("regErr", "Sunucu yanıt vermedi. İnternetinizi kontrol edip tekrar deneyin.");
         if (!/bulut|network|fetch/i.test(msg)) return err("regErr", "Giriş başarısız: " + msg);
         // ağ yoksa yerel kayda düş
       }
@@ -825,7 +829,9 @@
     try { localStorage.removeItem("p2p_pending_signup"); } catch (e) {}
     try { if (!localStorage.getItem("p2p_lang")) localStorage.setItem("p2p_lang", "tr"); } catch (e) {}
     toastMsg(msg, "ok");
-    setTimeout(() => { try { location.reload(); } catch (e) {} setTimeout(() => { try { location.href = location.pathname + location.search; } catch (e2) {} }, 900); }, 400);
+    // cift reload'u engelle: boot_once bayragini onceden koy
+    try { sessionStorage.setItem("p2p_boot_once", "1"); } catch (e) {}
+    setTimeout(() => { try { location.reload(); } catch (e) { try { location.href = location.pathname + location.search; } catch (e2) {} } }, 250);
   }
 
   /* ---------- Web QR eşleştirme ---------- */

@@ -28,7 +28,15 @@
       if (localStorage.getItem("p2p_account")) return true;
       if (localStorage.getItem("p2p_profile_v2")) return true;
       for (var k in localStorage) {
-        if (/^sb-.*-auth-token/.test(k)) { var v = localStorage.getItem(k); if (v && v.length > 10) return true; }
+        if (/^sb-.*-auth-token/.test(k)) {
+          var v = localStorage.getItem(k);
+          if (!v || v.length < 10) continue;
+          try {
+            var pv = JSON.parse(v);
+            if (pv && pv.expires_at && (pv.expires_at * 1000) < (Date.now() + 5000)) continue; // suresi dolmus oturum kalintisi
+          } catch (e1) {}
+          return true;
+        }
       }
     } catch (e) {}
     return false;
@@ -461,7 +469,9 @@
     } catch (e) {}
     close();
     try { if (window.toast && reason) window.toast(reason, "warn"); } catch (e) {}
-    openOldAuth(CUR || g(K.phone, ""));
+    // SMS basarisiz: eski/suresi dolmus Supabase oturum kalintisini temizle (completePane'e dusmeyi onler)
+    try { Object.keys(localStorage).forEach(function (k) { if (/^sb-.*-auth-token/.test(k)) { try { var _tv = JSON.parse(localStorage.getItem(k) || "null"); if (!_tv || !_tv.expires_at || (_tv.expires_at * 1000) < (Date.now() + 5000)) localStorage.removeItem(k); } catch (e1) { localStorage.removeItem(k); } } }); } catch (e1) {}
+    var _smsP = CUR || g(K.phone, ""); var _devP = ""; try { var _vv = JSON.parse(g(K.verified, "null")); if (_vv && _vv.phone) _devP = _vv.phone; } catch (e) {} openOldAuth(_devP || _smsP);
   }
 
   function openOldAuth(phone) {
@@ -473,7 +483,7 @@
         try { ["providerPane","emailPane","tgPane","forgotPane","newPassPane","completePane","phonePane","telPane","smsPane","regConfirmPane"].forEach(function (id) { var el = $(id); if (el) el.classList.add("hidden"); }); var _pw = $("pwdPane"); if (_pw) _pw.classList.remove("hidden"); } catch (e0) {}
         ["pwdPhone", "cpPhone", "regPhone", "onboardPhone"].forEach(function (id) {
           var el = $(id);
-          if (el && phone) { el.value = phone; if (id === "cpPhone") el.readOnly = true; }
+          if (el) { if (phone && id !== "onboardPhone") { el.value = phone; el.readOnly = true; } if (id === "cpPhone") el.readOnly = true; }
         });
         var em = $("pwdEmail"); if (em) { try { em.focus(); } catch (e) {} }
       } catch (e) {}
@@ -494,6 +504,7 @@
   function watchStoredPhone() {
     var v = null; try { v = JSON.parse(g(K.verified, "null")); } catch (e) {}
     if (!v || !v.phone) return;
+    try { if (CUR || g(K.phone, "")) return; } catch (e0) {}
     saveProfilePhone(v.phone);
     var n = 0;
     var iv = setInterval(function () {

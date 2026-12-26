@@ -234,6 +234,12 @@ window.__mkRec = window.__mkRec || function (stream) {
       localStorage.setItem(k, JSON.stringify(b)); } catch (e) {} }
   function unmarkChatCleared(cid){ try { const k = chatClearKey(), b = load(k, {}); delete b[String(cid)]; localStorage.setItem(k, JSON.stringify(b)); } catch (e) {} }
 
+  /* --- SILINEN SOHBET BIR DAHA GERI GELMESIN --- */
+  function chatDelKey(){ return 'metodis_chatdel_v1:' + String(P && P.id || ''); }
+  function chatDeleted(cid){ try { var b = load(chatDelKey(), {}); var c = contacts[cid] || {}; return !!(b[String(cid)] || (c.profileId && b[String(c.profileId)])); } catch (e) { return false; } }
+  function markChatDeleted(cid){ try { var k = chatDelKey(), b = load(k, {}); b[String(cid)] = Date.now(); var c = contacts[cid] || {}; if (c.profileId) b[String(c.profileId)] = Date.now(); localStorage.setItem(k, JSON.stringify(b)); } catch (e) {} }
+  function unmarkChatDeleted(cid){ try { var k = chatDelKey(), b = load(k, {}); delete b[String(cid)]; var c = contacts[cid] || {}; if (c.profileId) delete b[String(c.profileId)]; localStorage.setItem(k, JSON.stringify(b)); } catch (e) {} }
+
   /* --- SOHBET BAZLI BILDIRIM SESSIZE ALMA --- */
   function chatMuteKey(){ return 'metodis_chatmute_v1:' + String(P && P.id || ''); }
   function chatMuteMap(){ try { return load(chatMuteKey(), {}); } catch (e) { return {}; } }
@@ -288,7 +294,7 @@ window.__mkRec = window.__mkRec || function (stream) {
     const al=delAlias(cid); if(al&&al!==cid){const e2=book[al]||{ids:{}}; if(all&&e.before&&(!e2.before||e.before>e2.before))e2.before=e.before; for(const k in e.ids)e2.ids[k]=e.ids[k]; book[al]=e2;}
     localStorage.setItem(delKey(),JSON.stringify(book));}
   function silenced(e,t,ids){if(!e)return false;return !!((e.before && t && t<=e.before)||ids.some(id=>id&&e.ids&&e.ids['$'+id]));}
-  function suppressed(cid,ts,...ids){const t=Number(ts)||Date.parse(ts);const book=load(delKey(),{});
+  function suppressed(cid,ts,...ids){try{if(chatDeleted(cid))return true;}catch(e){}const t=Number(ts)||Date.parse(ts);const book=load(delKey(),{});
     if(silenced(book[cid],t,ids))return true;
     try{const _cl=chatClearedCut(cid);if(_cl&&t&&t<=_cl)return true;}catch(e){}
     try{const c=contacts[cid];if(c&&c.profileId&&silenced(book[String(c.profileId)],t,ids))return true;}catch(e){}
@@ -3768,7 +3774,7 @@ window.__mkRec = window.__mkRec || function (stream) {
         (map[pid] = map[pid] || []).push(cid);
       });
       if (!ids.length) return;
-      Promise.resolve(CL.profilesByIds(ids, true)).then(function (rows) {
+      Promise.resolve(CL.profilesByIds(ids, false)).then(function (rows) {
         if (!rows) return;
         var chg = false, delChg = false;
         Object.keys(map).forEach(function (pid) {
@@ -3814,7 +3820,7 @@ async function saveProfile() {
     if (!phone) phone = P.phone || "";
     if (!phone) { try { const st = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); if (st && st.phone) phone = st.phone; } catch (e) {} }
     if (phoneEl && phone && !phoneEl.value.trim()) phoneEl.value = phone;
-    if (phone) { try { const _ct = await contactTakenCheck(null, phone); if (_ct && _ct.taken) { if (phoneEl) phoneEl.value = P.phone || ""; try { if (window.P2PContactTaken && P2PContactTaken.popup) P2PContactTaken.popup(_ct.field || "phone"); } catch (e0) {} return; } } catch (e0) {} }
+    if (phone && !window.__p2pAdminRole) { try { const _ct = await contactTakenCheck(null, phone); if (_ct && _ct.taken) { if (phoneEl) phoneEl.value = P.phone || ""; try { if (window.P2PContactTaken && P2PContactTaken.popup) P2PContactTaken.popup(_ct.field || "phone"); } catch (e0) {} return; } } catch (e0) {} }
     const hadPhone = !!(P.phone || "");
     const slogan = $("profSlogan").value.trim();
     const oldId = P.id;
@@ -3940,6 +3946,8 @@ async function saveProfile() {
       /* SADECE SOHBET SILINIR: mesajlar temizlenir, kisi kaydi (contacts) KORUNUR */
       msgs[cid] = []; unread[cid] = 0;
       markChatCleared(cid);
+      markChatDeleted(cid);
+      try { var _cc = contacts[cid] || {}; var _pid = String(_cc.profileId || (uuidMu(cid) ? cid : "") || ""); if (_pid && /^[0-9a-f-]{36}$/i.test(_pid) && window.P2PCloud && typeof window.P2PCloud.deleteConversation === "function") { Promise.resolve(window.P2PCloud.deleteConversation(_pid)).catch(function () {}); } } catch (e) {}
     }
     saveAll(); if(S.activeChat===cid)closeChat(); renderAll(); toast(T("removed"), "ok");
   }
@@ -3948,8 +3956,7 @@ async function saveProfile() {
   let scanStream = null, scanRaf = null;
   async function startScan() {
     if (scanStream) return stopScan();
-    try { scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }); }
-    catch (e) { return toast(T("camErr"), "err"); }
+    try { scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 }, advanced: [{ focusMode: "continuous" }] } }); } catch (e1) { try { scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }); } catch (e2) { return toast(T("camErr"), "err"); } }
     const v = $("qrVideo");
     v.classList.remove("hidden"); $("scanHint").classList.remove("hidden");
     v.srcObject = scanStream;
@@ -3962,7 +3969,17 @@ async function saveProfile() {
         cv.width = v.videoWidth; cv.height = v.videoHeight;
         ctx.drawImage(v, 0, 0, cv.width, cv.height);
         const img = ctx.getImageData(0, 0, cv.width, cv.height);
-        const code = jsQR(img.data, img.width, img.height);
+        let code = jsQR(img.data, img.width, img.height, { inversionAttempts: "attemptBoth" });
+        if (!code) { /* ekran parlamasi/kucuk kare: merkez bolgeyi kirp ve tekrar dene */
+          const cw = Math.floor(cv.width * 0.62), ch = Math.floor(cv.height * 0.62);
+          const cx = Math.floor((cv.width - cw) / 2), cy = Math.floor((cv.height - ch) / 2);
+          if (cw > 40 && ch > 40) {
+            const c2 = document.createElement("canvas"); c2.width = cw; c2.height = ch;
+            c2.getContext("2d").drawImage(v, cx, cy, cw, ch, 0, 0, cw, ch);
+            const i2 = c2.getContext("2d").getImageData(0, 0, cw, ch);
+            code = jsQR(i2.data, cw, ch, { inversionAttempts: "attemptBoth" });
+          }
+        }
         if (code && code.data) {
           const data = code.data.trim();
           const id = data.indexOf("P2PS:") === 0 ? data.slice(5) : data.indexOf("P2PT:") === 0 ? data.slice(5) : null;
@@ -4383,6 +4400,7 @@ async function saveProfile() {
           const mine = r.sender_id === me;
           const _gidQ = r.meta && r.meta.gid;
           let cid = mine ? r.recipient_id : r.sender_id;
+          if (!mine && !_gidQ && (function(){try{return chatDeleted(cid);}catch(e){return false;}})()) return;
           if (_gidQ) {
             if (!groups[_gidQ]) {
               groups[_gidQ] = { id: _gidQ, name: r.meta.gname || "Grup", avatar: r.meta.gavatar || "", members: r.meta.gmembers || [], created: Date.now() };

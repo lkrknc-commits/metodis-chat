@@ -19,7 +19,7 @@
 
   var RXN = ["👍","❤️","😂","😮","😢","😡","🔥","🎉","🙏","👏","✅","❌","⚠️","👀","💯","🤝","😍","🤔","😅","🙌","💪","⭐","📌","🛡️","😀","😊","😉","🙂","😐","😔","😭","🥳","🤯","😴","🤗","🍀","☕","🚀","💬","🔗","📎","⏰","📞","📹","🎤","🧾","📊","💡"];
 
-  var S = { msgs: [], reacts: {}, sel: null, pending: null, rec: null, stream: null, chunks: [],
+  var S = { hasThread: false, lastCheck: 0, msgs: [], reacts: {}, sel: null, pending: null, rec: null, stream: null, chunks: [],
             signed: {}, timer: null, tid: null, busy: false };
   var EMO = RXN.slice(0, 24);
 
@@ -111,6 +111,7 @@
     try {
       var q = await c.from("complaints").select("id,body,created_at,admin_reply,answered_at,status").order("created_at", { ascending: true }).limit(100);
       if (!q.error) rows = q.data || [];
+      if (rows.length && !S.hasThread) { S.hasThread = true; try { mountEntry(); } catch (e0) {} }
       var ids = rows.map(function (r) { return r.id; });
       if (ids.length) {
         var q2 = await c.from("complaint_messages")
@@ -340,7 +341,19 @@
   }
 
   /* ---------------- girdi ---------------- */
+  async function checkThread() {
+    var c = sb(); if (!c) return;
+    try {
+      var q = await c.from("complaints").select("id").limit(1);
+      if (!q.error) S.hasThread = !!(q.data && q.data.length);
+    } catch (e) {}
+  }
   function mountEntry() {
+    if (!S.hasThread) {
+      var old0 = $("admChatEntry"); if (old0) old0.remove();
+      if (Date.now() - (S.lastCheck || 0) > 20000) { S.lastCheck = Date.now(); checkThread().then(mountEntry); }
+      return;
+    }
     if ($("admChatEntry")) return;
     var host = document.querySelector("#chatList") || document.querySelector(".chat-list") ||
                (document.querySelector(".chat-item") ? document.querySelector(".chat-item").parentNode : null);
