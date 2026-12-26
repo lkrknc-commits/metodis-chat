@@ -264,20 +264,217 @@
   };
 
   /* ---------------- bildirim ---------------- */
+  function nPlain(html){ var d=document.createElement("div"); d.innerHTML=html||""; return (d.textContent||"").replace(/\s+/g," ").trim(); }
+  function nDate(ts){ try{ return new Date(ts).toLocaleString("tr-TR",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}); }catch(e){ return String(ts||""); } }
+  function nStatus(n){
+    var now=Date.now(), start=Date.parse(n.scheduled_at||n.created_at||"")||0;
+    var cnt=parseInt(n.repeat_count||1,10)||1, iv=parseInt(n.repeat_interval_minutes||0,10)||0;
+    if(start>now) return "Zamanlandı: "+nDate(start);
+    if(cnt>1 && iv>0){
+      var k = (n.repeat_mode==="same_time")
+        ? Math.floor((now-start)/(Math.max(1,Math.round(iv/1440))*86400000))
+        : Math.floor((now-start)/(iv*60000));
+      if(k<0) k=0;
+      if(k<cnt) return "Yayında · "+(k+1)+"/"+cnt;
+      return "Tamamlandı ("+cnt+"/"+cnt+")";
+    }
+    return "Yayınlandı";
+  }
   async function loadNotices() {
-    var r = await sb.from("notifications").select("title,body,created_at").order("created_at", { ascending: false }).limit(20);
+    if (!$("nList")) return;
+    var r = await sb.from("notifications").select("*").order("created_at", { ascending: false }).limit(30);
     if (r.error) { if (!missingSchema(r.error)) fail(r.error); return; }
     var l = r.data || [];
     $("nList").innerHTML = l.length ? l.map(function (n) {
-      return '<div class="line"><b>' + esc(n.title) + '</b><span class="t2">' + esc(n.body || "") + '</span></div>';
+      var html = n.html || "";
+      var txt = html ? nPlain(html) : (n.body || "");
+      if (txt.length > 140) txt = txt.slice(0, 140) + "…";
+      var hasMedia = /<img|<video/i.test(html);
+      return '<div class="line n-row"><b>' + esc(n.title) + '</b>' +
+        '<span class="t2">' + esc(txt) + '</span>' +
+        (hasMedia ? '<span class="pill">medya</span>' : '') +
+        '<span class="pill warn">' + esc(nStatus(n)) + '</span>' +
+        '<span class="grow"></span>' +
+        '<button class="btn bad xs" data-nact="del" data-nid="' + esc(n.id) + '">Sil</button></div>';
     }).join("") : '<div class="empty">Kayıt yok</div>';
   }
+  async function nRemoveMedia(row) {
+    try {
+      var html = (row && (row.html || row.body)) || "";
+      var re = /\/storage\/v1\/object\/(?:public|sign)\/notices\/([^"')\s?]+)/g, m, paths = [];
+      while ((m = re.exec(html))) { try { paths.push(decodeURIComponent(m[1])); } catch (e) { paths.push(m[1]); } }
+      if (paths.length) { try { await sb.storage.from("notices").remove(paths); } catch (e) {} }
+    } catch (e) {}
+  }
+  if ($("nList")) $("nList").addEventListener("click", async function (e) {
+    var b = e.target && e.target.closest ? e.target.closest("[data-nact]") : null;
+    if (!b) return;
+    if (b.getAttribute("data-nact") !== "del") return;
+    var id = b.getAttribute("data-nid");
+    if (!window.confirm("Bu bildirim silinsin mi? Silinen bildirim kullanıcılara artık gösterilmez.")) return;
+    b.disabled = true;
+    var row = null;
+    try { var rr = await sb.from("notifications").select("*").eq("id", id).maybeSingle(); if (rr && !rr.error) row = rr.data; } catch (e) {}
+    var ok = false, lastErr = null;
+    try {
+      var rp = await sb.rpc("admin_delete_notice", { p_id: id });
+      if (!rp.error) { ok = (rp.data !== false); }
+      else { lastErr = rp.error; }
+    } catch (e2) { lastErr = e2; }
+    if (!ok) {
+      var r = await sb.from("notifications").delete().eq("id", id).select("id");
+      if (r.error) { fail(r.error); b.disabled = false; return; }
+      if (!r.data || !r.data.length) {
+        toast("Silinemedi: yetkiniz yok. Supabase'de supabase_fix_notifications_delete.sql dosyasını çalıştırın.", true);
+        b.disabled = false; return;
+      }
+      ok = true;
+    }
+    await nRemoveMedia(row);
+    toast("Bildirim silindi"); loadNotices();
+  });
+
+  async function nUpload(file) {
+    var ext = (String(file.name || "").split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5) || "bin";
+    var path = "n_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8) + "." + ext;
+    var r = await sb.storage.from("notices").upload(path, file, { contentType: file.type || undefined, upsert: false });
+    if (r.error) throw r.error;
+    return sb.storage.from("notices").getPublicUrl(path).data.publicUrl;
+  }
+
+  (function () {
+    var box = $("nBody"); if (!box) return;
+    var bar = $("nRteBar"), lastImg = null;
+    var EMOJIS = ["😀","😃","😄","😁","😆","😅","😂","🙂","😉","😊","😍","😘","😎","🤩","🤔","😐","😴","😢","😭","😡","👍","👎","👏","🙏","💪","👌","✌️","❤️","💙","💚","💛","🔥","✨","🎉","🎊","🎁","⭐","✅","❌","⚠️","📢","📣","🔔","📌","📷","🎬","🎵","💬","📱","💻","🖥","🌍","🚀","⏰","📅","💰","🛒","🏷️","🧾","📦","🔧","🛠","⚙️","📈","📉","☀️","🌙","🌧️","❄️","🍀"];
+    function cmd(c, v) { try { document.execCommand(c, false, v == null ? null : v); } catch (e) {} box.focus(); }
+    function sel() { try { return window.getSelection(); } catch (e) { return null; } }
+    function saveRange() { var s = sel(); if (s && s.rangeCount && box.contains(s.anchorNode)) return s.getRangeAt(0).cloneRange(); return null; }
+    function restoreRange(r) { if (!r) return; var s = sel(); if (!s) return; try { s.removeAllRanges(); s.addRange(r); } catch (e) {} }
+
+    box.addEventListener("focus", function () { try { document.execCommand("styleWithCSS", false, true); } catch (e) {} });
+    box.addEventListener("click", function (e) {
+      var im = e.target && e.target.tagName === "IMG" ? e.target : null;
+      if (lastImg && lastImg.classList) lastImg.classList.remove("nd-sel");
+      lastImg = im;
+      if (im) im.classList.add("nd-sel");
+    });
+
+    if (bar) bar.addEventListener("mousedown", function (e) {
+      var b = e.target && e.target.closest ? e.target.closest("button") : null;
+      if (b) e.preventDefault();
+    });
+
+    if (bar) bar.addEventListener("click", function (e) {
+      var b = e.target && e.target.closest ? e.target.closest("button[data-cmd]") : null;
+      if (!b) return;
+      cmd(b.getAttribute("data-cmd"));
+    });
+
+    var fSel = $("nFont"); if (fSel) fSel.onchange = function () { if (this.value) cmd("fontName", this.value); this.value = ""; };
+    var sSel = $("nSize"); if (sSel) sSel.onchange = function () {
+      var px = this.value; this.value = ""; if (!px) return;
+      cmd("fontSize", "7");
+      var fs = box.querySelectorAll('font[size="7"]');
+      for (var i = 0; i < fs.length; i++) {
+        var f = fs[i], sp = document.createElement("span");
+        sp.style.fontSize = px + "px";
+        while (f.firstChild) sp.appendChild(f.firstChild);
+        f.parentNode.replaceChild(sp, f);
+      }
+    };
+    var col = $("nColor"); if (col) col.onchange = function () { cmd("foreColor", this.value); };
+    var bg = $("nBg"); if (bg) bg.onchange = function () { cmd("hiliteColor", this.value); };
+    var hr = $("nHr"); if (hr) hr.onclick = function () { cmd("insertHorizontalRule"); };
+    var cl = $("nClear"); if (cl) cl.onclick = function () { if (window.confirm("Editördeki içerik temizlensin mi?")) box.innerHTML = ""; };
+
+    var ep = $("nEmojiPanel");
+    if (ep) {
+      ep.innerHTML = EMOJIS.map(function (x) { return '<button type="button" data-e="' + x + '">' + x + '</button>'; }).join("");
+      ep.addEventListener("mousedown", function (e) { e.preventDefault(); });
+      ep.addEventListener("click", function (e) {
+        var b = e.target && e.target.closest ? e.target.closest("button[data-e]") : null; if (!b) return;
+        box.focus(); cmd("insertText", b.getAttribute("data-e"));
+      });
+    }
+    var eb = $("nEmojiBtn"); if (eb && ep) eb.onclick = function () { ep.classList.toggle("hidden"); };
+
+    var fi = $("nFileImg"), fv = $("nFileVid");
+    var ib = $("nImgBtn"), vb = $("nVidBtn");
+    if (ib && fi) ib.onclick = function () { fi.click(); };
+    if (vb && fv) vb.onclick = function () { fv.click(); };
+    if (fi) fi.onchange = async function () {
+      var f = fi.files && fi.files[0]; fi.value = ""; if (!f) return;
+      toast("Resim yükleniyor…");
+      try { var u = await nUpload(f); box.focus(); cmd("insertHTML", '<img src="' + u.replace(/"/g, "&quot;") + '" class="nd-img-center" alt="">'); toast("Resim eklendi"); }
+      catch (err) { fail(err); }
+    };
+    if (fv) fv.onchange = async function () {
+      var f = fv.files && fv.files[0]; fv.value = ""; if (!f) return;
+      toast("Video yükleniyor…");
+      try { var u = await nUpload(f); box.focus(); cmd("insertHTML", '<video src="' + u.replace(/"/g, "&quot;") + '" controls playsinline></video>'); toast("Video eklendi"); }
+      catch (err) { fail(err); }
+    };
+    function setPos(cls) {
+      if (!lastImg) { toast("Önce editördeki bir resme tıklayın", true); return; }
+      ["nd-img-left","nd-img-right","nd-img-center","nd-img-full"].forEach(function (c) { lastImg.classList.remove(c); });
+      lastImg.classList.add(cls);
+    }
+    var il = $("nImgLeft"), ir = $("nImgRight"), ic = $("nImgCenter"), ifu = $("nImgFull");
+    if (il) il.onclick = function () { setPos("nd-img-left"); };
+    if (ir) ir.onclick = function () { setPos("nd-img-right"); };
+    if (ic) ic.onclick = function () { setPos("nd-img-center"); };
+    if (ifu) ifu.onclick = function () { setPos("nd-img-full"); };
+
+    var md = $("nRepeatMode"), un = $("nUnit"), wc = $("nWhen"), sa = $("nSchedAt");
+    if (md && un) md.onchange = function () { if (this.value === "same_time") un.value = "1440"; };
+    if (wc && sa) wc.onchange = function () { sa.disabled = this.value !== "sched"; };
+    if (sa) sa.disabled = true;
+
+    window.__nReset = function () {
+      $("nTitle").value = ""; box.innerHTML = ""; lastImg = null;
+      if (ep) ep.classList.add("hidden");
+      if (wc) wc.value = "now"; if (sa) { sa.value = ""; sa.disabled = true; }
+      if ($("nRepeatCount")) $("nRepeatCount").value = "1";
+      if ($("nInterval")) $("nInterval").value = "1";
+      if (un) un.value = "1"; if (md) md.value = "interval";
+    };
+  })();
+
   $("nSend").onclick = async function () {
     var t = ($("nTitle").value || "").trim();
     if (t.length < 2) { toast("Başlık gerekli", true); return; }
-    var r = await sb.from("notifications").insert({ title: t, body: ($("nBody").value || "").trim() || null, audience: "all", kind: "info", created_by: me.id });
+    var box = $("nBody");
+    var html = (box.innerHTML || "").trim();
+    var plain = nPlain(html);
+    if (!plain && !/<img|<video/i.test(html)) { toast("Mesaj gerekli", true); return; }
+    var body = plain.slice(0, 400) || null;
+
+    var when = $("nWhen") ? $("nWhen").value : "now";
+    var sched = null;
+    if (when === "sched") {
+      var v = ($("nSchedAt").value || ""); if (!v) { toast("Tarih ve saat seçin", true); return; }
+      var d = new Date(v); if (isNaN(d.getTime())) { toast("Tarih geçersiz", true); return; }
+      sched = d.toISOString();
+    }
+    var cnt = Math.max(1, Math.min(50, parseInt($("nRepeatCount") ? $("nRepeatCount").value : "1", 10) || 1));
+    var iv = Math.max(1, parseInt($("nInterval") ? $("nInterval").value : "1", 10) || 1);
+    var unit = parseInt($("nUnit") ? $("nUnit").value : "1", 10) || 1;
+    var mode = ($("nRepeatMode") && $("nRepeatMode").value) || "interval";
+    var ivMin = iv * unit;
+    if (mode === "same_time") ivMin = Math.max(1, Math.round(ivMin / 1440)) * 1440;
+
+    var payload = {
+      title: t, body: body, audience: "all", kind: "info", created_by: me.id,
+      html: html, scheduled_at: sched, repeat_count: cnt,
+      repeat_interval_minutes: cnt > 1 ? ivMin : null, repeat_mode: mode
+    };
+    var r = await sb.from("notifications").insert(payload);
+    if (r.error && /42703|PGRST204|column|schema/i.test(String(r.error.code || "") + " " + String(r.error.message || ""))) {
+      r = await sb.from("notifications").insert({ title: t, body: body, audience: "all", kind: "info", created_by: me.id });
+      if (!r.error) toast("Gönderildi — zamanlama ve HTML için supabase_notifications_v2.sql dosyasını çalıştırın", true);
+    }
     if (r.error) { fail(r.error); return; }
-    $("nTitle").value = ""; $("nBody").value = "";
+    if (window.__nReset) window.__nReset();
     toast("Bildirim gönderildi"); loadNotices();
   };
 
