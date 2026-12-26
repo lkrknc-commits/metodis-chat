@@ -466,6 +466,8 @@
       const em = ($("fgEmail").value || "").trim();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { fe.textContent = "Geçerli bir e-posta girin."; fe.classList.remove("hidden"); return; }
       $("btnForgotSend").disabled = true;
+      var _fgsOld = $("btnForgotSend").textContent;
+      $("btnForgotSend").textContent = "Gönderiliyor…";
       try {
         await window.P2PCloud.resetPassword(em);
         fe.textContent = "✅ Sıfırlama bağlantısı gönderildi. E-posta kutunuzu (spam dahil) kontrol edin.";
@@ -473,7 +475,7 @@
       } catch (e) {
         fe.textContent = "Gönderilemedi: " + (e.message || e);
         fe.classList.remove("hidden");
-      } finally { $("btnForgotSend").disabled = false; }
+      } finally { $("btnForgotSend").disabled = false; $("btnForgotSend").textContent = _fgsOld; }
     };
     $("btnNewPassGo").onclick = async () => {
       const ne = $("npwErr"); ne.textContent = ""; ne.classList.add("hidden");
@@ -1035,6 +1037,11 @@
         const u = await window.P2PCloud.currentUser();
         if (!u) { showOverlay(); return; }
         const cp = await window.P2PCloud.myProfile();
+        if (!cp && window.P2PCloud.lastNetError && window.P2PCloud.lastNetError()) {
+          /* Ağ yok: yerel oturumla devam et; kullanıcı kendiliğinden çıkmasın. */
+          try { profileButton(); privacyInstall(); } catch (e) {}
+          return;
+        }
         if (window.P2PCloud.needsProfile(cp)) { buildCloudOverlay(); $("providerPane").classList.add("hidden"); $("completePane").classList.remove("hidden"); return; }
         if (cp && cp.role !== "admin" && typeof window.__p2pNeedsApproval === "function" && window.__p2pNeedsApproval(cp) && cp.status && cp.status !== "approved") {
           buildCloudOverlay();

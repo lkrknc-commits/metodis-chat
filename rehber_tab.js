@@ -1,7 +1,7 @@
-/* rehber_tab.js  v9  ·  4. ALT SEKME: Sohbetler | Durum | Aramalar | Rehber */
+/* rehber_tab.js  v11 ·  4. ALT SEKME: Sohbetler | Durum | Aramalar | Rehber */
 (function () {
   "use strict";
-  var SURUM = "10";
+  var SURUM = "11";
   var $ = function (id) { return document.getElementById(id); };
   function toast(m, k) { try { if (typeof window.toast === "function") return window.toast(m, k); } catch (e) {} console.log("[rehber]", m); }
 
@@ -215,10 +215,26 @@
     }
   }
 
+  function yerelBirlestir() {
+    var yerelL = yerelOku(), gorulen = {}, eklenen = 0, i, y;
+    for (i = 0; i < kayit.length; i++) { if (kayit[i] && kayit[i].tel) gorulen[anahtar(kayit[i].tel)] = true; }
+    for (y = 0; y < yerelL.length; y++) {
+      var yt = yerelL[y] && yerelL[y].tel; if (!yt) continue;
+      var yk = anahtar(yt);
+      if (gorulen[yk]) continue;
+      gorulen[yk] = true;
+      kayit.push({ ad: yerelL[y].ad || yt, tel: yt, uid: null });
+      eklenen++;
+    }
+    if (eklenen) kayit.sort(listeSirala);
+    return eklenen;
+  }
+
   async function rehberOku(zorla) {
     if (yukleniyor) return;
+    yerelBirlestir();
     var P = eklenti();
-    if (!P) { durum("Rehber yaln\u0131zca uygulamada okunur. Taray\u0131c\u0131da \u201C\u2795 Ki\u015Fi Ekle\u201D ile numara ekleyin."); return; }
+    if (!P) { durum("Rehber yaln\u0131zca uygulamada okunur. Taray\u0131c\u0131da \u201C\u2795 Ki\u015Fi Ekle\u201D ile numara ekleyin."); ciz(); return; }
     yukleniyor = true;
     if (zorla) izinSoruldu = false;
     durum("\u0130zin isteniyor\u2026");
@@ -253,7 +269,7 @@
         if (/write/i.test(em + " " + izHata)) yazi += " Yazma izni istiyorsa APK eski olabilir: g\u00FCncel APK\u2019y\u0131 (APK 11 veya \u00FCst\u00FC) kurun.";
       }
       durum(yazi);
-      yukleniyor = false; return;
+      yukleniyor = false; ciz(); return;
     }
 
     var gor = [], tel = [], gorulen = {};

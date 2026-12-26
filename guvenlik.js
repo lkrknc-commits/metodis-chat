@@ -67,6 +67,7 @@
   function guard() {
     if (!S.checked) return;
 
+    if (!S.user && S.netErr) return; /* ağ hatası: oturumu düşürme, giriş ekranına düşme */
     if (!S.user) {
       cacheClear();
       hideScreens();

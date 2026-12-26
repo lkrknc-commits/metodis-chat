@@ -137,10 +137,36 @@
   }
 
   /* ---------------- kimlik ---------------- */
+  /* Ağ hatasında oturumu "yok" sayma: yerel oturuma düş. Kullanıcı kendiliğinden çıkmasın. */
+  function isNetErr(e) {
+    if (!e) return false;
+    var st = (typeof e.status === "number") ? e.status : -1;
+    if (st === 0 || st >= 500) return true;
+    var n = String(e.name || ""), m = String(e.message || e);
+    if (n === "AuthRetryableFetchError" || n === "TypeError") return true;
+    return /failed to fetch|fetch failed|network|timeout|timed out|offline|load failed|internet|connection/i.test(m);
+  }
+  var _lastNetErr = false;
+  function lastNetError() { return _lastNetErr === true; }
+  async function cachedSessionUser(c) {
+    try {
+      const gs = await c.auth.getSession();
+      const s = gs && gs.data && gs.data.session;
+      if (s && s.user) return s.user;
+    } catch (e) {}
+    return null;
+  }
   async function currentUser() {
     const c = client(); if (!c) return null;
-    const { data } = await c.auth.getUser();
-    return data ? data.user : null;
+    try {
+      const r = await c.auth.getUser();
+      if (r && r.data && r.data.user) return r.data.user;
+      if (isNetErr(r && r.error)) return await cachedSessionUser(c);
+      return null;
+    } catch (e) {
+      if (isNetErr(e)) return await cachedSessionUser(c);
+      return null;
+    }
   }
   /* Alt dizin guvenli taban adres (GitHub Pages /repo/ gibi) */
   function siteBase() {
@@ -223,7 +249,9 @@
 
   async function signOut() {
     const c = client(); if (!c) return;
-    try { await c.auth.signOut(); } catch (e) {}
+    /* Yalnız BU cihazın oturumu kapanır; diğer cihazların oturumu yaşamaya devam eder. */
+    try { await c.auth.signOut({ scope: "local" }); }
+    catch (e) { try { await c.auth.signOut({ scope: "local" }); } catch (e2) {} }
   }
   /* ---------------- uygulama ayarlari (admin panelden) ---------------- */
   let _settingsCache = null, _settingsAt = 0;
@@ -245,6 +273,8 @@
     const c = client(); if (!c) return null;
     const u = await currentUser(); if (!u) return null;
     let { data, error } = await c.from("profiles").select("id,username,full_name,avatar_url,phone_masked,telegram_id,auth_provider,is_discoverable,show_email,show_phone,allow_video_rec,allow_screenshot,allow_audio_rec,is_online,last_seen,status,role").eq("id", u.id).maybeSingle();
+    _lastNetErr = false;
+    if (error && isNetErr(error)) { _lastNetErr = true; return null; }
     if (error) {
       /* status/role kolonlari yoksa (admin SQL calistirilmadiysa) eski listeye don.
          Bu durumda onay kapisi da yok; kimse kilitlenmesin. */
@@ -874,8 +904,9 @@
   async function resetPassword(email) {
     const cl = client(); if (!cl) throw new Error("Bulut yapılandırılmadı");
     const redirectTo = siteBase();
-    const { error } = await cl.auth.resetPasswordForEmail(email, { redirectTo: redirectTo });
-    if (error) throw error;
+    const r = await withTimeout(cl.auth.resetPasswordForEmail(email, { redirectTo: redirectTo }), 20000,
+      "İstek yanıt vermedi (20 sn). İnterneti kontrol edip tekrar deneyin.");
+    if (r && r.error) throw r.error;
     return { ok: true };
   }
   async function updatePassword(newPassword) {
@@ -993,7 +1024,7 @@ window.P2PCloud = { saveAvatar: saveAvatar,
     sendPhoneOtp: sendPhoneOtp, verifyPhoneOtp: verifyPhoneOtp, myPhone: myPhone,
     checkEmail, resendConfirm, getSettings,
     configured, ready, client,
-    currentUser, signUp, signIn, signOut, myProfile, sendComplaint, myComplaints,
+    currentUser, lastNetError, signUp, signIn, signOut, myProfile, sendComplaint, myComplaints,
     search, matchContacts, profilesByIds,
     signInWithOAuth, handleDeepLink, signInEmailOtp, sendEmailOtp, verifyEmailOtp, telegramVerify, telegramBotName,
     handleRedirect, hasAuthRedirect, cleanAuthUrl, isRecovery,
