@@ -8,7 +8,7 @@
 <link rel="icon" href="icons/icon-192.png" />
 <link rel="apple-touch-icon" href="icons/icon-192.png" />
 <link rel="stylesheet" href="style.css?v=4" />
-<title>P2P Smart Chat</title>
+<title>Metodis Smart Chat</title>
 
 <style>
 /* profil ust barindan kaldirilan ikonlar: grup kur, yeni kisi ekle, davet */
@@ -55,6 +55,38 @@
 #pfUpdToast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 </style>
 <style id="muteStyle">#chatView .chat-title{cursor:pointer}</style>
+<style id="p2pPresenceCss">
+/* alt "bagli" satiri ve yesil nokta hicbir yerde gorunmesin */
+.sidebar .side-foot, .side-foot, #netDot, #peerState { display: none !important; }
+/* QR ve ayarlar carki YALNIZCA Sohbetler sekmesinde; Durum/Topluluklar/Aramalar'da gizli */
+html body .sidebar.tab-nonchat .side-head > #gearBtn,
+html body .sidebar.tab-nonchat .side-head > #myQrBtn,
+html body .sidebar.tab-communities .side-head > #gearBtn,
+html body .sidebar.tab-communities .side-head > #myQrBtn { display: none !important; }
+#mePresence { font-size: 11.5px; line-height: 1.25; font-weight: 600; margin-top: 1px; }
+.pfp-dot.p2p-dot-bg { background: #f59e0b !important; }
+</style>
+
+<style>
+/* Engellenen kullanıcı: sohbet listesi + kilitli profil */
+.chat-item.chat-blocked .avatar{background:#0e1830;border:1px solid #22304a}
+.blk-av{position:relative;display:flex;align-items:center;justify-content:center;background:#0e1830;color:#fff;font-weight:700;font-size:18px;border-radius:50%;overflow:visible}
+.blk-av .blk-b{line-height:1}
+.blk-av .blk-ban{position:absolute;right:-3px;bottom:-3px;width:17px;height:17px;display:block}
+.chat-item.chat-blocked .name{color:#e8eefb}
+.chat-item.chat-blocked .preview{color:#8b97ad}
+.blkpf{display:flex;flex-direction:column;align-items:center;padding:8px 0 4px;background:transparent}
+.blkpf-ban{width:136px;height:136px;border-radius:50%;background:#0b1220;display:flex;align-items:center;justify-content:center}
+.blkpf-ban svg{width:120px;height:120px;display:block}
+.blkpf-name{font-size:20px;margin:14px 0 2px;color:#f3f6fc;font-weight:700}
+.blkpf-handle{color:#7c8aa3;font-size:13px}
+.blkpf-card{width:100%;margin-top:16px;background:#0d1524;border:1px solid #1d2a42;border-radius:16px;padding:16px}
+.blkpf-lock{font-size:18px;color:#8b97ad;line-height:1}
+.blkpf-t{font-weight:600;color:#e7edf8;margin:8px 0 14px;font-size:14px}
+.blkpf-sk{display:flex;align-items:center;gap:10px;margin:10px 0}
+.blkpf-sk i{width:30px;height:30px;border-radius:50%;background:#2b3547;display:block;flex:0 0 30px}
+.blkpf-sk span{flex:1;height:14px;border-radius:8px;background:#2b3547;display:block}
+</style>
 </head>
 <body data-theme="dark">
 <script>(function(){try{var K=["p2p_lang","p2pLang","lang","i18n_lang","metodis_lang","dil","p2p_lang_saved"],L=null,S=false,i,v;
@@ -68,7 +100,7 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
 <section id="langScreen" class="screen active">
   <div class="auth-card glass">
     <img src="icons/icon-192.png" alt="logo" class="auth-logo" />
-    <h1>P2P Smart Chat</h1>
+    <h1>Metodis Smart Chat</h1>
     <p class="muted">Dilinizi seçin · Choose your language · Выберите язык · 选择语言</p>
     <div class="auth-btns">
       <button class="btn ghost lang-btn" data-lang="tr">Türkçe</button>
@@ -93,10 +125,15 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
       <input id="onboardNick" maxlength="24" placeholder="Adınız" />
     </label>
     <label class="field">
-      <span data-i18n="phoneLabel">Telefon numarası (isteğe bağlı)</span>
+      <span>E-posta adresi (zorunlu)</span>
+      <input id="onboardEmail" type="email" maxlength="80" inputmode="email" autocomplete="email" placeholder="ornek@eposta.com" />
+    </label>
+    <label class="field">
+      <span>Telefon numarası (zorunlu · ülke kodu ile: +90…)</span>
       <input id="onboardPhone" maxlength="20" inputmode="tel" placeholder="+90 5xx xxx xx xx" />
     </label>
     <p class="hint" data-i18n="phoneHint">Numaranız kimseyle paylaşılmaz; yalnızca QR kodunuz ve kimliğiniz üretilir.</p>
+    <p class="hint">E-posta ve telefon numarası zorunludur; bulut hesabınız bu iki bilgiyle açılır. E-postanız diğer kullanıcılara gösterilmez.</p>
     <button id="onboardSave" class="btn primary block" data-i18n="start">Başla</button>
   </div>
 </section>
@@ -142,7 +179,7 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
     <main class="chat-pane glass" id="chatPane">
       <div class="empty-state" id="emptyState">
         <div class="empty-art">💬</div>
-        <h2>P2P Smart Chat</h2>
+        <h2>Metodis Smart Chat</h2>
         <p class="muted" data-i18n="emptyHint">Uçtan uca, sunucusuz mesajlaşma. Bir sohbet seçin ya da yeni bir kişi ekleyin.</p>
       </div>
 
@@ -260,13 +297,6 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
           <select id="privSearchable" class="select-sm">
             <option value="1">Görün</option>
             <option value="0">Görünme</option>
-          </select>
-        </div>
-        <div class="row-between">
-          <span class="label-mini">E-postam görünsün</span>
-          <select id="privShowEmail" class="select-sm">
-            <option value="0">Kapalı</option>
-            <option value="1">Açık</option>
           </select>
         </div>
         <div class="row-between">
@@ -619,24 +649,25 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
-<script src="cloud.js?v=media-3"></script>
+<script src="cloud.js?v=blk-4"></script>
+<script src="benzersiz_kontrol.js?v=1"></script>
 <script src="native_bridge.js"></script>
 <script src="dil_ui.js?v=2"></script>
 <script src="i18n.js?v=ui-4"></script>
-<script src="open_in_app.js?v=notif-1"></script>
+<script src="open_in_app.js?v=blk-5"></script>
 <script src="complaints.js"></script>
   <script src="admin_chat.js"></script>
-<script src="install_icons.js"></script>
-  <script src="app.js?v=notif-1"></script>
-<script src="features_6_7_10.js?v=pres-1"></script>
+<script src="install_icons.js?v=2"></script>
+  <script src="app.js?v=t45-1"></script>
+<script src="features_6_7_10.js?v=blk-3"></script>
 <script src="invite.js?v=2"></script>
-<script src="phone_verify.js?v=8"></script>
+<script src="phone_verify.js?v=t45-1"></script>
 <script src="qr_phone_fix.js?v=1"></script>
-<script src="auth_pair.js?v=5"></script>
+<script src="auth_pair.js?v=t45-1"></script>
 <script src="discover.js"></script>
-<script src="translate.js?calltr-17" data-call-captions></script>
+<script src="translate.js?calltr-21" data-call-captions></script>
 <script src="speechCaptions.js?v=1"></script>
-<script src="captions.js?v=13"></script>
+<script src="captions.js?v=17"></script>
 <script src="share_msg.js"></script>
 <script src="notify_logout.js?v=notif-1"></script>
 <script src="rec_desc.js"></script>
@@ -645,20 +676,24 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
   <script src="status_fix.js"></script>
   <script src="notif_test.js?v=2"></script>
   <script src="notif_real.js?v=notif-1"></script>
-  <script src="push_client.js?v=notif-1"></script>
+  <script src="push_client.js?v=call-fix-2"></script>
   <script src="user_call.js"></script>
   <script src="izin.js?v=loc-1"></script>
   <script src="chat_fixes.js?v=tap-fix-7"></script>
   <script src="kanal_kontrol.js"></script>
   <script src="link_fix.js"></script>
   <script src="media_fix.js"></script>
-<script src="call_v2.js?v=loc-1"></script>
-  <script src="call_grp.js?v=grp-9"></script>
-  <script src="profil_ui.js?v=pres-8"></script>
+<script src="call_v2.js?v=20261225-fix1"></script>
+  <script src="call_grp.js?v=20261224-v4"></script>
+<script src="call_ui_v3.js?v=5"></script>
+  <script src="usage_guard.js?v=1"></script>
+<script src="profil_ui.js?v=24"></script>
   <script src="rehber_tab.js?v=10"></script>
 <style id="grpIconCss">.call-row .call-back[data-gdel],.comm-row .call-back[data-gdel]{background:transparent!important;border-color:transparent!important;box-shadow:none!important;border-radius:0!important}.call-row .call-back,.comm-row .call-back{box-shadow:none!important}.call-row .call-back:has(svg){background:transparent!important;border-color:transparent!important;border-radius:0!important}</style>
-<script src="backup.js?v=2"></script>
-<script src="cloud_backup.js?v=3"></script>
+<script src="backup.js?v=3"></script>
+<script src="cloud_backup.js?v=7"></script>
 <script src="qr_login.js?v=3"></script>
+<script src="onboarding.js?v=t46-1"></script>
+<script src="duyuru_popup.js?v=1"></script>
 </body>
 </html>
