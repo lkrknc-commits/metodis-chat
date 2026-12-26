@@ -1066,6 +1066,8 @@ jobs:
           s = re.sub(r"versionName\s+'[^']*'", "versionName '%s'" % ver, s)
           s = re.sub(r'versionCode\s+\d+', 'versionCode %s' % rn, s)
           p.write_text(s, encoding="utf-8")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
+              f.write("APP_VERSION=%s\n" % ver)
           print("surum:", ver, "| versionName OK" if ver in s else "EKSIK")
           PY
       - name: Canli altyazi native eklentisi
@@ -1249,8 +1251,8 @@ jobs:
       - name: Release olustur
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number - 68 }}
-          name: Metodis APK 1.0.${{ github.run_number - 68 }}
+          tag_name: v${{ env.APP_VERSION }}
+          name: Metodis APK ${{ env.APP_VERSION }}
           body: |
             Imzali surum - ${{ github.sha }}
             FCM push destegi dahil.
