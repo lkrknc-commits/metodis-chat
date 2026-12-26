@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Metodis B2B Chat — Yönetim</title>
 <link rel="icon" href="../icons/icon-192.png">
-<link rel="stylesheet" href="admin.css">
+<link rel="stylesheet" href="admin.css?v=notif-3">
 </head>
 <body>
 <!-- GİRİŞ -->
@@ -32,7 +32,6 @@
   <nav class="tabs">
     <button class="tab active" data-tab="users">Kullanıcılar</button>
     <button class="tab" data-tab="notify">Bildirim</button>
-    <button class="tab" data-tab="version">Sürüm</button>
     <button class="tab" data-tab="settings">Ayarlar</button>
     <button class="tab" data-tab="login_modes">Giriş Modları</button>
     <button class="tab" data-tab="blacklist">Kara Liste</button>
@@ -56,26 +55,101 @@
     <!-- BİLDİRİM -->
     <section class="pane hidden" id="pane-notify">
       <h3>Tüm kullanıcılara bildirim</h3>
-      <label class="f"><span>Başlık</span><input id="nTitle" maxlength="60" placeholder="Örn. Yeni sürüm yayında"></label>
-      <label class="f"><span>Mesaj</span><textarea id="nBody" rows="3" maxlength="400" placeholder="Kullanıcıların göreceği metin"></textarea></label>
+      <label class="f"><span>Başlık</span><input id="nTitle" maxlength="90" placeholder="Örn. Yeni sürüm yayında"></label>
+      <div class="f"><span>Mesaj</span>
+        <div class="rte">
+          <div class="rte-bar" id="nRteBar">
+            <select id="nFont" title="Yazı tipi">
+              <option value="">Yazı tipi</option>
+              <option value="Arial">Arial</option>
+              <option value="Calibri">Calibri</option>
+              <option value="Segoe UI">Segoe UI</option>
+              <option value="Verdana">Verdana</option>
+              <option value="Tahoma">Tahoma</option>
+              <option value="Georgia">Georgia</option>
+              <option value="'Times New Roman'">Times New Roman</option>
+              <option value="'Trebuchet MS'">Trebuchet MS</option>
+              <option value="'Courier New'">Courier New</option>
+              <option value="'Comic Sans MS'">Comic Sans MS</option>
+            </select>
+            <select id="nSize" title="Yazı boyutu">
+              <option value="">Boyut</option>
+              <option value="12">12 px</option>
+              <option value="14">14 px</option>
+              <option value="16">16 px</option>
+              <option value="18">18 px</option>
+              <option value="22">22 px</option>
+              <option value="26">26 px</option>
+              <option value="32">32 px</option>
+              <option value="36">36 px</option>
+            </select>
+            <button type="button" data-cmd="bold" title="Kalın (B)"><b>B</b></button>
+            <button type="button" data-cmd="italic" title="Eğik (I)"><i>I</i></button>
+            <button type="button" data-cmd="underline" title="Altı çizili (U)"><u>U</u></button>
+            <button type="button" data-cmd="strikeThrough" title="Üstü çizili"><s>S</s></button>
+            <button type="button" data-cmd="justifyLeft" title="Yazıyı sola hizala">Sol</button>
+            <button type="button" data-cmd="justifyCenter" title="Yazıyı ortala">Orta</button>
+            <button type="button" data-cmd="justifyRight" title="Yazıyı sağa hizala">Sağ</button>
+            <button type="button" data-cmd="justifyFull" title="İki yana yay">Eşit</button>
+            <button type="button" data-cmd="insertUnorderedList" title="Madde listesi">• Liste</button>
+            <button type="button" data-cmd="insertOrderedList" title="Numaralı liste">1. Liste</button>
+            <label class="rte-color" title="Yazı rengi">A<input type="color" id="nColor" value="#e6edf7"></label>
+            <label class="rte-color" title="Vurgu rengi">▮<input type="color" id="nBg" value="#2563eb"></label>
+            <button type="button" id="nLinkBtn" title="Seçili yazıya bağlantı ekle">🔗 Bağlantı</button>
+            <button type="button" id="nUnlinkBtn" title="Bağlantıyı kaldır">⛓ Bağlantıyı Kaldır</button>
+            <button type="button" id="nHr" title="Yatay çizgi ekle">─ Çizgi</button>
+            <button type="button" id="nEmojiBtn" title="Emoji ekle">😀 Emoji</button>
+            <button type="button" id="nImgBtn" title="Resim ekle">🖼 Resim</button>
+            <button type="button" id="nVidBtn" title="Video ekle">🎬 Video</button>
+          </div>
+          <div class="rte-bar rte-bar2" id="nRteBar2">
+            <span class="rte-lbl">Yerleşim (tüm bildirim):</span>
+            <select id="nLayout" title="Tüm bildirime uygulanır">
+              <option value="">Seçin…</option>
+              <option value="text_left">Yazı solda</option>
+              <option value="text_center">Yazı ortada</option>
+              <option value="text_right">Yazı sağda</option>
+              <option value="img_left">Resim solda · yazı sağda</option>
+              <option value="img_right">Resim sağda · yazı solda</option>
+              <option value="img_center">Resim ortada · yazı altta</option>
+              <option value="img_full">Resim tam genişlik · yazı altta</option>
+              <option value="img_center_text_center">Resim ortada · yazı ortada</option>
+            </select>
+            <span class="rte-lbl">Seçili resim:</span>
+            <button type="button" id="nImgLeft" title="Seçili resmi sola yasla (yazı sağına akar)">Resim Sol</button>
+            <button type="button" id="nImgRight" title="Seçili resmi sağa yasla (yazı soluna akar)">Resim Sağ</button>
+            <button type="button" id="nImgCenter" title="Seçili resmi ortala (yazı altına gelir)">Resim Orta</button>
+            <button type="button" id="nImgFull" title="Seçili resmi tam genişlik yap">Resim Tam</button>
+            <button type="button" id="nClear" title="İçeriği temizle">Temizle</button>
+          </div>
+          <div id="nEmojiPanel" class="rte-emoji hidden"></div>
+          <div id="nBody" class="rte-body" contenteditable="true" data-ph="Kullanıcıların göreceği mesaj…"></div>
+          <input type="file" id="nFileImg" accept="image/*" hidden>
+          <input type="file" id="nFileVid" accept="video/*" hidden>
+        </div>
+      </div>
+
+      <h3>Yayın zamanı ve tekrar</h3>
+      <div class="grid2">
+        <label class="f"><span>Ne zaman yayınlanacak?</span>
+          <select id="nWhen"><option value="now">Hemen yayınla</option><option value="sched">Seçtiğim tarih &amp; saatte</option></select></label>
+        <label class="f"><span>Tarih &amp; saat</span><input id="nSchedAt" type="datetime-local"></label>
+        <label class="f"><span>Kaç kez gösterilecek? (1 = tekrar yok)</span><input id="nRepeatCount" type="number" min="1" max="50" value="1"></label>
+        <label class="f"><span>Tekrar aralığı</span>
+          <div class="row" style="margin:0">
+            <input id="nInterval" type="number" min="1" value="1" class="w120">
+            <select id="nUnit"><option value="1">dakika</option><option value="60">saat</option><option value="1440">gün</option></select>
+          </div></label>
+        <label class="f"><span>Tekrar zamanı</span>
+          <select id="nRepeatMode">
+            <option value="interval">Farklı zamanlarda (aralık kadar sonra)</option>
+            <option value="same_time">Her gün aynı saatte</option>
+          </select></label>
+      </div>
       <button class="btn primary" id="nSend">Gönder</button>
-      <p class="tiny">Uygulama açık olan kullanıcılara <b>anında</b> düşer (Realtime). Kapalı uygulamaya sistem bildirimi göndermek FCM/APK gerektirir; o kullanıcı uygulamayı açınca görür.</p>
+      <p class="tiny">Uygulama açık olan kullanıcılara <b>anında</b> düşer (Realtime). Kapalı uygulamaya sistem bildirimi göndermek FCM/APK gerektirir; o kullanıcı uygulamayı açınca görür. Silinen bildirim kullanıcılara artık gösterilmez.</p>
       <h3>Son gönderilenler</h3>
       <div id="nList" class="mini"></div>
-    </section>
-
-    <!-- SÜRÜM -->
-    <section class="pane hidden" id="pane-version">
-      <h3>Yeni sürüm yayınla</h3>
-      <div class="row">
-        <input id="vVer" placeholder="1.2.3" class="w120">
-        <input id="vUrl" placeholder="APK / indirme adresi (https://…)" class="grow">
-      </div>
-      <label class="f"><span>Notlar</span><textarea id="vNotes" rows="2" placeholder="Neler değişti?"></textarea></label>
-      <label class="chk"><input type="checkbox" id="vForce"> <span>Zorunlu güncelleme</span></label>
-      <button class="btn primary" id="vAdd">Yayınla</button>
-      <h3>Sürümler</h3>
-      <div id="vList" class="mini"></div>
     </section>
 
     <!-- AYARLAR -->
@@ -132,7 +206,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../config.js"></script>
 <script src="inbox.js?v=bl-1"></script>
-<script src="admin.js?v=bl-3"></script>
+<script src="admin.js?v=notif-3"></script>
 <script src="admin_call.js?v=3"></script>
 <script src="admin_bl.js?v=5"></script>
 </body>

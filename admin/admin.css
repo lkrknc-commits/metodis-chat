@@ -379,3 +379,36 @@ html,body{background:#0b1220 !important;}
 .u-no{background:transparent;color:#ff7b83;border:1px solid #d62831;border-radius:999px;padding:8px 15px;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;margin-right:6px;}
 .u-no:hover{background:rgba(214,40,49,.15);}
 .u-no:disabled{opacity:.6;cursor:default;}
+
+
+/* ---- Bildirim zengin metin editörü (v2) ---- */
+.rte{border:1px solid #2b3a55;border-radius:10px;background:#0e1626;overflow:hidden}
+.rte-bar{display:flex;flex-wrap:wrap;gap:4px;padding:6px;border-bottom:1px solid #22314a;background:#101a2c}
+.rte-bar button,.rte-bar select{font-size:12px;padding:4px 7px;border:1px solid #2b3a55;border-radius:6px;background:#16233a;color:#dbe6f6;cursor:pointer}
+.rte-bar button:hover{background:#1f3355}
+.rte-color{display:inline-flex;align-items:center;gap:3px;font-size:11px;color:#9fb2cc;border:1px solid #2b3a55;border-radius:6px;padding:2px 5px;background:#16233a;cursor:pointer}
+.rte-color input{width:20px;height:20px;padding:0;border:0;background:transparent;cursor:pointer}
+.rte-body{min-height:150px;max-height:340px;overflow:auto;padding:10px 12px;color:#e6edf7;font-size:14px;line-height:1.55;outline:none}
+.rte-body:empty:before{content:attr(data-ph);color:#6f819b}
+.rte-body img{max-width:100%;height:auto;border-radius:8px;cursor:pointer}
+.rte-body img.nd-sel{outline:2px solid #3b82f6}
+.rte-body img.nd-img-left{float:left;max-width:48%;margin:4px 12px 8px 0}
+.rte-body img.nd-img-right{float:right;max-width:48%;margin:4px 0 8px 12px}
+.rte-body img.nd-img-center{display:block;margin:8px auto}
+.rte-body img.nd-img-full{display:block;width:100%;margin:8px 0}
+.rte-body video{max-width:100%;border-radius:8px;display:block;margin:8px auto}
+.rte-body hr{border:0;border-top:1px solid #2b3b57;margin:10px 0}
+.rte-emoji{display:flex;flex-wrap:wrap;gap:2px;padding:6px;border-bottom:1px solid #22314a;background:#0c1422;max-height:130px;overflow:auto}
+.rte-emoji button{font-size:18px;line-height:1;padding:4px 5px;border:0;border-radius:6px;background:transparent;cursor:pointer}
+.rte-emoji button:hover{background:#1f3355}
+.n-row{flex-wrap:wrap}
+
+/* ---- Bildirim editörü v3 (bağlantı + yerleşim) ---- */
+.rte-bar2{border-top:1px dashed #22314a}
+.rte-lbl{font-size:11px;color:#9fb2cc;align-self:center;margin:0 2px 0 4px;white-space:nowrap}
+.rte-body a{color:#7fb2ff;text-decoration:underline;cursor:pointer}
+.rte-body img.nd-img-left{float:left;max-width:48%;margin:4px 12px 8px 0}
+.rte-body img.nd-img-right{float:right;max-width:48%;margin:4px 0 8px 12px}
+.rte-body img.nd-img-center{display:block;margin:8px auto}
+.rte-body img.nd-img-full{display:block;width:100%;margin:8px 0}
+.rte-body div{min-height:1em}

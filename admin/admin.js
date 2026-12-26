@@ -344,86 +344,177 @@
 
   (function () {
     var box = $("nBody"); if (!box) return;
-    var bar = $("nRteBar"), lastImg = null;
+    var bar = $("nRteBar"), bar2 = $("nRteBar2"), lastImg = null, savedRange = null;
+    var IMG_CLS = ["nd-img-left", "nd-img-right", "nd-img-center", "nd-img-full"];
     var EMOJIS = ["😀","😃","😄","😁","😆","😅","😂","🙂","😉","😊","😍","😘","😎","🤩","🤔","😐","😴","😢","😭","😡","👍","👎","👏","🙏","💪","👌","✌️","❤️","💙","💚","💛","🔥","✨","🎉","🎊","🎁","⭐","✅","❌","⚠️","📢","📣","🔔","📌","📷","🎬","🎵","💬","📱","💻","🖥","🌍","🚀","⏰","📅","💰","🛒","🏷️","🧾","📦","🔧","🛠","⚙️","📈","📉","☀️","🌙","🌧️","❄️","🍀"];
-    function cmd(c, v) { try { document.execCommand(c, false, v == null ? null : v); } catch (e) {} box.focus(); }
     function sel() { try { return window.getSelection(); } catch (e) { return null; } }
-    function saveRange() { var s = sel(); if (s && s.rangeCount && box.contains(s.anchorNode)) return s.getRangeAt(0).cloneRange(); return null; }
-    function restoreRange(r) { if (!r) return; var s = sel(); if (!s) return; try { s.removeAllRanges(); s.addRange(r); } catch (e) {} }
-
-    box.addEventListener("focus", function () { try { document.execCommand("styleWithCSS", false, true); } catch (e) {} });
+    function saveRange() {
+      var s = sel();
+      if (s && s.rangeCount) {
+        var r = s.getRangeAt(0);
+        try { if (box.contains(r.commonAncestorContainer)) savedRange = r.cloneRange(); } catch (e) {}
+      }
+    }
+    function restoreRange() {
+      var s = sel(); if (!s) return false;
+      try { box.focus(); } catch (e) {}
+      if (!savedRange) return false;
+      try { s.removeAllRanges(); s.addRange(savedRange); return true; } catch (e) { return false; }
+    }
+    document.addEventListener("selectionchange", saveRange);
+    function exec(c, v, noCss) {
+      try { document.execCommand("styleWithCSS", false, noCss ? false : true); } catch (e) {}
+      try { document.execCommand(c, false, v == null ? null : v); } catch (e) {}
+      saveRange();
+    }
+    function cmd(c, v) { restoreRange(); exec(c, v); }
+    function insertAtCursor(html) {
+      if (!restoreRange()) { box.insertAdjacentHTML("beforeend", html); saveRange(); return; }
+      exec("insertHTML", html);
+    }
     box.addEventListener("click", function (e) {
       var im = e.target && e.target.tagName === "IMG" ? e.target : null;
       if (lastImg && lastImg.classList) lastImg.classList.remove("nd-sel");
       lastImg = im;
       if (im) im.classList.add("nd-sel");
+      saveRange();
     });
-
-    if (bar) bar.addEventListener("mousedown", function (e) {
-      var b = e.target && e.target.closest ? e.target.closest("button") : null;
-      if (b) e.preventDefault();
+    [bar, bar2].forEach(function (b) {
+      if (!b) return;
+      b.addEventListener("mousedown", function (e) {
+        var t = e.target;
+        if (t && t.closest && t.closest("button")) e.preventDefault();
+      });
     });
-
     if (bar) bar.addEventListener("click", function (e) {
       var b = e.target && e.target.closest ? e.target.closest("button[data-cmd]") : null;
       if (!b) return;
       cmd(b.getAttribute("data-cmd"));
     });
-
-    var fSel = $("nFont"); if (fSel) fSel.onchange = function () { if (this.value) cmd("fontName", this.value); this.value = ""; };
+    var fSel = $("nFont"); if (fSel) fSel.onchange = function () { var v = this.value; this.value = ""; if (v) cmd("fontName", v); };
     var sSel = $("nSize"); if (sSel) sSel.onchange = function () {
       var px = this.value; this.value = ""; if (!px) return;
-      cmd("fontSize", "7");
-      var fs = box.querySelectorAll('font[size="7"]');
+      restoreRange();
+      exec("fontSize", "7", true);
+      var fs = box.querySelectorAll('font[size="7"], span[style*="xxx-large"]');
       for (var i = 0; i < fs.length; i++) {
-        var f = fs[i], sp = document.createElement("span");
-        sp.style.fontSize = px + "px";
-        while (f.firstChild) sp.appendChild(f.firstChild);
-        f.parentNode.replaceChild(sp, f);
+        var f = fs[i];
+        if (f.tagName === "FONT") {
+          var sp = document.createElement("span");
+          sp.style.fontSize = px + "px";
+          while (f.firstChild) sp.appendChild(f.firstChild);
+          f.parentNode.replaceChild(sp, f);
+        } else { f.style.fontSize = px + "px"; }
       }
+      saveRange();
     };
     var col = $("nColor"); if (col) col.onchange = function () { cmd("foreColor", this.value); };
     var bg = $("nBg"); if (bg) bg.onchange = function () { cmd("hiliteColor", this.value); };
+    var lb = $("nLinkBtn");
+    if (lb) lb.onclick = function () {
+      saveRange();
+      var selTxt = "";
+      try { selTxt = savedRange && !savedRange.collapsed ? savedRange.toString() : ""; } catch (e) {}
+      var u = window.prompt("Bağlantı adresi (ör. https://ornek.com):", "https://");
+      if (u == null) return;
+      u = String(u).trim();
+      if (!u) return;
+      if (!/^(https?:\/\/|mailto:|tel:)/i.test(u)) u = "https://" + u.replace(/^\/+/, "");
+      var safe = u.replace(/"/g, "&quot;");
+      restoreRange();
+      if (savedRange && !savedRange.collapsed) {
+        exec("createLink", u);
+      } else {
+        var t = selTxt || u;
+        t = t.replace(/[&<>]/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]; });
+        exec("insertHTML", '<a href="' + safe + '">' + t + '</a>&nbsp;');
+      }
+      box.focus();
+    };
+    var ulb = $("nUnlinkBtn"); if (ulb) ulb.onclick = function () { cmd("unlink"); };
     var hr = $("nHr"); if (hr) hr.onclick = function () { cmd("insertHorizontalRule"); };
-    var cl = $("nClear"); if (cl) cl.onclick = function () { if (window.confirm("Editördeki içerik temizlensin mi?")) box.innerHTML = ""; };
-
+    var cl = $("nClear"); if (cl) cl.onclick = function () { if (window.confirm("Editördeki içerik temizlensin mi?")) { box.innerHTML = ""; lastImg = null; } };
     var ep = $("nEmojiPanel");
     if (ep) {
       ep.innerHTML = EMOJIS.map(function (x) { return '<button type="button" data-e="' + x + '">' + x + '</button>'; }).join("");
       ep.addEventListener("mousedown", function (e) { e.preventDefault(); });
       ep.addEventListener("click", function (e) {
         var b = e.target && e.target.closest ? e.target.closest("button[data-e]") : null; if (!b) return;
-        box.focus(); cmd("insertText", b.getAttribute("data-e"));
+        cmd("insertText", b.getAttribute("data-e"));
       });
     }
     var eb = $("nEmojiBtn"); if (eb && ep) eb.onclick = function () { ep.classList.toggle("hidden"); };
-
     var fi = $("nFileImg"), fv = $("nFileVid");
     var ib = $("nImgBtn"), vb = $("nVidBtn");
-    if (ib && fi) ib.onclick = function () { fi.click(); };
-    if (vb && fv) vb.onclick = function () { fv.click(); };
+    if (ib && fi) ib.onclick = function () { saveRange(); fi.click(); };
+    if (vb && fv) vb.onclick = function () { saveRange(); fv.click(); };
     if (fi) fi.onchange = async function () {
       var f = fi.files && fi.files[0]; fi.value = ""; if (!f) return;
       toast("Resim yükleniyor…");
-      try { var u = await nUpload(f); box.focus(); cmd("insertHTML", '<img src="' + u.replace(/"/g, "&quot;") + '" class="nd-img-center" alt="">'); toast("Resim eklendi"); }
+      try { var u = await nUpload(f); insertAtCursor('<img src="' + u.replace(/"/g, "&quot;") + '" class="nd-img-center" alt="">'); toast("Resim eklendi"); }
       catch (err) { fail(err); }
     };
     if (fv) fv.onchange = async function () {
       var f = fv.files && fv.files[0]; fv.value = ""; if (!f) return;
       toast("Video yükleniyor…");
-      try { var u = await nUpload(f); box.focus(); cmd("insertHTML", '<video src="' + u.replace(/"/g, "&quot;") + '" controls playsinline></video>'); toast("Video eklendi"); }
+      try { var u = await nUpload(f); insertAtCursor('<video src="' + u.replace(/"/g, "&quot;") + '" controls playsinline></video>'); toast("Video eklendi"); }
       catch (err) { fail(err); }
     };
     function setPos(cls) {
-      if (!lastImg) { toast("Önce editördeki bir resme tıklayın", true); return; }
-      ["nd-img-left","nd-img-right","nd-img-center","nd-img-full"].forEach(function (c) { lastImg.classList.remove(c); });
-      lastImg.classList.add(cls);
+      var im = lastImg;
+      if (!im || !box.contains(im)) { var all = box.querySelectorAll("img"); if (all.length === 1) im = all[0]; }
+      if (!im) { toast("Önce editördeki bir resme tıklayın", true); return; }
+      IMG_CLS.forEach(function (c) { im.classList.remove(c); });
+      im.classList.add(cls);
+      lastImg = im;
     }
     var il = $("nImgLeft"), ir = $("nImgRight"), ic = $("nImgCenter"), ifu = $("nImgFull");
     if (il) il.onclick = function () { setPos("nd-img-left"); };
     if (ir) ir.onclick = function () { setPos("nd-img-right"); };
     if (ic) ic.onclick = function () { setPos("nd-img-center"); };
     if (ifu) ifu.onclick = function () { setPos("nd-img-full"); };
+
+    function isBlock(n) { return n.nodeType === 1 && /^(P|DIV|H1|H2|H3|H4|UL|OL|LI|BLOCKQUOTE|PRE)$/.test(n.tagName); }
+    function setAllAlign(ta) {
+      var kids = [].slice.call(box.childNodes), run = [];
+      function flush() {
+        var has = run.some(function (n) { return n.nodeType === 1 || (n.textContent || "").trim() !== ""; });
+        if (!has) { run = []; return; }
+        var d = document.createElement("div");
+        d.style.textAlign = ta;
+        box.insertBefore(d, run[0]);
+        run.forEach(function (n) { d.appendChild(n); });
+        run = [];
+      }
+      kids.forEach(function (n) {
+        if (isBlock(n)) {
+          flush();
+          n.style.textAlign = ta;
+          if (n.tagName === "UL" || n.tagName === "OL") {
+            [].forEach.call(n.children, function (li) { if (li.style) li.style.textAlign = ta; });
+          }
+        } else if (n.nodeType === 1 && (n.tagName === "HR" || n.tagName === "IMG" || n.tagName === "VIDEO")) {
+          flush();
+        } else { run.push(n); }
+      });
+      flush();
+    }
+    function applyLayout(mode) {
+      if (!mode) return;
+      var imgCls = mode === "img_left" ? "nd-img-left" : mode === "img_right" ? "nd-img-right" : (mode === "img_center" || mode === "img_center_text_center") ? "nd-img-center" : mode === "img_full" ? "nd-img-full" : "";
+      if (imgCls) {
+        var imgs = box.querySelectorAll("img");
+        for (var i = 0; i < imgs.length; i++) {
+          IMG_CLS.forEach(function (c) { imgs[i].classList.remove(c); });
+          imgs[i].classList.add(imgCls);
+        }
+      }
+      var ta = (mode === "text_center" || mode === "img_center_text_center") ? "center" : mode === "text_right" ? "right" : (mode === "text_left" || mode === "img_left" || mode === "img_right" || mode === "img_center" || mode === "img_full") ? "left" : "";
+      if (ta) setAllAlign(ta);
+      saveRange();
+    }
+    var lay = $("nLayout");
+    if (lay) lay.onchange = function () { var v = this.value; this.value = ""; if (v) { applyLayout(v); toast("Yerleşim uygulandı"); } };
 
     var md = $("nRepeatMode"), un = $("nUnit"), wc = $("nWhen"), sa = $("nSchedAt");
     if (md && un) md.onchange = function () { if (this.value === "same_time") un.value = "1440"; };
@@ -437,6 +528,7 @@
       if ($("nRepeatCount")) $("nRepeatCount").value = "1";
       if ($("nInterval")) $("nInterval").value = "1";
       if (un) un.value = "1"; if (md) md.value = "interval";
+      if (lay) lay.value = "";
     };
   })();
 
@@ -477,138 +569,6 @@
     if (window.__nReset) window.__nReset();
     toast("Bildirim gönderildi"); loadNotices();
   };
-
-  /* ---------------- sürüm ---------------- */
-  var vRows = [], vEditId = null;
-  var APK_FIXED = "https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/app-release.apk";
-  function vFmt(ver) { return String(ver || "").trim(); }
-  function vValid(ver) { return /^(?:apk[\s._-]*)?v?\d+(\.\d+)*$/i.test(ver); }
-
-  function vEditHTML(v) {
-    return '<div class="line" style="flex-direction:column;align-items:stretch">' +
-      '<div class="row" style="margin-bottom:0">' +
-        '<label class="f grow" style="margin:0"><span>Sürüm adı</span>' +
-          '<input id="veVer" value="' + esc(v.version) + '" placeholder="apk-17"></label>' +
-        '<label class="f grow" style="margin:0"><span>APK bağlantısı</span>' +
-          '<input id="veUrl" value="' + esc(v.url || APK_FIXED) + '" placeholder="https://…"></label>' +
-      '</div>' +
-      '<label class="f" style="margin:10px 0 0"><span>Notlar</span>' +
-        '<input id="veNotes" value="' + esc(v.notes || "") + '"></label>' +
-      '<div class="row" style="margin-bottom:0">' +
-        '<label class="chk"><input type="checkbox" id="veForce"' + (v.force_update ? " checked" : "") + '> <span>Zorunlu güncelleme</span></label>' +
-        '<label class="chk"><input type="checkbox" id="veCur"' + (v.is_current ? " checked" : "") + '> <span>Güncel sürüm</span></label>' +
-      '</div>' +
-      '<div class="row" style="margin:10px 0 0">' +
-        '<button class="btn ok xs" data-vact="save" data-vid="' + esc(v.id) + '">Kaydet</button>' +
-        '<button class="btn ghost xs" data-vact="cancel">Vazgeç</button>' +
-      '</div>' +
-    '</div>';
-  }
-  function vRowHTML(v) {
-    if (v.id === vEditId) return vEditHTML(v);
-    return '<div class="line"><b class="mono">' + esc(v.version) + '</b>' +
-      (v.is_current ? '<span class="pill ok">güncel</span>' : '') +
-      (v.force_update ? '<span class="pill warn">zorunlu</span>' : '') +
-      (v.notes ? '<span class="t2">' + esc(v.notes) + '</span>' : '') +
-      (v.url ? '<a class="mono" href="' + esc(v.url) + '" target="_blank" rel="noopener">indir</a>' : '') +
-      '<span class="grow"></span>' +
-      (v.is_current ? '' : '<button class="btn ghost xs" data-vact="cur" data-vid="' + esc(v.id) + '">Güncel yap</button>') +
-      '<button class="btn ghost xs" data-vact="edit" data-vid="' + esc(v.id) + '">Düzenle</button>' +
-      '<button class="btn bad xs" data-vact="del" data-vid="' + esc(v.id) + '">Sil</button>' +
-      '</div>';
-  }
-  function vPaint() {
-    if (!$("vList")) return;
-    $("vList").innerHTML = vRows.length ? vRows.map(vRowHTML).join("") : '<div class="empty">Sürüm kaydı yok</div>';
-  }
-  async function loadVersions() {
-    if (!$("vList")) return;
-    var r = await sb.from("app_versions").select("id,version,url,notes,force_update,is_current,created_at").order("created_at", { ascending: false }).limit(50);
-    if (r.error) { if (!missingSchema(r.error)) fail(r.error); return; }
-    vRows = r.data || [];
-    if (vEditId && !vRows.some(function (x) { return x.id === vEditId; })) vEditId = null;
-    vPaint();
-    try { var vu = $("vUrl"); if (vu && !vu.value.trim()) vu.value = APK_FIXED; } catch (e) {}
-  }
-  async function vMakeCurrent(id) {
-    var r1 = await sb.from("app_versions").update({ is_current: false }).eq("is_current", true);
-    if (r1.error) { fail(r1.error); return; }
-    var r2 = await sb.from("app_versions").update({ is_current: true }).eq("id", id);
-    if (r2.error) { fail(r2.error); return; }
-    toast("Güncel sürüm değiştirildi"); await loadVersions();
-  }
-  async function vDelete(id) {
-    var v = vRows.filter(function (x) { return x.id === id; })[0];
-    if (!v) return;
-    if (!window.confirm("«" + v.version + "» sürüm kaydı silinsin mi? Bu işlem geri alınamaz.")) return;
-    var r = await sb.from("app_versions").delete().eq("id", id);
-    if (r.error) { fail(r.error); return; }
-    if (v.is_current) {
-      var rest = vRows.filter(function (x) { return x.id !== id; });
-      if (rest.length) {
-        var r2 = await sb.from("app_versions").update({ is_current: true }).eq("id", rest[0].id);
-        if (r2.error) { fail(r2.error); }
-      }
-    }
-    vEditId = null;
-    toast("Sürüm silindi"); await loadVersions();
-  }
-  async function vSave(id) {
-    var ver = vFmt($("veVer").value);
-    if (!vValid(ver)) { toast("Sürüm biçimi: 1.2.3 veya apk-15", true); return; }
-    var cur = !!$("veCur").checked;
-    if (cur) {
-      var r0 = await sb.from("app_versions").update({ is_current: false }).eq("is_current", true);
-      if (r0.error) { fail(r0.error); return; }
-    }
-    var r = await sb.from("app_versions").update({
-      version: ver,
-      url: ($("veUrl").value || "").trim() || APK_FIXED,
-      notes: ($("veNotes").value || "").trim() || null,
-      force_update: !!$("veForce").checked,
-      is_current: cur
-    }).eq("id", id);
-    if (r.error) {
-      if (/duplicate|unique|23505/i.test(String(r.error.code || "") + " " + String(r.error.message || ""))) {
-        toast("Bu sürüm adı zaten var: " + ver, true);
-      } else { fail(r.error); }
-      return;
-    }
-    vEditId = null;
-    toast("Sürüm güncellendi"); await loadVersions();
-  }
-  if ($("vList")) {
-    $("vList").addEventListener("click", function (ev) {
-      var b = ev.target && ev.target.closest ? ev.target.closest("[data-vact]") : null;
-      if (!b) return;
-      var act = b.getAttribute("data-vact"), id = b.getAttribute("data-vid") || "";
-      if (act === "edit") { vEditId = id; vPaint(); }
-      else if (act === "cancel") { vEditId = null; vPaint(); }
-      else if (act === "save") { vSave(id); }
-      else if (act === "del") { vDelete(id); }
-      else if (act === "cur") { vMakeCurrent(id); }
-    });
-  }
-  if ($("vAdd")) {
-  $("vAdd").onclick = async function () {
-    var ver = vFmt($("vVer").value);
-    if (!vValid(ver)) { toast("Sürüm biçimi: 1.2.3 veya apk-15", true); return; }
-    await sb.from("app_versions").update({ is_current: false }).eq("is_current", true);
-    var r = await sb.from("app_versions").insert({
-      version: ver, url: ($("vUrl").value || "").trim() || APK_FIXED,
-      notes: ($("vNotes").value || "").trim() || null,
-      force_update: !!$("vForce").checked, is_current: true, created_by: me.id
-    });
-    if (r.error) {
-      if (/duplicate|unique|23505/i.test(String(r.error.code || "") + " " + String(r.error.message || ""))) {
-        toast("Bu sürüm adı zaten var: " + ver, true);
-      } else { fail(r.error); }
-      return;
-    }
-    $("vVer").value = ""; $("vUrl").value = APK_FIXED; $("vNotes").value = ""; $("vForce").checked = false;
-    toast("Sürüm yayınlandı"); loadVersions();
-  };
-  }
 
   /* ---------------- ayarlar ---------------- */
   async function loadSettings() {
