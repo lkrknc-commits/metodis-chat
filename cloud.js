@@ -977,10 +977,27 @@ async function verifyPhoneOtp(phone, code) {
 }
 async function myPhone() {
   try {
-    const r = await cl.auth.getUser();
-    const u = r && r.data && r.data.user;
+    const c = client(); if (!c) return "";
+    try {
+      const r = await c.rpc("my_phone");
+      if (r && !r.error && typeof r.data === "string" && r.data) return r.data;
+    } catch (_) {}
+    const r2 = await c.auth.getUser();
+    const u = r2 && r2.data && r2.data.user;
     return (u && u.user_metadata && u.user_metadata.phone) || "";
   } catch (_) { return ""; }
+}
+async function setPhone(phone) {
+  const c = client(); if (!c) throw new Error("Bulut yapılandırılmadı");
+  const r = await c.rpc("set_my_phone", { p_phone: String(phone || "") });
+  if (r && r.error) {
+    const m = String(r.error.message || "");
+    if (/PHONE_TAKEN/.test(m)) { const e = new Error("PHONE_TAKEN"); e.code = "PHONE_TAKEN"; throw e; }
+    if (/BAD_PHONE/.test(m)) { const e = new Error("BAD_PHONE"); e.code = "BAD_PHONE"; throw e; }
+    if (/Could not find the function|does not exist|PGRST202/i.test(m)) return { ok: false, missing: true };
+    throw r.error;
+  }
+  return { ok: true, phone: String((r && r.data) || phone || "") };
 }
 
   async function deleteConversation(peerUid) {
@@ -1021,7 +1038,7 @@ async function myPhone() {
   }
 
 window.P2PCloud = { saveAvatar: saveAvatar,
-    sendPhoneOtp: sendPhoneOtp, verifyPhoneOtp: verifyPhoneOtp, myPhone: myPhone,
+    sendPhoneOtp: sendPhoneOtp, verifyPhoneOtp: verifyPhoneOtp, myPhone: myPhone, setPhone: setPhone,
     checkEmail, resendConfirm, getSettings,
     configured, ready, client,
     currentUser, lastNetError, signUp, signIn, signOut, myProfile, sendComplaint, myComplaints,

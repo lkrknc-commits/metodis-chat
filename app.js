@@ -197,7 +197,7 @@ window.__mkRec = window.__mkRec || function (stream) {
       P.phone = ph;
       save("p2p_profile_v2", P);
       const pe = $("profPhone");
-      if (pe) { pe.value = ph; pe.readOnly = true; pe.setAttribute("readonly", "readonly"); }
+      if (pe) { pe.value = ph; if (window.__p2pAdminRole) { pe.readOnly = false; pe.removeAttribute("readonly"); } else { pe.readOnly = true; pe.setAttribute("readonly", "readonly"); } }
       paintProfileUI();
     } catch (e) {}
   });
@@ -3705,9 +3705,35 @@ window.__mkRec = window.__mkRec || function (stream) {
     const phOpenEl = $("profPhone");
     if (phOpenEl) {
       phOpenEl.value = phOpen;
-      if (phOpen) { phOpenEl.readOnly = true; phOpenEl.setAttribute("readonly", "readonly"); }
+      if (window.__p2pAdminRole) { phOpenEl.readOnly = false; phOpenEl.removeAttribute("readonly"); phOpenEl.title = "Admin: telefon numaranızı değiştirebilirsiniz"; }
+      else if (phOpen) { phOpenEl.readOnly = true; phOpenEl.setAttribute("readonly", "readonly"); }
       else { phOpenEl.readOnly = false; phOpenEl.removeAttribute("readonly"); }
     }
+    /* t78: Buluttaki guncel telefon numarasini getir (admin panelden degismis olabilir) */
+    try {
+      if (window.P2PCloud && P2PCloud.myPhone) {
+        P2PCloud.myPhone().then(function (cp) {
+          if (!cp) return;
+          try { if (window.__p2pNormPhone) cp = window.__p2pNormPhone(cp) || cp; } catch (e0) {}
+          if (!P.phone || P.phone !== cp) { P.phone = cp; save("p2p_profile_v2", P); }
+          const el = $("profPhone");
+          if (el && document.activeElement !== el) el.value = cp;
+          try { localStorage.setItem("p2p_qr_phone", cp); } catch (e1) {}
+          if (window.__p2pAdminRole) { if (el) { el.readOnly = false; el.removeAttribute("readonly"); } }
+          else if (el && cp) { el.readOnly = true; el.setAttribute("readonly", "readonly"); }
+          paintProfileUI();
+        }).catch(function () {});
+      }
+      if (window.P2PCloud && P2PCloud.myProfile) {
+        P2PCloud.myProfile().then(function (cp2) {
+          if (cp2 && cp2.role === "admin") {
+            window.__p2pAdminRole = true;
+            const el = $("profPhone");
+            if (el) { el.readOnly = false; el.removeAttribute("readonly"); el.title = "Admin: telefon numaranızı değiştirebilirsiniz"; }
+          }
+        }).catch(function () {});
+      }
+    } catch (e) {}
     paintPfp($("profAvatar"), P.avatar, P.nick);
     $$("#profStatusPicker .st-opt").forEach(b => b.classList.toggle("on", b.dataset.status === P.status));
     $$("#themeSeg button").forEach(b => b.classList.toggle("on", b.dataset.themeVal === meta.theme));
@@ -3828,7 +3854,20 @@ async function saveProfile() {
     if ($("profPresence")) P.presence = $("profPresence").value === "invisible" ? "invisible" : "online";
     var __avChg = false;
     if (P.avatarTemp) { P.avatar = P.avatarTemp; P.avatarTemp = null; __avChg = true; }
+    const __phoneChg = !!(phone && phone !== (__prevPhone || ""));
     if (phone && phone !== (P.phone || "")) {
+      /* t78: Once buluta yaz (admin kendi numarasini profilinden degistirebilir) */
+      if (__phoneChg && window.P2PCloud && P2PCloud.setPhone) {
+        try {
+          const sr = await P2PCloud.setPhone(phone);
+          if (sr && sr.ok === false && sr.missing) { /* SQL yuklenmemis: yerel kayda devam */ }
+        } catch (eS) {
+          const cm = String((eS && (eS.code || eS.message)) || "");
+          if (/PHONE_TAKEN/.test(cm)) { toast("Bu numara başka bir hesapta kayıtlı", "err"); if (phoneEl) phoneEl.value = __prevPhone; return; }
+          if (/BAD_PHONE/.test(cm)) { toast("Telefon numarası geçersiz", "err"); if (phoneEl) phoneEl.value = __prevPhone; return; }
+          console.warn("setPhone", cm);
+        }
+      }
       P.phone = phone;
       const nid = await phoneToId(phone);
       if (nid && nid !== P.id) {
@@ -3838,8 +3877,11 @@ async function saveProfile() {
       }
     } else if (phone) { P.phone = phone; }
     save("p2p_profile_v2", P);
-    if (!hadPhone && phone) { try { window.dispatchEvent(new CustomEvent("p2p-phone-save", { detail: { phone: phone } })); } catch (e) {} }
-    if (__prevPhone && phone && __prevPhone !== phone) { try { window.dispatchEvent(new CustomEvent("p2p-phone-changed", { detail: { oldPhone: __prevPhone, newPhone: phone } })); } catch (e) {} }
+    if (phone && (!hadPhone || __phoneChg)) {
+      try { localStorage.setItem("p2p_qr_phone", phone); } catch (e1) {}
+      try { window.dispatchEvent(new CustomEvent("p2p-phone-save", { detail: { phone: phone } })); } catch (e) {}
+    }
+    if (__phoneChg) { try { window.dispatchEvent(new CustomEvent("p2p-phone-changed", { detail: { oldPhone: __prevPhone, newPhone: phone } })); } catch (e) {} }
     broadcast({ t: "prof", nick: P.nick, avatar: P.avatar, slogan: P.slogan, status: P.status });
     if (__avChg || (P.avatar && String(P.avatar).indexOf("data:") === 0)) {
       try {
@@ -4801,4 +4843,29 @@ async function saveProfile() {
       if (ch) LSX.setItem(k, JSON.stringify(box));
     }
   } catch (e) {}
+})();
+
+/* ---- t78: buluttaki telefon numarasini cihaza senkronla (admin panel degisikligi her yere yansisin) ---- */
+(function () {
+  if (window.__p2pPhoneSync) return; window.__p2pPhoneSync = 1;
+  var busy = false;
+  async function sync() {
+    if (busy) return; busy = true;
+    try {
+      var C = window.P2PCloud;
+      if (!C || typeof C.myPhone !== "function") return;
+      var ph = await C.myPhone();
+      if (!ph) return;
+      try { if (window.__p2pNormPhone) ph = window.__p2pNormPhone(ph) || ph; } catch (e0) {}
+      var p = {};
+      try { p = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}") || {}; } catch (e) {}
+      if (p.phone === ph) { try { if (localStorage.getItem("p2p_qr_phone") !== ph) localStorage.setItem("p2p_qr_phone", ph); } catch (e1) {} return; }
+      try { localStorage.setItem("p2p_qr_phone", ph); } catch (e2) {}
+      try { window.dispatchEvent(new CustomEvent("p2p-phone-set", { detail: { phone: ph } })); } catch (e3) {}
+    } catch (e) {} finally { busy = false; }
+  }
+  setTimeout(sync, 2500);
+  setInterval(sync, 60000);
+  try { document.addEventListener("visibilitychange", function () { if (!document.hidden) sync(); }); } catch (e) {}
+  try { window.addEventListener("online", sync); } catch (e) {}
 })();

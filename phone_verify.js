@@ -250,6 +250,16 @@
     phone = normPhone(phone);
     if (!validPhone(phone)) { err(phoneErrorText(phone)); try { var _o = overlay(); _o.style.display = "flex"; } catch (e) {} return false; }
     err(""); msg("Kaydediliyor...");
+    try {
+      if (window.P2PCloud && P2PCloud.setPhone) {
+        var sr = await P2PCloud.setPhone(phone);
+        if (sr && sr.ok === false && sr.missing) { /* SQL yuklenmemis: eski akis devam */ }
+      }
+    } catch (eS) {
+      var cm = String((eS && (eS.code || eS.message)) || "");
+      if (/PHONE_TAKEN/.test(cm)) { err("Bu numara başka bir hesapta kayıtlı."); try { overlay().style.display = "flex"; } catch (eO) {} return false; }
+      if (/BAD_PHONE/.test(cm)) { err(phoneErrorText(phone) || "Numara geçersiz."); try { overlay().style.display = "flex"; } catch (eO2) {} return false; }
+    }
     var k = await deviceKey();
     await kvSet("verified", { phone: phone, source: source, at: Date.now() });
     setProfilePhone(phone);
@@ -275,8 +285,20 @@
     try {
       var cp = await profile();
       if (!cp || !cp.id) { window.__pvBooted = 0; hideOverlay(); return; }
-      if (cp.role === "admin") { window.__p2pAdminRole = true; window.__pvBooted = 1; hideOverlay(); try { var _ap = normPhone((cp.phone || cp.phone_raw || cp.phone_number) || ""); if (_ap) { ["profPhone","onboardPhone"].forEach(function(id){ var e=document.getElementById(id); if(e && !e.value) e.value=_ap; }); } } catch(e0){} return; }
-      var cph = normPhone((cp && (cp.phone || cp.phone_raw || cp.phone_number)) || "");
+      if (cp.role === "admin") {
+        window.__p2pAdminRole = true; window.__pvBooted = 1; hideOverlay();
+        try {
+          var _apRaw = "";
+          try { if (window.P2PCloud && P2PCloud.myPhone) _apRaw = await P2PCloud.myPhone(); } catch (eA) {}
+          var _ap = normPhone(_apRaw || cp.phone || cp.phone_raw || cp.phone_number || "");
+          if (_ap && validPhone(_ap)) { await kvSet("verified", { phone: _ap, source: "cloud", at: Date.now() }); setProfilePhone(_ap); }
+          else { lockFields(""); }
+        } catch (e0) {}
+        return;
+      }
+      var _mp = "";
+      try { if (window.P2PCloud && P2PCloud.myPhone) _mp = await P2PCloud.myPhone(); } catch (eM) {}
+      var cph = normPhone(_mp || (cp && (cp.phone || cp.phone_raw || cp.phone_number)) || "");
       if (cph && validPhone(cph)) {
         await kvSet("verified", { phone: cph, source: "cloud", at: Date.now() });
         window.__pvBooted = 1; setProfilePhone(cph);
