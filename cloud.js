@@ -756,12 +756,12 @@
     if (error) throw error;
     if (data && data.url) {
       if (native) {
-        // Google WebView'i engeller: Chrome'da ac. Donuste metodischat://auth uygulamayi acar.
-        try {
-          const u = data.url.replace(/^https?:\/\//, "");
-          location.href = "intent://" + u + "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" + encodeURIComponent(data.url) + ";end";
-          return { redirected: true, external: true };
-        } catch (e) {}
+        // Capacitor WebView: dis konaga giden ana cerceve yonlendirmesi sistem tarayicisinda acilir
+        // (BridgeWebViewClient -> Bridge.launchIntent -> ACTION_VIEW).
+        // Eski "intent://..." adresi WebView tarafindan islenmiyordu (ActivityNotFoundException sessizce yutuluyordu)
+        // -> tarayici hic acilmiyordu. Duz https adresi kullan.
+        location.href = data.url;
+        return { redirected: true, external: true };
       }
       location.href = data.url; return { redirected: true };
     }

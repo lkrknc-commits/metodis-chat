@@ -782,6 +782,7 @@
         if (/PHONE_TAKEN/.test(msg)) return err("regErr", "Bu telefon numarası ile sistemde zaten kayıt mevcut, aynı numarayla ikinci kayıt açılamaz.");
         if (/already registered|duplicate key|users_email/i.test(msg)) return err("regErr", "Bu e-posta adresi ile sistemde zaten kayıt mevcut. Giriş yapmayı deneyin.");
         if (/profiles_username_key|duplicate key.*username/i.test(msg)) return err("regErr", "Bu kullanıcı adı zaten alınmış. Başka bir kullanıcı adı seçin.");
+        if (/timeout/i.test(msg)) return err("regErr", "Sunucu yanıt vermedi. İnternetinizi kontrol edip tekrar deneyin.");
         return err("regErr", "Kayıt başarısız: " + msg);
       }
     }
