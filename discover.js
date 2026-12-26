@@ -504,19 +504,8 @@
     b.classList.toggle("hidden", !n);
   }
   function injectButton() {
-    /* "Arkadaşlar & Teklifler" ana ekrandan kaldirildi -> Profil > Profil sekmesi */
-    const host = document.querySelector("#profileModal #tabProfile") || document.querySelector("#profileModal .sheet-body") || document.querySelector("#profileModal");
-    if (!host) return;
-    let b = $("reqBtn");
-    if (b && host.contains(b)) { refreshBadge(); return; }
-    if (b) b.remove();
-    b = document.createElement("button");
-    b.id = "reqBtn"; b.type = "button"; b.className = "invite-top req-btn";
-    b.style.cssText = "position:static;width:100%;margin:0 0 12px;display:flex;align-items:center;justify-content:center;gap:6px";
-    b.innerHTML = '👥 Arkadaşlar &amp; Teklifler <span class="tb-badge hidden" id="reqBadge">0</span>';
-    b.onclick = () => { const pm = $("profileModal"); if (pm) pm.classList.add("hidden"); openReqModal("friends"); };
-    host.insertBefore(b, host.firstChild);
-    refreshBadge();
+    /* "Arkadaşlar & Teklifler" butonu profil menüsünden kaldırıldı (kullanıcı isteği) */
+    const old = $("reqBtn"); if (old) old.remove();
   }
 
   /* ---------- P2P olayları ---------- */

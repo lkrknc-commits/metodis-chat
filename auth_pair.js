@@ -945,13 +945,8 @@
 
   /* ---------- başlat ---------- */
   function profileButton() {
-    const tab = document.getElementById("tabProfile");
-    if (!tab || document.getElementById("webPairBtn")) return;
-    const b = document.createElement("button");
-    b.id = "webPairBtn"; b.className = "btn ghost block"; b.style.marginTop = "10px";
-    b.textContent = "💻 Bilgisayardan Bağlan (Web QR)";
-    b.onclick = () => openPairing();
-    tab.appendChild(b);
+    /* "Bilgisayardan Bağlan (Web QR)" butonu profil menüsünden kaldırıldı (kullanıcı isteği) */
+    const old = document.getElementById("webPairBtn"); if (old) old.remove();
   }
   /* ---------- OAuth geri dönüşü: bekleme ekranı + TR hata ---------- */
   function showAuthBusy(text) {
@@ -1637,19 +1632,8 @@
       if(ev.target===o){ ev.preventDefault(); } }catch(e){}
   }, {capture:true, passive:false});
   function profBtn(){
-    try{
-      if(document.getElementById("profPairBtn")) return;
-      var host=document.getElementById("tabProfile")||document.querySelector("#profileModal .sheet-body");
-      if(!host || getComputedStyle(host).display==="none" && !host.closest(".modal:not(.hidden)")) return;
-      var row=document.createElement("div"); row.id="profPairRow";
-      row.innerHTML='<div class="label-mini">Bilgisayardan ba\u011flan</div>'+
-        '<p class="hint" style="margin:4px 0 8px;font-size:12px">Bilgisayarda ayn\u0131 adresi a\u00e7\u0131p QR kodu okutun; hesab\u0131n\u0131z bu cihazdan aktar\u0131l\u0131r.</p>'+
-        '<button class="btn ghost block" id="profPairBtn" type="button">\U0001F4BB QR Kod ile Bilgisayardan Ba\u011flan</button>';
-      host.appendChild(row);
-      row.querySelector("#profPairBtn").onclick=function(){
-        try{ if(window.P2PWeb && window.P2PWeb.openPairing) window.P2PWeb.openPairing(); }catch(e){}
-      };
-    }catch(e){}
+    /* "QR Kod ile Bilgisayardan Bağlan" satırı profil menüsünden kaldırıldı (kullanıcı isteği) */
+    try{ var old=document.getElementById("profPairRow"); if(old) old.remove(); }catch(e){}
   }
   function tick(){ st(); sync(); profBtn(); }
   if(document.readyState==="loading") document.addEventListener("DOMContentLoaded", tick); else tick();

@@ -37,7 +37,7 @@
 
   /* ---------- admin satiri ---------- */
   function adminSil(li) {
-    if (!confirm("\"Adminle Chat\" listeden kaldirilsin mi?\n\nProfil sekmesindeki \"Geri getir\" dugmesiyle donebilir.")) return;
+    if (!confirm("\"Adminle Chat\" listeden kaldirilsin mi?")) return;
     set(HIDE_KEY, true);
     li.remove();
   }
@@ -81,21 +81,8 @@
 
   /* ---------- profilde "geri getir" ---------- */
   function profilSatiri() {
-    if (document.getElementById("cfAdminRestore")) return;
-    var tab = document.getElementById("tabSec") || document.getElementById("tabProfile");
-    if (!tab) return;
-    var d = document.createElement("div");
-    d.id = "cfAdminRestore";
-    d.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:8px;" +
-      "padding:10px 4px;border-top:1px solid rgba(120,150,200,.18)";
-    d.innerHTML = '<span>Adminle Chat satiri</span>' +
-      '<span><button class="btn ghost" id="cfAdminRestoreBtn" type="button">Geri getir</button></span>';
-    tab.appendChild(d);
-    document.getElementById("cfAdminRestoreBtn").addEventListener("click", function () {
-      set(HIDE_KEY, false);
-      adminTut(); normalTara();
-      alert("Adminle Chat satiri sohbetler listesine geri getirildi.");
-    });
+    /* "Adminle Chat satırı / Geri getir" satırı güvenlik sekmesinden kaldırıldı (kullanıcı isteği) */
+    var old = document.getElementById("cfAdminRestore"); if (old) old.remove();
   }
 
   function basla() {
