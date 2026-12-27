@@ -153,6 +153,11 @@
       if (p.phone) localStorage.setItem("p2p_qr_phone", String(p.phone));
       lsSet("p2p_qr_comp", { sid: p.sid || ("S" + code8()), at: Date.now(), name: deviceName() });
     } catch (e) {}
+    try {
+      var _oldK = [];
+      for (var _oi = localStorage.length - 1; _oi >= 0; _oi--) { var _ok = localStorage.key(_oi); if (_ok && /^sb-.*-auth-token/.test(_ok)) _oldK.push(_ok); }
+      _oldK.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+    } catch (e0) {}
     authClient().auth.setSession({ access_token: p.access_token, refresh_token: p.refresh_token || p.access_token }).then(function (r) {
       if (r && r.error) { setSt("Oturum alinamadi: " + r.error.message); sendAck(p, false, r.error.message); ackRest(false, r.error.message); return; }
       var ss = null; try { ss = sessObj(); } catch (e1) {}
@@ -160,7 +165,28 @@
       setSt("Giris yapildi, yukleniyor...");
       sendAck(p, true, "");
       ackRest(true, "");
-      setTimeout(function () { location.reload(); }, 900);
+      function _go() { try { location.reload(); } catch (e) {} }
+      var _done = false; function _once() { if (_done) return; _done = true; _go(); }
+      try {
+        if (window.P2PCloud && typeof window.P2PCloud.myProfile === "function" && window.P2PAuth && typeof window.P2PAuth.cloudProfileToLocal === "function") {
+          Promise.race([
+            window.P2PCloud.myProfile().then(function (cp) {
+              try {
+                if (cp && !(window.P2PCloud.needsProfile && window.P2PCloud.needsProfile(cp))) {
+                  var prof = window.P2PAuth.cloudProfileToLocal(cp);
+                  if (p.phone && !prof.phone) prof.phone = p.phone;
+                  try { prof.phone = prof.phone || localStorage.getItem("p2p_qr_phone") || ""; } catch (e9) {}
+                  localStorage.setItem("p2p_profile_v2", JSON.stringify(prof));
+                  if (prof.email) localStorage.setItem("p2p_last_email", prof.email);
+                  try { localStorage.setItem("p2p_account", JSON.stringify({ id: prof.id, name: prof.nick, email: prof.email, username: prof.username, at: Date.now() })); } catch (e8) {}
+                }
+              } catch (e7) {}
+              _once();
+            }),
+            new Promise(function (r2) { setTimeout(r2, 4500); })
+          ]).then(_once);
+        } else { setTimeout(_once, 700); }
+      } catch (e6) { setTimeout(_once, 700); }
     }).catch(function (e) { setSt("Hata: " + (e && e.message ? e.message : e)); sendAck(p, false, (e && e.message) ? e.message : String(e)); ackRest(false, (e && e.message) ? e.message : String(e)); });
   }
   function stopDeskPoll() { if (deskPoll) { clearInterval(deskPoll); deskPoll = null; } }
@@ -608,7 +634,15 @@
     }, true);
   } catch (e) {}
 
-  function tickAll() { try { deskTick(); } catch (e) {} try { compTick(); } catch (e) {} try { ensurePhoneAgent(); prunePeers(); renderBadge(); } catch (e) {} }
+  var __hadSess = hasSession();
+  function watchLogout() {
+    var h = hasSession();
+    if (__hadSess && !h) {
+      try { var ap = activePeers(); if (ap.length) logoutPeers(ap); } catch (e) {}
+    }
+    __hadSess = h;
+  }
+  function tickAll() { try { watchLogout(); } catch (e) {} try { deskTick(); } catch (e) {} try { compTick(); } catch (e) {} try { ensurePhoneAgent(); prunePeers(); renderBadge(); } catch (e) {} }
   window.P2PQrLogin = { openScanner: openScanner, closeScanner: closeScanner, startDesk: startDesk, hideDesk: hideDesk, hasSession: hasSession, openSessionPopup: openSessionPopup, activePeers: activePeers };
   function boot() { try { css(); } catch (e) {} tickAll(); setInterval(tickAll, 1500); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();

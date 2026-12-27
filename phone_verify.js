@@ -333,6 +333,11 @@
         }
       } catch (e0) {}
       window.__pvBooted = 1;
+      /* Giris modlari: SMS/telefon kapatildiysa acilista telefon dogrulama katmani ACILMAZ */
+      try {
+        var _lm = (typeof window.__p2pLoginModes === "function") ? await window.__p2pLoginModes() : null;
+        if (_lm && _lm.phone === false) { hideOverlay(); return; }
+      } catch (eLM) {}
       var o = overlay(); o.style.display = "flex"; err("");
       var a = await autoPhone();
       if (a && a.phone) {
@@ -349,6 +354,10 @@
 
   async function openVerify() {
     try {
+      try {
+        var _lm2 = (typeof window.__p2pLoginModes === "function") ? await window.__p2pLoginModes() : null;
+        if (_lm2 && _lm2.phone === false) { try { if (window.toast) toast("Telefon/SMS dogrulama yonetici tarafindan kapatildi.", "warn"); } catch (e) {} return; }
+      } catch (eLM2) {}
       var v = await kvGet("verified");
       if (v && v.phone) { try { if (window.toast) toast("Telefon zaten kayitli: " + v.phone, "ok"); } catch (e) {} return; }
       try {

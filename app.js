@@ -4599,7 +4599,15 @@ async function saveProfile() {
     beat();
     setInterval(beat, 25000);
     setInterval(function () { try { var s = myStateNow(); if (s !== _lastStateSent) { _lastStateSent = s; if (window.P2PCloud && window.P2PCloud.touchPresence) window.P2PCloud.touchPresence(s); } } catch (e) {} }, 4000);
-    try { window.addEventListener("pagehide", function () { try { if (window.P2PCloud && window.P2PCloud.touchPresence) window.P2PCloud.touchPresence("off"); } catch (e) {} }); } catch (e) {}
+    try { window.addEventListener("pagehide", function () { /* varlik duzeltmesi: sayfa gizlenince "off" YAZILMAZ; uygulamaya donunce cevrimici kalir */ }); } catch (e) {}
+    try {
+      var _refreshPresence = function () { try { _lastStateSent = ""; var _s = myStateNow(); _lastStateSent = _s; if (window.P2PCloud && window.P2PCloud.touchPresence) window.P2PCloud.touchPresence(_s); } catch (e) {} };
+      window.addEventListener("pageshow", function () { _refreshPresence(); });
+      document.addEventListener("visibilitychange", function () { if (!document.hidden) _refreshPresence(); });
+      window.addEventListener("focus", function () { _refreshPresence(); });
+      window.addEventListener("online", function () { _refreshPresence(); });
+      setInterval(_refreshPresence, 45000);
+    } catch (e) {}
     document.addEventListener("visibilitychange", () => { if (!document.hidden) { try { if (window.P2PCloud.rtKick) window.P2PCloud.rtKick(); } catch (e) {} pull(); pullNotif(); beat(); } });
     window.addEventListener("online", () => { try { if (window.P2PCloud.rtKick) window.P2PCloud.rtKick(); } catch (e) {} pull(); });
     try {
@@ -4665,7 +4673,23 @@ async function saveProfile() {
     if (!pendingAuth) showScreen("langScreen");
     else { const _ls = document.getElementById("langScreen"); if (_ls) _ls.classList.remove("active"); }
   }
-    else if (!P) { showScreen("onboardScreen"); fillOnboardEmail(); }
+    else if (!P) {
+      var _hasSbSess = false;
+      try {
+        for (var _sk in localStorage) {
+          if (/^sb-.*-auth-token$/.test(_sk)) { var _sv = JSON.parse(localStorage.getItem(_sk) || "null"); if (_sv && _sv.access_token) _hasSbSess = true; }
+        }
+      } catch (e0) {}
+      if (_hasSbSess) {
+        try { ["langScreen", "onboardScreen", "appScreen"].forEach(function (id) { var el = document.getElementById(id); if (el) el.classList.remove("active"); }); } catch (e1) {}
+        var _waitN = 0;
+        var _waitT = setInterval(function () {
+          _waitN++;
+          try { var _pp = JSON.parse(localStorage.getItem("p2p_profile_v2") || "null"); if (_pp && _pp.id) { clearInterval(_waitT); location.reload(); return; } } catch (e2) {}
+          if (_waitN > 40) { clearInterval(_waitT); showScreen("onboardScreen"); fillOnboardEmail(); }
+        }, 250);
+      } else { showScreen("onboardScreen"); fillOnboardEmail(); }
+    }
     else enterApp();
     if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) navigator.serviceWorker.register("sw.js").catch(() => {});
   }

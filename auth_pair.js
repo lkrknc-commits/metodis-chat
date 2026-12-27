@@ -128,6 +128,7 @@
       b.textContent = "Zaten üyeyim — Giriş Yap";
       b.onclick = function () {
         try {
+          window.__p2pPwdPinned = Date.now();
           if (typeof window.__p2pShowPwd === "function") window.__p2pShowPwd(true);
           p2pHideAuthPanes("pwdPane");
           var p = document.getElementById("pwdPane"); if (p) p.classList.remove("hidden");
@@ -1315,6 +1316,7 @@
     var map = { emailPane: m.email, tgPane: m.telegram, pwdPane: m.email, forgotPane: m.email, newPassPane: m.email, phonePane: m.phone, telPane: m.phone, smsPane: m.phone };
     Object.keys(map).forEach(function (id) {
       if (map[id]) return;
+      if (id === "pwdPane" && window.__p2pPwdPinned && (Date.now() - window.__p2pPwdPinned) < 60000) return;
       var p = document.getElementById(id);
       if (p && !p.classList.contains("hidden")) { p.classList.add("hidden"); if (pp) pp.classList.remove("hidden"); }
     });
