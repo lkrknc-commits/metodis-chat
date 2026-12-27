@@ -4053,10 +4053,38 @@ async function saveProfile() {
     I18N.applyI18n();
   }
 
+  /* Google/oturum e-postasini ilk kurulum e-posta alanina doldur */
+  function fillOnboardEmail() {
+    try {
+      var el = $("onboardEmail"); if (!el || el.value) return;
+      var got = "";
+      try {
+        for (var k in localStorage) {
+          if (/^sb-.*-auth-token$/.test(k)) {
+            var v = JSON.parse(localStorage.getItem(k) || "null");
+            if (v && v.user && v.user.email) { got = v.user.email; break; }
+          }
+        }
+      } catch (e) {}
+      if (!got) { try { got = localStorage.getItem("p2p_last_email") || ""; } catch (e1) {} }
+      if (!got) { try { var pp = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); got = (pp && pp.email) || ""; } catch (e2) {} }
+      if (got) { el.value = String(got).trim().toLowerCase(); return; }
+      try {
+        if (window.P2PCloud && window.P2PCloud.client) {
+          window.P2PCloud.client().auth.getUser().then(function (r) {
+            var u = r && r.data && r.data.user;
+            if (u && u.email && el && !el.value) el.value = String(u.email).trim().toLowerCase();
+          }).catch(function () {});
+        }
+      } catch (e3) {}
+    } catch (e) {}
+  }
+  try { document.addEventListener("DOMContentLoaded", function () { setTimeout(fillOnboardEmail, 400); }); setTimeout(fillOnboardEmail, 300); } catch (e) {}
+
   /* ---------------- olaylar ---------------- */
   function wire() {
     // dil
-    $$(".lang-btn").forEach(b => b.onclick = () => { I18N.setLang(b.dataset.lang); showScreen(P ? "appScreen" : "onboardScreen"); if (P) enterApp(); });
+    $$(".lang-btn").forEach(b => b.onclick = () => { I18N.setLang(b.dataset.lang); showScreen(P ? "appScreen" : "onboardScreen"); if (P) enterApp(); else fillOnboardEmail(); });
 
     // onboarding
     $("onboardAvatarPick").onclick = () => pickImage(src => { $("onboardAvatar").src = src; $("onboardAvatar").style.display = "block"; S.avatarTemp = src; });
@@ -4637,7 +4665,7 @@ async function saveProfile() {
     if (!pendingAuth) showScreen("langScreen");
     else { const _ls = document.getElementById("langScreen"); if (_ls) _ls.classList.remove("active"); }
   }
-    else if (!P) showScreen("onboardScreen");
+    else if (!P) { showScreen("onboardScreen"); fillOnboardEmail(); }
     else enterApp();
     if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) navigator.serviceWorker.register("sw.js").catch(() => {});
   }
