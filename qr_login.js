@@ -127,6 +127,9 @@
     });
     try { ch.subscribe(function (st) { if (st === "SUBSCRIBED" && document.getElementById("qrDesk") && !/alindi|aciliyor/.test((document.getElementById("qrDeskSt") || {}).textContent || "")) setSt("QR bekleniyor..."); }); } catch (e) {}
   }
+  function sendAck(p, ok, err) {
+    try { if (ch) ch.send({ type: "broadcast", event: "ack", payload: { code: curCode, sid: (p && p.sid) || "", ok: !!ok, err: String(err || "") } }); } catch (e) {}
+  }
   function applySession(p) {
     /* Telefondan gelen oturum + telefon numarasi + oturum kimligi */
     try {
@@ -134,10 +137,11 @@
       lsSet("p2p_qr_comp", { sid: p.sid || ("S" + code8()), at: Date.now(), name: deviceName() });
     } catch (e) {}
     authClient().auth.setSession({ access_token: p.access_token, refresh_token: p.refresh_token || p.access_token }).then(function (r) {
-      if (r && r.error) { setSt("Oturum alinamadi: " + r.error.message); return; }
+      if (r && r.error) { setSt("Oturum alinamadi: " + r.error.message); sendAck(p, false, r.error.message); return; }
       setSt("Giris yapildi, yukleniyor...");
-      setTimeout(function () { location.reload(); }, 500);
-    }).catch(function (e) { setSt("Hata: " + (e && e.message ? e.message : e)); });
+      sendAck(p, true, "");
+      setTimeout(function () { location.reload(); }, 800);
+    }).catch(function (e) { setSt("Hata: " + (e && e.message ? e.message : e)); sendAck(p, false, (e && e.message) ? e.message : String(e)); });
   }
   function scheduleDesk() {
     if (timer) clearInterval(timer);
@@ -248,6 +252,7 @@
       var c = rtc();
       compCh = c.channel("p2p_qr_pres_" + u, { config: { broadcast: { self: false } } });
       compCh.on("broadcast", { event: "who" }, function () { compAlive(); });
+      compCh.on("broadcast", { event: "logout" }, function (m) { var q = (m && m.payload) || {}; var cur = compInfo(); if (!cur || !cur.sid) return; if (!q.sid || q.sid === cur.sid) compLogout(); });
       try { compCh.subscribe(function (st) { if (st === "SUBSCRIBED") compAlive(); }); } catch (e) {}
       compCtl = c.channel("p2p_qr_ctl_" + cs.sid, { config: { broadcast: { self: false } } });
       compCtl.on("broadcast", { event: "logout" }, function () { compLogout(); });
@@ -273,9 +278,23 @@
   /* ---------- telefon tarafi: acik bilgisayar oturumlari ---------- */
   var phCh = null, phUid = "", phPing = null;
   var PEERS = "p2p_qr_peers", ACK = "p2p_qr_ack";
+  var CLOSED = "p2p_qr_closed";
+  function closedMap() {
+    var m = lsGet(CLOSED, {}), now = Date.now(), chg = false;
+    for (var k in m) { if (now - (m[k] || 0) > 86400000) { delete m[k]; chg = true; } }
+    if (chg) lsSet(CLOSED, m);
+    return m;
+  }
+  function isClosed(sid) { return !!(sid && closedMap()[sid]); }
+  function markClosed(sid) {
+    if (!sid) return;
+    var m = closedMap(); m[sid] = Date.now(); lsSet(CLOSED, m);
+    try { var lk = lsGet("p2p_qr_last", null); if (lk && lk.sid === sid) localStorage.removeItem("p2p_qr_last"); } catch (e) {}
+  }
   function activePeers() {
     var p = lsGet(PEERS, {}), now = Date.now(), out = [];
-    try { var lk = lsGet("p2p_qr_last", null); if (lk && lk.sid && !p[lk.sid] && (now - (lk.at || 0) < 1800000)) p[lk.sid] = { at: lk.at, name: lk.name || "Bilgisayar", seen: now }; } catch (e) {}
+    try { var lk = lsGet("p2p_qr_last", null); if (lk && lk.sid && !p[lk.sid] && !isClosed(lk.sid) && (now - (lk.at || 0) < 1800000)) p[lk.sid] = { at: lk.at, name: lk.name || "Bilgisayar", seen: now }; } catch (e) {}
+    try { var cm = closedMap(); for (var cs in p) { if (cm[cs]) delete p[cs]; } } catch (e) {}
     for (var sid in p) {
       var x = p[sid]; if (!x) continue;
       var seen = x.seen || x.at || 0;
@@ -290,7 +309,7 @@
     if (chg) { lsSet(PEERS, p); renderBadge(); }
   }
   function addPeer(sid, at, name) {
-    if (!sid) return;
+    if (!sid || isClosed(sid)) return;
     var p = lsGet(PEERS, {}), prev = p[sid] || {};
     p[sid] = { at: at || prev.at || Date.now(), name: name || prev.name || "Bilgisayar", seen: Date.now() };
     lsSet(PEERS, p);
@@ -366,35 +385,44 @@
     var btns = pop ? pop.querySelectorAll(".qsp-btns button") : [];
     for (var i = 0; i < btns.length; i++) btns[i].disabled = true;
     var c = rtc(), left = list.length, fin = false;
+    var myUid = uid();
     function done() {
       if (fin) return; fin = true;
       var p = lsGet(PEERS, {}), ack = lsGet(ACK, []);
       list.forEach(function (x) {
         delete p[x.sid];
         var j = ack.indexOf(x.sid); if (j >= 0) ack.splice(j, 1);
+        markClosed(x.sid);
       });
       lsSet(PEERS, p); lsSet(ACK, ack);
       closePopup(); renderBadge();
       try { if (window.toast) toast("Bilgisayar oturumu kapatildi", "ok"); } catch (e) {}
     }
     list.forEach(function (x) {
-      var chx = null, sent = false;
+      var chx = null, chp = null, sent = false;
+      function sendOnce() {
+        try { if (chx) chx.send({ type: "broadcast", event: "logout", payload: { sid: x.sid } }); } catch (e) {}
+        try { if (chp) chp.send({ type: "broadcast", event: "logout", payload: { sid: x.sid } }); } catch (e2) {}
+      }
       function sendNow() {
         if (sent) return; sent = true;
-        var pr = null;
-        try { pr = chx.send({ type: "broadcast", event: "logout", payload: { sid: x.sid } }); } catch (e) {}
-        Promise.resolve(pr).catch(function () {}).then(function () {
-          setTimeout(function () { try { c.removeChannel(chx); } catch (e) {} }, 1200);
-          if (--left <= 0) done();
-        });
+        sendOnce();
+        setTimeout(sendOnce, 900);
+        setTimeout(sendOnce, 1800);
+        setTimeout(function () { if (--left <= 0) done(); }, 2400);
       }
       try {
         chx = c.channel("p2p_qr_ctl_" + x.sid, { config: { broadcast: { self: false } } });
         chx.subscribe(function (st) { if (st === "SUBSCRIBED") sendNow(); });
       } catch (e) {}
-      setTimeout(function () { if (!sent) { sendNow(); } }, 1800);
+      try {
+        if (myUid) {
+          chp = c.channel("p2p_qr_pres_" + myUid, { config: { broadcast: { self: false } } });
+          chp.subscribe(function (st) { if (st === "SUBSCRIBED") sendNow(); });
+        }
+      } catch (e3) {}
     });
-    setTimeout(done, 3200);
+    setTimeout(function () { if (!fin) done(); }, 3600);
   }
 
   /* ---------- telefon tarafi (okuyucu) ---------- */
@@ -472,6 +500,12 @@
       var sid = "S" + code8();
       var c = rtc();
       var chx = c.channel("p2p_qr_" + kod, { config: { broadcast: { self: false } } });
+      var ackGot = false, ackOk = false, ackErr = "";
+      chx.on("broadcast", { event: "ack" }, function (m) {
+        var p = (m && m.payload) || {};
+        if (p.code && String(p.code).toUpperCase() !== String(kod).toUpperCase()) return;
+        ackGot = true; ackOk = !!p.ok; ackErr = p.err || "";
+      });
       await new Promise(function (res) {
         var done = false;
         try { chx.subscribe(function (status) { if (!done && status === "SUBSCRIBED") { done = true; res(); } }); } catch (e) {}
@@ -480,13 +514,30 @@
       await new Promise(function (r) { setTimeout(r, 350); });
       var res = null;
       try { res = await chx.send({ type: "broadcast", event: "sess", payload: { code: kod, access_token: s.access_token, refresh_token: s.refresh_token || "", phone: ph || "", sid: sid } }); } catch (e) { res = "err"; }
-      if (res === "ok") {
-        addPeer(sid, Date.now(), "Bilgisayar"); try { localStorage.setItem("p2p_qr_last", JSON.stringify({ sid: sid, at: Date.now(), name: "Bilgisayar" })); } catch (e) {}
+      if (res !== "ok") {
+        set("Gonderilemedi (" + res + "). Tekrar deneyin.");
+        if (sc) sc.busy = false;
+        setTimeout(function () { try { c.removeChannel(chx); } catch (e) {} }, 5000);
+        return;
+      }
+      set("Bilgisayarin yaniti bekleniyor...");
+      await new Promise(function (r) {
+        var t0 = Date.now();
+        (function chk() { if (ackGot || Date.now() - t0 > 9000) { r(); return; } setTimeout(chk, 250); })();
+      });
+      if (ackGot && ackOk) {
+        addPeer(sid, Date.now(), "Bilgisayar");
+        try { localStorage.setItem("p2p_qr_last", JSON.stringify({ sid: sid, at: Date.now(), name: "Bilgisayar" })); } catch (e) {}
         set("\u2714 Bilgisayarda giris yapildi");
         setTimeout(function () { closeScanner(); ensurePhoneAgent(); renderBadge(); }, 1200);
+      } else if (ackGot) {
+        set("Bilgisayar oturumu acamadi" + (ackErr ? ": " + ackErr : ". Tekrar deneyin."));
+        if (sc) sc.busy = false;
+      } else {
+        set("Bilgisayar yanit vermedi. Bilgisayardaki QR ekrani acik mi? Kodu tekrar okutun.");
+        if (sc) sc.busy = false;
       }
-      else { set("Gonderilemedi (" + res + "). Tekrar deneyin."); if (sc) sc.busy = false; }
-      setTimeout(function () { try { c.removeChannel(chx); } catch (e) {} }, 5000);
+      setTimeout(function () { try { c.removeChannel(chx); } catch (e) {} }, 6000);
     }).catch(function (e) { set("Hata: " + (e && e.message ? e.message : e)); if (sc) sc.busy = false; });
   }
 
