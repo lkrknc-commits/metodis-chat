@@ -142,7 +142,7 @@
     try {
       var __sess = null;
       try { for (var __k in localStorage) { if (/^sb-.*auth-token$/.test(__k)) { var __v = null; try { __v = JSON.parse(localStorage.getItem(__k) || "null"); } catch (e00) {} if (__v && (__v.access_token || __v.user)) { var __exp = __v.expires_at || (__v.user && __v.user.expires_at) || 0; if (!__exp || (__exp * 1000) > (Date.now() + 5000)) __sess = __v; } } } } catch (e00) {}
-      if (!__sess) { if (typeof window.__p2pShowPwd === "function") window.__p2pShowPwd(false); p2pHideAuthPanes("pwdPane"); var __pp = document.getElementById("pwdPane"); if (__pp) __pp.classList.remove("hidden"); if (phone) { var __ph = document.getElementById("pwdPhone"); if (__ph) __ph.value = phone; } return true; }
+      if (!__sess) { if (typeof window.__p2pShowPwd === "function") window.__p2pShowPwd(true); p2pHideAuthPanes("pwdPane"); var __pp = document.getElementById("pwdPane"); if (__pp) __pp.classList.remove("hidden"); if (phone) { var __ph = document.getElementById("pwdPhone"); if (__ph) __ph.value = phone; } return true; }
       var ov = document.getElementById("authOverlay");
       if (!ov) {
         if (window.P2PCloud && window.P2PCloud.configured()) buildCloudOverlay();

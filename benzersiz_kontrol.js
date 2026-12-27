@@ -25,7 +25,7 @@
       if (ok) ok.onclick = function () { try { w.remove(); } catch (e) {} };
       if (lg) lg.onclick = function () {
         try { w.remove(); } catch (e) {}
-        try { if (typeof window.__p2pShowPwd === "function") { window.__p2pShowPwd("login"); return; } } catch (e) {}
+        try { window.__p2pPwdPinned = Date.now(); if (typeof window.__p2pShowPwd === "function") { window.__p2pShowPwd("login"); return; } } catch (e) {}
         try {
           var a = document.getElementById("authOverlay"); if (a) { a.classList.remove("hidden"); a.style.display = ""; }
           var t = document.querySelector('[data-pwd="login"], #pwdTabLogin, #pwdGo'); if (t) t.click();

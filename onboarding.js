@@ -479,7 +479,7 @@
     function fill() {
       try {
         var _emL = ""; try { _emL = localStorage.getItem("p2p_last_email") || ""; } catch (e) {}
-        if (typeof window.__p2pShowPwd === "function") window.__p2pShowPwd(!!_emL);
+        if (typeof window.__p2pShowPwd === "function") window.__p2pShowPwd(true);
         try { ["providerPane","emailPane","tgPane","forgotPane","newPassPane","completePane","phonePane","telPane","smsPane","regConfirmPane"].forEach(function (id) { var el = $(id); if (el) el.classList.add("hidden"); }); var _pw = $("pwdPane"); if (_pw) _pw.classList.remove("hidden"); } catch (e0) {}
         ["pwdPhone", "cpPhone", "regPhone", "onboardPhone"].forEach(function (id) {
           var el = $(id);
@@ -535,22 +535,22 @@
   }
 
   function init() {
-    /* Giriş Modları: SMS (telefon) kapalıysa doğrudan e-posta/şifre formuna geç */
-    setTimeout(function () {
-      try {
-        if (!document.getElementById("waOnb")) return;
-        if (typeof window.__p2pLoginModes !== "function") return;
-        window.__p2pLoginModes(true).then(function (m) {
-          if (m && m.phone === false && typeof fallback === "function") fallback("sms_kapali");
-        }).catch(function () {});
-      } catch (e) {}
-    }, 500);
     if (loggedIn()) { watchStoredPhone(); return; }
     var _em0 = ""; try { _em0 = localStorage.getItem("p2p_last_email") || ""; } catch (e) {}
     if (_em0 && g(K.done, "") === "1") { openLoginEmail(); return; }
     if (g(K.done, "") === "1") { watchStoredPhone(); return; }
-    build();
-    show(1);
+    /* Giriş Modları: SMS (telefon) kapalıysa SMS/profil ekranı hiç çizilmeden e-posta/şifre formuna geç */
+    function _start() { build(); show(1); }
+    try {
+      if (typeof window.__p2pLoginModes === "function") {
+        window.__p2pLoginModes(false).then(function (m) {
+          if (m && m.phone === false) { fallback("sms_kapali"); return; }
+          _start();
+        }).catch(function () { _start(); });
+        return;
+      }
+    } catch (e) {}
+    _start();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
