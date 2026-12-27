@@ -789,7 +789,7 @@
   var G = window;
   var STORE_SEEN = "p2p_upd_seen";
   var LANGK = ["p2p_lang","p2pLang","lang","i18n_lang","metodis_lang","dil","p2p_lang_saved"];
-  var S = { rows: [], latest: null, cur: "", rel: "", update: false, count: 0, ok: false, busy: false };
+  var S = { rows: [], latest: null, cur: "", rel: "", update: false, count: 0, ok: false, busy: false, unknown: false };
 
   function ls(k, v) { try { if (arguments.length > 1) localStorage.setItem(k, v); else return localStorage.getItem(k); } catch (e) { return null; } }
   function ss(k, v) { try { if (arguments.length > 1) sessionStorage.setItem(k, v); else return sessionStorage.getItem(k); } catch (e) { return null; } }
@@ -840,20 +840,41 @@
   function relbSet(n) { try { ls(STORE_RELB, String(n)); } catch (e) {} }
   function relCache() { try { var o = JSON.parse(ls(STORE_REL) || "null"); return (o && typeof o === "object") ? o : null; } catch (e) { return null; } }
   function relSave(tag) { try { ls(STORE_REL, JSON.stringify({ tag: String(tag || ""), ts: Date.now() })); } catch (e) {} }
+  function relPick(tag) {
+    var t = String(tag || "").replace(/^v/i, "");
+    var m = t.match(/apk[\s._-]*(\d+)/i);
+    if (m) return "apk-" + m[1];
+    var sv = t.match(/(\d+\.\d+\.\d+(?:\.\d+)?)/);
+    if (sv) return sv[1];
+    return "";
+  }
   function fetchRelease() {
     var c = relCache();
     if (c && c.tag && (Date.now() - (c.ts || 0) < 600000)) return Promise.resolve(String(c.tag));
+    var stale = (c && c.tag) ? String(c.tag) : "";
+    function jsd() {
+      /* jsDelivr data API: GitHub API kotasi (IP basina 60/saat) dolsa da calisir; CORS acik */
+      return fetch("https://data.jsdelivr.com/v1/package/gh/lkrknc-commits/metodis-chat", { cache: "no-store" })
+        .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+        .then(function (j) {
+          var vs = (j && j.versions) || [], best = "";
+          for (var i = 0; i < vs.length; i++) {
+            var v = String(vs[i] || "").replace(/^v/i, "");
+            if (!/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(v)) continue;
+            if (!best || vcmp(v, best) > 0) best = v;
+          }
+          if (best) { relSave(best); return best; }
+          return stale;
+        });
+    }
     return fetch("https://api.github.com/repos/lkrknc-commits/metodis-chat/releases/latest", { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" })
       .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
       .then(function (j) {
-        var tag = String((j && (j.tag_name || j.name)) || "");
-        var m = tag.match(/apk[\s._-]*(\d+)/i);
-        if (m) { var t = "apk-" + m[1]; relSave(t); return t; }
-        var sv = tag.match(/(\d+\.\d+\.\d+(?:\.\d+)?)/);
-        if (sv) { relSave(sv[1]); return sv[1]; }
-        return (c && c.tag) || "";
+        var tag = relPick((j && (j.tag_name || j.name)) || "");
+        if (tag) { relSave(tag); return tag; }
+        return jsd();
       })
-      .catch(function () { return (c && c.tag) || ""; });
+      .catch(function () { return jsd().catch(function () { return stale; }); });
   }
   function native() { try { return !!(G.Capacitor && G.Capacitor.isNativePlatform && G.Capacitor.isNativePlatform()); } catch (e) { return false; } }
 
@@ -927,7 +948,7 @@
 
   function compute() {
     var rows = S.rows || [], i;
-    S.latest = null; S.update = false; S.count = 0;
+    S.latest = null; S.update = false; S.count = 0; S.unknown = false;
     /* GitHub son surumu (1.0.x): tablo bos ya da tablodaki kayit eski aile (apk-N) ise
        tek kaynak GitHub releases/latest olur; admin panelinden surum eklemek gerekmez. */
     var curS = norm(S.cur), relS = norm(S.rel || "");
@@ -944,7 +965,10 @@
         return;
       }
     }
-    if (!rows.length) { S.ok = false; return; }
+    if (!rows.length) {
+      if (native() && curS) { S.ok = true; S.unknown = true; S.latest = { id: "cur", version: curS, url: "", notes: "", force_update: false, is_current: true }; S.update = false; S.count = 0; return; }
+      S.ok = false; return;
+    }
     var latest = null;
     for (i = 0; i < rows.length; i++) if (rows[i] && rows[i].is_current) { latest = rows[i]; break; }
     if (!latest) latest = rows[0];
@@ -1097,7 +1121,7 @@
     } else {
       b.classList.remove("upd-avail");
       t.textContent = T("Güncelleme", "Update");
-      b.title = T("Güncellemeyi kontrol et", "Check for updates");
+      b.title = T("Güncellemeyi kontrol et", "Check for updates") + (S.cur ? " (" + S.cur + ")" : "");
     }
   }
 
@@ -1244,11 +1268,13 @@
     }
     check(true).then(function () {
       if (S.ok && S.update && S.latest && S.latest.url) {
-        popup(T("Yeni güncelleme bulundu: ", "New update found: ") + S.latest.version);
+        popup(T("Yeni güncelleme bulundu: ", "New update found: ") + S.latest.version + (S.cur ? T(" (kurulu: ", " (installed: ") + S.cur + ")" : ""));
         return;
       }
-      if (S.ok && !S.update) popup(T("Uygulamanız zaten son sürüm.", "Your app is already up to date."));
-      else popup(T("Sürüm bilgisi alınamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.", "Could not fetch version info. Check your connection and try again."));
+      if (S.ok && !S.update && !S.unknown) {
+        var uv = (S.latest && S.latest.version) || S.cur || "";
+        popup(T("Uygulamanız zaten son sürüm." + (uv ? " (Sürüm: " + uv + ")" : ""), "Your app is already up to date." + (uv ? " (Version: " + uv + ")" : "")));
+      } else popup(T("Sürüm bilgisi alınamadı." + (S.cur ? " Kurulu sürüm: " + S.cur + "." : "") + " İnternet bağlantınızı kontrol edip tekrar deneyin.", "Could not fetch version info." + (S.cur ? " Installed version: " + S.cur + "." : "") + " Check your connection and try again."));
     });
   }
 

@@ -22,6 +22,19 @@
   }
   function lsGet(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
   function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function sbRpc(name, body) {
+    try {
+      if (!SB_KEY || !window.fetch) return Promise.resolve(null);
+      return fetch(SB_URL + "/rest/v1/rpc/" + name, {
+        method: "POST",
+        headers: { "apikey": SB_KEY, "Authorization": "Bearer " + SB_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify(body || {})
+      }).then(function (r) {
+        if (!r || !r.ok) return null;
+        return r.text().then(function (t) { try { return t ? JSON.parse(t) : null; } catch (e) { return null; } });
+      }).catch(function () { return null; });
+    } catch (e) { return Promise.resolve(null); }
+  }
   function sessObj() {
     try {
       for (var k in localStorage) {
@@ -80,7 +93,7 @@
       "#qrDesk .qrd-sub{color:#93a4bd;font-size:13px;margin-bottom:16px}",
       "#qrDesk .qrd-box{background:#fff;border-radius:14px;padding:12px;display:flex;align-items:center;justify-content:center;margin:0 auto;width:264px;max-width:100%;min-height:200px}",
       "#qrDesk .qrd-box img,#qrDesk .qrd-box canvas{display:block;max-width:100%}",
-      "#qrDesk .qrd-st{color:#bcd8f7;font-size:12.5px;margin-top:12px;min-height:18px}",
+      "#qrDesk .qrd-st{color:#bcd8f7;font-size:12.5px;margin-top:12px;min-height:18px;position:sticky;bottom:0;background:#121b2b;padding:6px 0;z-index:2}",
       "#qrDesk .qrd-btn{width:100%;margin-top:12px;padding:11px;border-radius:12px;border:1px solid rgba(120,150,200,.35);background:#1a2536;color:#e9eef7;font:600 13px system-ui,sans-serif;cursor:pointer}",
       "#qrDesk .qrd-link{display:block;width:100%;margin-top:10px;padding:8px;background:transparent;border:0;color:#8fb4e8;font:600 12.5px system-ui,sans-serif;cursor:pointer;text-decoration:underline}",
       "#qrMini{position:fixed;right:16px;bottom:16px;z-index:9991;padding:10px 14px;border-radius:999px;border:1px solid rgba(120,150,200,.35);background:#162234;color:#dbe7f7;font:700 12.5px system-ui,sans-serif;cursor:pointer;box-shadow:0 10px 30px rgba(0,0,0,.45)}",
@@ -109,10 +122,11 @@
   }
 
   /* ---------- bilgisayar tarafi: QR kart ---------- */
-  var curCode = "", ch = null, timer = null;
+  var curCode = "", ch = null, timer = null, deskPoll = null, deskApplied = false;
   function setSt(t) { var e = document.getElementById("qrDeskSt"); if (e) e.textContent = t; }
   function stopDesk() {
     if (timer) { clearInterval(timer); timer = null; }
+    if (deskPoll) { clearInterval(deskPoll); deskPoll = null; }
     if (ch) { try { rtc().removeChannel(ch); } catch (e) {} ch = null; }
   }
   function listenDesk() {
@@ -122,6 +136,7 @@
     ch.on("broadcast", { event: "sess" }, function (m) {
       var p = (m && m.payload) || {};
       if (p.code !== curCode || !p.access_token) return;
+      if (deskApplied) return; deskApplied = true;
       setSt("Oturum alindi, aciliyor...");
       applySession(p);
     });
@@ -132,16 +147,38 @@
   }
   function applySession(p) {
     /* Telefondan gelen oturum + telefon numarasi + oturum kimligi */
+    var acode = (p && p.code) || curCode;
+    function ackRest(ok, msg) { try { sbRpc("qr_ack", { p_code: acode, p_ok: !!ok, p_err: String(msg || "") }); } catch (e) {} }
     try {
       if (p.phone) localStorage.setItem("p2p_qr_phone", String(p.phone));
       lsSet("p2p_qr_comp", { sid: p.sid || ("S" + code8()), at: Date.now(), name: deviceName() });
     } catch (e) {}
     authClient().auth.setSession({ access_token: p.access_token, refresh_token: p.refresh_token || p.access_token }).then(function (r) {
-      if (r && r.error) { setSt("Oturum alinamadi: " + r.error.message); sendAck(p, false, r.error.message); return; }
+      if (r && r.error) { setSt("Oturum alinamadi: " + r.error.message); sendAck(p, false, r.error.message); ackRest(false, r.error.message); return; }
+      var ss = null; try { ss = sessObj(); } catch (e1) {}
+      if (!ss || !ss.access_token) { setSt("Oturum kaydedilemedi (tarayici depolamayi engelliyor)"); sendAck(p, false, "storage"); ackRest(false, "storage"); return; }
       setSt("Giris yapildi, yukleniyor...");
       sendAck(p, true, "");
-      setTimeout(function () { location.reload(); }, 800);
-    }).catch(function (e) { setSt("Hata: " + (e && e.message ? e.message : e)); sendAck(p, false, (e && e.message) ? e.message : String(e)); });
+      ackRest(true, "");
+      setTimeout(function () { location.reload(); }, 900);
+    }).catch(function (e) { setSt("Hata: " + (e && e.message ? e.message : e)); sendAck(p, false, (e && e.message) ? e.message : String(e)); ackRest(false, (e && e.message) ? e.message : String(e)); });
+  }
+  function stopDeskPoll() { if (deskPoll) { clearInterval(deskPoll); deskPoll = null; } }
+  function startDeskPoll() {
+    stopDeskPoll();
+    deskApplied = false;
+    var myCode = curCode;
+    deskPoll = setInterval(function () {
+      if (!myCode || myCode !== curCode || deskApplied) return;
+      sbRpc("qr_get", { p_code: myCode }).then(function (r) {
+        if (deskApplied || myCode !== curCode) return;
+        var row = Array.isArray(r) ? r[0] : r;
+        if (!row || !row.access_token) return;
+        deskApplied = true;
+        setSt("Oturum alindi, aciliyor...");
+        applySession({ code: myCode, sid: row.sid, access_token: row.access_token, refresh_token: row.refresh_token || "", phone: row.phone || "" });
+      });
+    }, 1500);
   }
   function scheduleDesk() {
     if (timer) clearInterval(timer);
@@ -185,6 +222,7 @@
       } catch (e) { box.textContent = PFX + curCode; }
     }
     listenDesk();
+    startDeskPoll();
     scheduleDesk();
   }
   function hideDesk() { stopDesk(); var p = document.getElementById("qrDesk"); if (p) p.remove(); var m = document.getElementById("qrMini"); if (m) m.remove(); }
@@ -245,6 +283,12 @@
     if (!this || !window.supabase || !SB_KEY) {}
     var cs = compInfo();
     if (hasSession() && cs && cs.sid) {
+      try {
+        if (!window.__qrChkAt || Date.now() - window.__qrChkAt > 4000) {
+          window.__qrChkAt = Date.now();
+          sbRpc("qr_closed", { p_sid: cs.sid }).then(function (r) { if (r === true || (r && r.closed === true)) { try { compLogout(); } catch (e0) {} } });
+        }
+      } catch (e1) {}
       if (compCh && compSid === cs.sid) return;
       stopCompAgent();
       var u = uid(); if (!u) return;
@@ -399,6 +443,7 @@
       try { if (window.toast) toast("Bilgisayar oturumu kapatildi", "ok"); } catch (e) {}
     }
     list.forEach(function (x) {
+      try { sbRpc("qr_close", { p_sid: x.sid }); } catch (e0) {}
       var chx = null, chp = null, sent = false;
       function sendOnce() {
         try { if (chx) chx.send({ type: "broadcast", event: "logout", payload: { sid: x.sid } }); } catch (e) {}
@@ -512,19 +557,27 @@
         setTimeout(function () { if (!done) { done = true; res(); } }, 4000);
       });
       await new Promise(function (r) { setTimeout(r, 350); });
+      var putOk = false;
+      try {
+        var pr = await sbRpc("qr_put", { p_code: kod, p_sid: sid, p_access: s.access_token, p_refresh: s.refresh_token || "", p_phone: ph || "", p_name: "Bilgisayar" });
+        putOk = !!(pr && (pr === true || pr.ok !== false));
+      } catch (e0) {}
       var res = null;
       try { res = await chx.send({ type: "broadcast", event: "sess", payload: { code: kod, access_token: s.access_token, refresh_token: s.refresh_token || "", phone: ph || "", sid: sid } }); } catch (e) { res = "err"; }
-      if (res !== "ok") {
+      if (res !== "ok" && !putOk) {
         set("Gonderilemedi (" + res + "). Tekrar deneyin.");
         if (sc) sc.busy = false;
         setTimeout(function () { try { c.removeChannel(chx); } catch (e) {} }, 5000);
         return;
       }
       set("Bilgisayarin yaniti bekleniyor...");
-      await new Promise(function (r) {
-        var t0 = Date.now();
-        (function chk() { if (ackGot || Date.now() - t0 > 9000) { r(); return; } setTimeout(chk, 250); })();
-      });
+      var w0 = Date.now();
+      while (!ackGot && Date.now() - w0 < 14000) {
+        await new Promise(function (r) { setTimeout(r, 900); });
+        if (ackGot) break;
+        var stR = await sbRpc("qr_status", { p_code: kod });
+        if (stR) { var rr = Array.isArray(stR) ? stR[0] : stR; if (rr && rr.acked_at) { ackGot = true; ackOk = (rr.ack_ok !== false); ackErr = rr.ack_err || ""; } }
+      }
       if (ackGot && ackOk) {
         addPeer(sid, Date.now(), "Bilgisayar");
         try { localStorage.setItem("p2p_qr_last", JSON.stringify({ sid: sid, at: Date.now(), name: "Bilgisayar" })); } catch (e) {}
