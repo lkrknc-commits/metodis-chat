@@ -404,9 +404,9 @@
       var re = document.getElementById("regCode"); if (re) { re.value = ""; try { re.focus(); } catch (e) {} }
     }
     let PWD_REG = true;
-    const showPane = id => ["providerPane","emailPane","tgPane","pwdPane","forgotPane","newPassPane","completePane","phonePane","regConfirmPane"].forEach(x => { const e=$(x); if (e) e.classList.toggle("hidden", x !== id); });
+    const showPane = id => ["providerPane","emailPane","tgPane","pwdPane","forgotPane","newPassPane","completePane","phonePane","telPane","smsPane","regConfirmPane"].forEach(x => { const e=$(x); if (e) e.classList.toggle("hidden", x !== id); });
     const pErr = m => { const e=$("pwdErr"); if(!e) return; e.textContent=m||""; e.classList.toggle("hidden", !m); };
-    var bPwd = $("btnPwd"); if (bPwd) bPwd.onclick = () => { cErr(""); pErr(""); showPane("pwdPane"); var pe0=$("pwdEmail"); if (pe0) pe0.focus(); };
+    var bPwd = $("btnPwd"); if (bPwd) bPwd.onclick = () => { cErr(""); pErr(""); window.__p2pPwdPinned = Date.now(); if (typeof window.__p2pShowPwd === "function") window.__p2pShowPwd(true); var pe0=$("pwdEmail"); if (pe0) pe0.focus(); };
     $("btnPhone").onclick = () => { cErr(""); const pe=$("phoneErr"); if(pe){pe.classList.add("hidden"); pe.textContent="";} showPane("phonePane"); const ph=$("phoneNumber"); if(ph) ph.focus(); };
     window.__p2pSimpleLogin = function () {
       const pp = $("providerPane"); if (pp) pp.classList.add("hidden");
@@ -523,6 +523,7 @@
         else if (/already registered|already exists|duplicate/i.test(m)) pErr("Bu e-posta veya kullanıcı adı zaten kayıtlı.");
         else if (/invalid login credentials/i.test(m)) pErr("E-posta veya şifre hatalı. Şifrenizi unuttuysanız \"Parolamı Unuttum\" ile sıfırlayın.");
         else if (/email not confirmed|email_not_confirmed/i.test(m) || (e && e.code === "email_not_confirmed")) pErr("E-posta adresiniz henüz onaylanmadı. Onay bağlantısına tıklayın; ulaşmadıysa yöneticiniz panelden tek tıkla onaylayabilir.");
+        else if (/failed to fetch|networkerror|network request failed|load failed/i.test(m)) pErr("Sunucuya ulaşılamadı (ağ hatası). İnterneti kontrol edip tekrar deneyin.");
         else pErr("Hata: " + m);
       } finally { btn.disabled = false; btn.textContent = old; }
     };
@@ -629,10 +630,7 @@
 
   function applySingleLogin() {
     try {
-      ["btnGoogle", "btnLinkedin", "btnTelegram", "btnEmail"].forEach(function (id) {
-        var e = document.getElementById(id);
-        if (e) e.style.display = "none";
-      });
+      /* saglayici dugmeleri admin "Giris Modlari" ayarina gore apply() tarafindan yonetilir; burada gizlenmez */
       var pp = document.getElementById("providerPane");
       if (!pp || document.getElementById("btnLoginNow")) return;
       var mk = function (id, icon, label, fn) {
@@ -641,7 +639,7 @@
         b.innerHTML = "<span>" + icon + "</span> " + label;
         b.onclick = fn; pp.appendChild(b);
       };
-      mk("btnLoginNow", "\uD83D\uDD11", "Giriş Yap", function () { if (window.__p2pShowPwd) window.__p2pShowPwd(true); });
+      mk("btnLoginNow", "\uD83D\uDD11", "Giriş Yap", function () { window.__p2pPwdPinned = Date.now(); if (window.__p2pShowPwd) window.__p2pShowPwd(true); });
       mk("btnRegisterNow", "\u270D\uFE0F", "Üye Ol", function () { if (window.__p2pShowPwd) window.__p2pShowPwd("reg"); });
       mk("btnForgotNow", "\u2753", "Parolamı Unuttum", function () {
         var e = document.getElementById("authOverlay"); if (!e) return;
@@ -816,6 +814,7 @@
       } catch (e) {
         const msg = String(e && (e.message || e));
         if (/timeout/i.test(msg)) return err("regErr", "Sunucu yanıt vermedi. İnternetinizi kontrol edip tekrar deneyin.");
+        if (/failed to fetch|networkerror|network request failed|load failed/i.test(msg)) return err("regErr", "Sunucuya ulaşılamadı (ağ hatası). İnterneti kontrol edip tekrar deneyin.");
         if (!/bulut|network|fetch/i.test(msg)) return err("regErr", "Giriş başarısız: " + msg);
         // ağ yoksa yerel kayda düş
       }
@@ -1247,7 +1246,7 @@
    GİRİŞ YÖNTEMLERİ — admin panelindeki "Giriş Modları" ayarına göre
    ===================================================================== */
 (function () {
-  var D = { email: true, phone: true, google: true, linkedin: true, telegram: true, qr: true };
+  var D = { email: true, phone: false, google: true, linkedin: false, telegram: false, qr: true };
   var modes = null, at = 0, busy = false;
 
   function norm(v) {
@@ -1296,9 +1295,9 @@
     setBtn("btnTelegram", m.telegram);
     setBtn("btnEmail", m.email);
     setBtn("btnPwd", m.email);
-    setBtn("btnLoginNow", false);
-    setBtn("btnRegisterNow", false);
-    setBtn("btnForgotNow", false);
+    setBtn("btnLoginNow", m.email);
+    setBtn("btnRegisterNow", m.email);
+    setBtn("btnForgotNow", m.email);
     setBtn("webPairBtn", m.qr);
     setBtn("profPairBtn", m.qr);
     var pp = document.getElementById("providerPane");
