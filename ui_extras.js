@@ -93,7 +93,7 @@
     if (box) {
       Array.prototype.slice.call(box.querySelectorAll("button")).forEach(function (b) {
         var id = b.id || "";
-        if (id === "gearBtn") return; /* ayar carki baslikta kalir, profile tasinmaz */
+        if (id === "gearBtn" || id === "cloudBackupBtn") return; /* ayar carki + bulut (yedek) baslikta kalir, profile tasinmaz */
         if (id === "newGroupBtn" || id === "addContactBtn") { b.style.display = "none"; b.setAttribute("aria-hidden", "true"); b.tabIndex = -1; return; }
         q.appendChild(b);
       });

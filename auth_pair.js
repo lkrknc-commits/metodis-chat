@@ -1,3 +1,36 @@
+
+
+  /* Desktop QR-only gate helper (t90)
+     Default: desktop QR-only.
+     Admin override: login_modes.desktop_qr_only === false ise kapat. */
+  function __p2pIsDesktop() {
+    try {
+      if (window.__P2P_IS_DESKTOP != null) return !!window.__P2P_IS_DESKTOP;
+      var ua = navigator.userAgent || "";
+      var isMobile = /Android|iPhone|iPad|iPod/i.test(ua);
+      var fine = false;
+      try { fine = !!(window.matchMedia && matchMedia('(pointer:fine)').matches); } catch(e) {}
+      return !isMobile && (fine || (window.innerWidth >= 820));
+    } catch (e) { return false; }
+  }
+  function __p2pApplyDesktopGate(modes) {
+    try {
+      if (!__p2pIsDesktop()) return;
+      var m = modes || {};
+      var v = null;
+      if (typeof m.desktop_qr_only === 'boolean') v = m.desktop_qr_only;
+      else if (typeof m.desktopQrOnly === 'boolean') v = m.desktopQrOnly;
+      else if (typeof m.pc_qr_only === 'boolean') v = m.pc_qr_only;
+      else if (typeof m.pcQrOnly === 'boolean') v = m.pcQrOnly;
+      if (v === false) {
+        window.__P2P_QR_ONLY__ = false;
+        try { document.documentElement.classList.remove('p2p-qr-only'); } catch(_) {}
+      } else {
+        window.__P2P_QR_ONLY__ = true;
+        try { document.documentElement.classList.add('p2p-qr-only'); } catch(_) {}
+      }
+    } catch (e) {}
+  }
 /* ==========================================================
    Modül: Kayıt + SMS doğrulama + kalıcı oturum  ve
           Web QR oturum eşleştirme
@@ -230,6 +263,8 @@
 
   /* ================= BULUT GİRİŞ EKRANI (4 seçenek) ================= */
   function buildCloudOverlay() {
+    try { if (window.__P2P_QR_ONLY__ && __p2pIsDesktop && __p2pIsDesktop()) return; } catch(e) {}
+
     if ($("authOverlay")) return;
     const ov = document.createElement("section");
     ov.id = "authOverlay"; ov.className = "auth-overlay";
@@ -433,6 +468,12 @@
       setTimeout(function () { try { const e = $("npwPass"); if (e) e.focus(); } catch (e) {} }, 150);
     };
     window.__p2pShowPwd = function (mode) {
+    /* QR_ONLY_BLOCK_PWD (t90): desktop QR-only modda login/kayit acma */
+    try { if (window.__P2P_QR_ONLY__ && __p2pIsDesktop && __p2pIsDesktop()) {
+      try { if (window.P2PQrLogin && window.P2PQrLogin.startDesk) window.P2PQrLogin.startDesk(); } catch(e1) {}
+      return;
+    } } catch(e0) {}
+
       const login = (mode === true || mode === "login");
       PWD_REG = !login;
       const ro = $("pwdRegOnly"); if (ro) ro.classList.toggle("hidden", login);

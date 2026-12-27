@@ -236,7 +236,10 @@
         '</div>';
       document.body.appendChild(p);
       var rf = document.getElementById("qrDeskRef"); if (rf) rf.onclick = function () { startDesk(); };
-      var ml = document.getElementById("qrDeskMail"); if (ml) ml.onclick = function () { hideDesk(); showMini(); };
+      var ml = document.getElementById("qrDeskMail");
+      /* QR_ONLY_HIDE_MAIL (t90): desktop QR-only modda mail/sifre linkini gizle */
+      try { if (window.__P2P_QR_ONLY__ !== false) { if (ml) ml.style.display = "none"; } } catch(e2) {}
+      if (ml) ml.onclick = function () { hideDesk(); showMini(); };
     }
     curCode = code8();
     var box = document.getElementById("qrDeskBox");
@@ -644,6 +647,18 @@
   }
   function tickAll() { try { watchLogout(); } catch (e) {} try { deskTick(); } catch (e) {} try { compTick(); } catch (e) {} try { ensurePhoneAgent(); prunePeers(); renderBadge(); } catch (e) {} }
   window.P2PQrLogin = { openScanner: openScanner, closeScanner: closeScanner, startDesk: startDesk, hideDesk: hideDesk, hasSession: hasSession, openSessionPopup: openSessionPopup, activePeers: activePeers };
-  function boot() { try { css(); } catch (e) {} tickAll(); setInterval(tickAll, 1500); }
+  function boot() { try { css(); } catch (e) {} 
+    /* QR_ONLY_AUTO_DESK (t90): desktop QR-only ise QR kartini otomatik ac */
+    try {
+      var ua = navigator.userAgent || "";
+      var isMobile = /Android|iPhone|iPad|iPod/i.test(ua);
+      var fine = false;
+      try { fine = !!(window.matchMedia && matchMedia('(pointer:fine)').matches); } catch(e1) {}
+      var isDesk = (window.__P2P_IS_DESKTOP != null) ? !!window.__P2P_IS_DESKTOP : (!isMobile && (fine || (window.innerWidth >= 820)));
+      if (isDesk && window.__P2P_QR_ONLY__ !== false && !hasSession()) {
+        setTimeout(function(){ try { startDesk(); } catch(e2) {} }, 30);
+      }
+    } catch(e0) {}
+tickAll(); setInterval(tickAll, 1500); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 })();

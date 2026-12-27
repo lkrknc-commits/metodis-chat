@@ -3670,7 +3670,7 @@ window.__mkRec = window.__mkRec || function (stream) {
     const on = (typeof navigator !== "undefined") ? navigator.onLine !== false : true;
     let cloudOk = false;
     try { cloudOk = !!(window.P2PCloud && typeof window.P2PCloud.client === "function" && window.P2PCloud.client()); } catch (e) { cloudOk = false; }
-    if (!on || !cloudOk) return { online: false, label: "", cls: "off" };
+    if (!on || !cloudOk) return { online: (navigator.onLine !== false), label: "", cls: "off" };
     return { online: true, label: "", cls: "on" };
   }
   function paintNetBadge() {

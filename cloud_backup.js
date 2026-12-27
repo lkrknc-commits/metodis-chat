@@ -531,6 +531,8 @@
   }
 
   function addIcon() {
+    try { if (window.__P2P_QR_ONLY__ && document.documentElement && document.documentElement.classList.contains("p2p-qr-only")) return; } catch(e) {}
+
     if (document.getElementById("cloudBackupBtn")) return;
     var host = document.querySelector(".side-head .side-actions") || document.querySelector(".side-head");
     if (!host) return;
@@ -552,6 +554,8 @@
 
   /* Bulut hesabi zorunlu: giris var, telefon+e-posta var, cihazda anahtar yok -> pencereyi kendiliginden ac */
   async function autoPrompt() {
+    try { if (window.__P2P_QR_ONLY__ && document.documentElement && document.documentElement.classList.contains("p2p-qr-only")) return; } catch(e) {}
+
     try {
       if (sessionStorage.getItem("p2p_cloud_autoprompt") === "1") return;
       var tk = await jwt(); if (!tk) return;
