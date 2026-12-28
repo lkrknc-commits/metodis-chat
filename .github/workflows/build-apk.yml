@@ -3,7 +3,14 @@ name: build-apk
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    paths:
+      - '.github/workflows/build-apk.yml'
+      - 'apk-hazir/**'
+      - 'www/**'
+      - 'index.html'
+      - '*.js'
+      - '*.css'
+      - 'icons/**'
 
 jobs:
   build:
@@ -13,10 +20,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v5
         with:
-          distribution: temurin
+          distribution: 'temurin'
           java-version: '17'
 
       - name: Setup Node
@@ -24,7 +31,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install deps (apk-hazir)
+      - name: Install JS deps (apk-hazir)
         working-directory: apk-hazir
         run: |
           set -e
@@ -34,53 +41,54 @@ jobs:
             npm install
           fi
 
-      - name: Ensure google-services.json
+      - name: Ensure google-services.json is in android/app
         run: |
           set -e
-          mkdir -p apk-hazir/android/app
-
-          # If you already committed it here, keep it.
+          # Accept already-committed android/app/google-services.json
           if [ -f apk-hazir/android/app/google-services.json ]; then
-            echo "OK: apk-hazir/android/app/google-services.json mevcut"
+            echo "OK: apk-hazir/android/app/google-services.json exists"
             exit 0
           fi
-
-          # Otherwise copy from these accepted locations.
+          # Otherwise copy from known locations
           if [ -f apk-hazir/google-services.json ]; then
-            cp apk-hazir/google-services.json apk-hazir/android/app/google-services.json
-            echo "OK: apk-hazir/google-services.json -> apk-hazir/android/app/google-services.json"
+            mkdir -p apk-hazir/android/app
+            cp -f apk-hazir/google-services.json apk-hazir/android/app/google-services.json
+            echo "Copied: apk-hazir/google-services.json -> apk-hazir/android/app/google-services.json"
             exit 0
           fi
-
           if [ -f google-services.json ]; then
-            cp google-services.json apk-hazir/android/app/google-services.json
-            echo "OK: google-services.json -> apk-hazir/android/app/google-services.json"
+            mkdir -p apk-hazir/android/app
+            cp -f google-services.json apk-hazir/android/app/google-services.json
+            echo "Copied: google-services.json -> apk-hazir/android/app/google-services.json"
             exit 0
           fi
-
-          echo "ERROR: google-services.json bulunamadi. Su 3 yoldan birine koy:"
-          echo "  - apk-hazir/android/app/google-services.json"
-          echo "  - apk-hazir/google-services.json"
-          echo "  - google-services.json"
+          echo "ERROR: google-services.json bulunamadi (apk-hazir/android/app/ veya apk-hazir/ veya kok dizinde olmali)" >&2
           exit 1
 
-      - name: Capacitor sync/add (android)
+      - name: Add/Sync Android platform
         working-directory: apk-hazir
         run: |
           set -e
           if [ -d android ]; then
+            echo "Android exists -> cap sync"
             npx cap sync android
           else
+            echo "Android missing -> cap add + sync"
             npx cap add android
             npx cap sync android
           fi
 
-      - name: Build APK
-  working-directory: apk-hazir/android
-  run: |
-    set -e
-    chmod +x gradlew
-    ./gradlew --no-daemon assembleDebug
+      - name: Build APK (debug)
+        working-directory: apk-hazir/android
+        run: |
+          set -e
+          ls -la
+          if [ ! -f gradlew ]; then
+            echo "ERROR: gradlew not found in apk-hazir/android" >&2
+            exit 1
+          fi
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
