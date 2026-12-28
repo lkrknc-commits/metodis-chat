@@ -1,15 +1,14 @@
-name: build-apk
+name: Build Android APK
 
 on:
   workflow_dispatch:
   push:
+    branches: [ main ]
     paths:
       - '.github/workflows/build-apk.yml'
       - 'apk-hazir/**'
+      - 'www/**'
       - 'google-services.json'
-      - '**/*.html'
-      - '**/*.js'
-      - '**/*.css'
 
 jobs:
   build:
@@ -18,10 +17,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v5
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
 
       - name: Setup Node
@@ -29,72 +28,66 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install npm deps
+      - name: Install npm deps (apk-hazir)
         working-directory: apk-hazir
         run: |
+          set -e
           if [ -f package-lock.json ]; then
             npm ci
           else
             npm install
           fi
 
-      - name: Ensure Android platform (idempotent)
+      - name: Ensure Android platform exists (do not re-add if present)
         working-directory: apk-hazir
         run: |
-          # android klasoru repoda varsa: tekrar "cap add" yapma (hata verir)
+          set -e
           if [ -d android ]; then
-            echo "android exists -> npx cap sync android"
             npx cap sync android
           else
-            echo "android missing -> npx cap add android"
             npx cap add android
             npx cap sync android
           fi
 
-      - name: Place google-services.json (Firebase)
+      - name: Ensure google-services.json is in android/app
         run: |
           set -e
-          SRC=""
-          if [ -f "apk-hazir/google-services.json" ]; then
-            SRC="apk-hazir/google-services.json"
-          elif [ -f "google-services.json" ]; then
-            SRC="google-services.json"
-          else
-            echo "ERROR: google-services.json bulunamadi (apk-hazir/ veya kok dizinde olmali)" >&2
-            exit 1
+          # 1) If you already placed it here, keep it.
+          if [ -f "apk-hazir/android/app/google-services.json" ]; then
+            echo "OK: google-services.json already present at apk-hazir/android/app/google-services.json"
+            exit 0
           fi
-          mkdir -p apk-hazir/android/app
-          cp -f "$SRC" apk-hazir/android/app/google-services.json
-          echo "OK: copied $SRC -> apk-hazir/android/app/google-services.json"
-          ls -l apk-hazir/android/app/google-services.json
 
-      - name: Build APK (release then debug fallback)
+          # 2) Otherwise accept it from these two source locations:
+          if [ -f "apk-hazir/google-services.json" ]; then
+            mkdir -p apk-hazir/android/app
+            cp -f apk-hazir/google-services.json apk-hazir/android/app/google-services.json
+            echo "OK: copied apk-hazir/google-services.json -> apk-hazir/android/app/google-services.json"
+            exit 0
+          fi
+
+          if [ -f "google-services.json" ]; then
+            mkdir -p apk-hazir/android/app
+            cp -f google-services.json apk-hazir/android/app/google-services.json
+            echo "OK: copied google-services.json -> apk-hazir/android/app/google-services.json"
+            exit 0
+          fi
+
+          echo "ERROR: google-services.json not found. Put it in ONE of these paths:"
+          echo "  - apk-hazir/android/app/google-services.json"
+          echo "  - apk-hazir/google-services.json"
+          echo "  - google-services.json (repo root)"
+          exit 1
+
+      - name: Build Debug APK
         working-directory: apk-hazir/android
         run: |
           set -e
           chmod +x ./gradlew
-          # Release dene; signing yoksa bazen fail edebilir -> debug'a dus
-          (./gradlew :app:assembleRelease --stacktrace) || (./gradlew :app:assembleDebug --stacktrace)
-
-      - name: Collect APK
-        run: |
-          set -e
-          APK=""
-          APK=$(ls -1 apk-hazir/android/app/build/outputs/apk/release/*.apk 2>/dev/null | head -n 1 || true)
-          if [ -z "$APK" ]; then
-            APK=$(ls -1 apk-hazir/android/app/build/outputs/apk/debug/*.apk 2>/dev/null | head -n 1 || true)
-          fi
-          if [ -z "$APK" ]; then
-            echo "ERROR: APK bulunamadi" >&2
-            find apk-hazir/android/app/build/outputs/apk -maxdepth 3 -type f -name '*.apk' -print || true
-            exit 1
-          fi
-          cp -f "$APK" app.apk
-          echo "APK_PATH=$APK" >> $GITHUB_ENV
-          ls -l app.apk
+          ./gradlew assembleDebug
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-apk
-          path: app.apk
+          name: app-debug-apk
+          path: apk-hazir/android/app/build/outputs/apk/debug/*.apk
