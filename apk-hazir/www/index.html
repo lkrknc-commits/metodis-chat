@@ -1,3 +1,12 @@
+
+<script>
+(function(){
+  try {
+    window.__IS_CAPACITOR_APP__ = !!(window.Capacitor);
+    if (!window.__IS_CAPACITOR_APP__ && window.Capacitor && typeof window.Capacitor.getPlatform === 'function') window.__IS_CAPACITOR_APP__ = true;
+  } catch(e) { window.__IS_CAPACITOR_APP__ = false; }
+})();
+</script>
 <!DOCTYPE html>
 <html lang="tr" data-theme="dark">
 <head>
