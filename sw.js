@@ -1,83 +1,93 @@
-/* Metodis Chat Service Worker (network-first HTML, more reliable updates)
-   Cache: metodis-sw-v3
+/* Metodis Chat Service Worker (stable)
+   - HTML navigations: network-first (no-store), fallback to cache
+   - Static assets: cache-first
+   - Supports SKIP_WAITING message
 */
 
-const CACHE_NAME = 'metodis-sw-v3';
+const VERSION = 'metodis-sw-v4';
+const STATIC_CACHE = VERSION;
 
-self.addEventListener('message', (e) => {
-  if (e && e.data === 'SKIP_WAITING') self.skipWaiting();
-});
+const CORE_ASSETS = [
+  './',
+  './index.html',
+  './style.css',
+  './app.js',
+  './qr_login.js',
+  './cloud.js',
+  './config.js',
+  './manifest.json'
+];
 
-self.addEventListener('install', (e) => {
-  // Activate ASAP; app shell is handled by runtime caching below
-  self.skipWaiting();
-});
-
-self.addEventListener('activate', (e) => {
-  e.waitUntil((async () => {
-    try {
-      const keys = await caches.keys();
-      await Promise.all(keys.map(k => (k !== CACHE_NAME ? caches.delete(k) : null)));
-    } catch(e) {}
-    try { await self.clients.claim(); } catch(e) {}
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => {
+    self.skipWaiting();
+    const cache = await caches.open(STATIC_CACHE);
+    // Don't fail install if some files are missing in a given build
+    await Promise.allSettled(CORE_ASSETS.map((u) => cache.add(u)));
   })());
 });
 
-function isHTMLRequest(req) {
-  try {
-    if (req.mode === 'navigate') return true;
-    const a = req.headers.get('accept') || '';
-    return a.indexOf('text/html') !== -1;
-  } catch(e) {
-    return false;
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.map((k) => (k === STATIC_CACHE ? null : caches.delete(k))));
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('message', (event) => {
+  const d = event.data || {};
+  if (d && d.type === 'SKIP_WAITING') {
+    try { self.skipWaiting(); } catch (e) {}
   }
+});
+
+function isNavigationRequest(req) {
+  return req.mode === 'navigate' || (req.method === 'GET' && req.headers.get('accept') && req.headers.get('accept').includes('text/html'));
 }
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (!req) return;
-
   const url = new URL(req.url);
-  // Only handle same-origin requests
+
+  // Only handle same-origin
   if (url.origin !== self.location.origin) return;
 
-  // Always fetch latest service worker script
-  try {
-    if (url.pathname.endsWith('/sw.js')) {
-      event.respondWith(fetch(req, { cache: 'no-store' }));
-      return;
-    }
-  } catch(e) {}
-
-// Network-first for HTML/navigation
-  if (isHTMLRequest(req)) {
+  // Network-first for HTML
+  if (isNavigationRequest(req)) {
     event.respondWith((async () => {
       try {
         const fresh = await fetch(req, { cache: 'no-store' });
-        const cache = await caches.open(CACHE_NAME);
-        try { cache.put(req, fresh.clone()); } catch(e) {}
+        const cache = await caches.open(STATIC_CACHE);
+        cache.put(req, fresh.clone());
         return fresh;
-      } catch(e) {
+      } catch (e) {
         const cached = await caches.match(req);
-        return cached || caches.match('./index.html');
+        if (cached) return cached;
+        // fallback to cached index
+        const idx = await caches.match('./index.html');
+        return idx || Response.error();
       }
     })());
     return;
   }
 
-  // Cache-first for assets with background update
-  event.respondWith((async () => {
-    const cached = await caches.match(req);
-    const fetchPromise = fetch(req).then(async (res) => {
+  // Cache-first for static assets
+  if (req.method === 'GET') {
+    event.respondWith((async () => {
+      const cached = await caches.match(req);
+      if (cached) return cached;
       try {
-        if (res && res.ok && res.type === 'basic') {
-          const cache = await caches.open(CACHE_NAME);
-          cache.put(req, res.clone());
+        const fresh = await fetch(req);
+        // only cache successful basic responses
+        if (fresh && fresh.status === 200 && (fresh.type === 'basic' || fresh.type === 'default')) {
+          const cache = await caches.open(STATIC_CACHE);
+          cache.put(req, fresh.clone());
         }
-      } catch(e) {}
-      return res;
-    }).catch(() => null);
-
-    return cached || (await fetchPromise) || cached;
-  })());
+        return fresh;
+      } catch (e) {
+        return cached || Response.error();
+      }
+    })());
+  }
 });

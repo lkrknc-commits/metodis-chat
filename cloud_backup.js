@@ -21,6 +21,118 @@
     var base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
     return crypto.subtle.deriveKey({ name: "PBKDF2", salt: salt, iterations: iters || 600000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
   }
+
+  // === P2PB2: Recovery Key destekli zarf (DEK/KEK) ===
+  // Not: P2PB1 geri uyumluluk için korunur.
+  async function deriveKeyBytes(pw, salt, iters) {
+    var base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw||""), "PBKDF2", false, ["deriveBits"]);
+    var bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: salt, iterations: iters || 600000, hash: "SHA-256" }, base, 256);
+    return new Uint8Array(bits);
+  }
+  async function importAesGcmKey(rawBytes) {
+    return crypto.subtle.importKey("raw", rawBytes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  }
+  async function aesGcmEncryptRaw(key, plainBytes, aadBytes) {
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    var ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv, additionalData: aadBytes || undefined }, key, plainBytes);
+    return { iv: iv, ct: new Uint8Array(ct) };
+  }
+  async function aesGcmDecryptRaw(key, iv, ctBytes, aadBytes) {
+    var pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv, additionalData: aadBytes || undefined }, key, ctBytes);
+    return new Uint8Array(pt);
+  }
+  function u32be(n){ return new Uint8Array([ (n>>>24)&255, (n>>>16)&255, (n>>>8)&255, n&255 ]); }
+  function rdU32be(b,o){ return ((b[o]<<24)>>>0) + (b[o+1]<<16) + (b[o+2]<<8) + b[o+3]; }
+
+  // P2PB2 format: 
+  // 'P2PB2'(5) | ver(1) | flags(1) | itPw(4) | saltPw(16) | itRk(4) | saltRk(16) |
+  // wivPw(12) | wctPw(48) | wivRk(12) | wctRk(48) | dataIv(12) | dataCt(...)
+  // DEK is 32 bytes. Wrap ciphertext is always 48 bytes (32 + 16 tag).
+
+  async function encryptBytes2(pw, rk, plainBytes, itPw, itRk) {
+    var itersPw = itPw || 600000;
+    var itersRk = itRk || 600000;
+    var saltPw = crypto.getRandomValues(new Uint8Array(16));
+    var saltRk = crypto.getRandomValues(new Uint8Array(16));
+
+    var dek = crypto.getRandomValues(new Uint8Array(32));
+    var kekPw = await importAesGcmKey(await deriveKeyBytes(pw||"", saltPw, itersPw));
+    var kekRk = await importAesGcmKey(await deriveKeyBytes(rk||"", saltRk, itersRk));
+
+    var aadPw = new TextEncoder().encode('wrap:pw');
+    var aadRk = new TextEncoder().encode('wrap:rk');
+    var w1 = await aesGcmEncryptRaw(kekPw, dek, aadPw);
+    var w2 = await aesGcmEncryptRaw(kekRk, dek, aadRk);
+
+    var dataKey = await importAesGcmKey(dek);
+    var comp = await deflate(plainBytes);
+    var aadData = new TextEncoder().encode('data');
+    var d = await aesGcmEncryptRaw(dataKey, comp.d, aadData);
+
+    var head = [];
+    head.push(new TextEncoder().encode('P2PB2'));
+    head.push(new Uint8Array([1, comp.f ? 1 : 0]));
+    head.push(u32be(itersPw));
+    head.push(saltPw);
+    head.push(u32be(itersRk));
+    head.push(saltRk);
+    head.push(w1.iv);
+    head.push(w1.ct);
+    head.push(w2.iv);
+    head.push(w2.ct);
+    head.push(d.iv);
+    head.push(d.ct);
+
+    var total = head.reduce(function(a,b){return a + b.length;}, 0);
+    var out = new Uint8Array(total);
+    var off = 0;
+    for (var i=0;i<head.length;i++){ out.set(head[i], off); off += head[i].length; }
+    return out;
+  }
+
+  async function decryptBytes2WithPw(pw, encBytes) {
+    return decryptBytes2(pw, null, encBytes);
+  }
+  async function decryptBytes2WithRk(rk, encBytes) {
+    return decryptBytes2(null, rk, encBytes);
+  }
+  async function decryptBytes2(pw, rk, encBytes) {
+    if (!(encBytes && encBytes.length > 5+1+1+4+16+4+16+12+48+12+48+12)) throw new Error('FORMAT');
+    var off=0;
+    var magic = new TextDecoder().decode(encBytes.slice(0,5));
+    if (magic !== 'P2PB2') throw new Error('FORMAT');
+    off=5;
+    var ver = encBytes[off++];
+    var flags = encBytes[off++];
+    var f = flags & 1;
+    var itPw = rdU32be(encBytes, off); off+=4;
+    var saltPw = encBytes.slice(off, off+16); off+=16;
+    var itRk = rdU32be(encBytes, off); off+=4;
+    var saltRk = encBytes.slice(off, off+16); off+=16;
+    var wivPw = encBytes.slice(off, off+12); off+=12;
+    var wctPw = encBytes.slice(off, off+48); off+=48;
+    var wivRk = encBytes.slice(off, off+12); off+=12;
+    var wctRk = encBytes.slice(off, off+48); off+=48;
+    var dataIv = encBytes.slice(off, off+12); off+=12;
+    var dataCt = encBytes.slice(off);
+
+    var dek=null;
+    if (pw != null) {
+      var kekPw = await importAesGcmKey(await deriveKeyBytes(pw||"", saltPw, itPw));
+      try { dek = await aesGcmDecryptRaw(kekPw, wivPw, wctPw, new TextEncoder().encode('wrap:pw')); } catch(e) { dek=null; }
+    }
+    if (!dek && rk != null) {
+      var kekRk = await importAesGcmKey(await deriveKeyBytes(rk||"", saltRk, itRk));
+      dek = await aesGcmDecryptRaw(kekRk, wivRk, wctRk, new TextEncoder().encode('wrap:rk'));
+    }
+    if (!dek) throw new Error('BAD_PASSWORD');
+
+    var dataKey = await importAesGcmKey(dek);
+    var raw = await aesGcmDecryptRaw(dataKey, dataIv, dataCt, new TextEncoder().encode('data'));
+    raw = await inflate(raw, f);
+    return raw;
+  }
+
   async function deflate(u) { if (!("CompressionStream" in window)) return { f: 0, d: u }; try { var cs = new CompressionStream("deflate-raw"); var w = cs.writable.getWriter(); w.write(u); w.close(); var ab = await new Response(cs.readable).arrayBuffer(); return { f: 1, d: new Uint8Array(ab) }; } catch (e) { return { f: 0, d: u }; } }
   async function inflate(u, f) { if (!f) return u; try { var ds = new DecompressionStream("deflate-raw"); var w = ds.writable.getWriter(); w.write(u); w.close(); var ab = await new Response(ds.readable).arrayBuffer(); return new Uint8Array(ab); } catch (e) { throw new Error("DEFLATE"); } }
 
@@ -302,6 +414,37 @@
     return snap;
   }
 
+  async function doRestorePw(pw) {
+    var enc = await fetchBackupBytes();
+    var raw;
+    try {
+      // P2PB2?
+      if (enc && enc.length > 5 && new TextDecoder().decode(enc.slice(0,5)) === 'P2PB2') {
+        raw = await decryptBytes2WithPw(pw||' ', enc);
+      } else {
+        raw = await decryptBytes(pw||'', enc);
+      }
+    } catch (e) { throw new Error(e.message === 'BAD_PASSWORD' || e.message === 'FORMAT' ? 'BAD_PASSWORD' : e.message); }
+    var js = new TextDecoder().decode(raw);
+    var snap; try { snap = JSON.parse(js); } catch (e) { throw new Error('BAD_DATA'); }
+    return snap;
+  }
+
+  async function doRestoreRk(rk) {
+    var enc = await fetchBackupBytes();
+    var raw;
+    try {
+      if (enc && enc.length > 5 && new TextDecoder().decode(enc.slice(0,5)) === 'P2PB2') {
+        raw = await decryptBytes2WithRk(rk||'', enc);
+      } else {
+        throw new Error('FORMAT');
+      }
+    } catch (e) { throw new Error(e.message === 'BAD_PASSWORD' || e.message === 'FORMAT' ? 'BAD_PASSWORD' : e.message); }
+    var js = new TextDecoder().decode(raw);
+    var snap; try { snap = JSON.parse(js); } catch (e) { throw new Error('BAD_DATA'); }
+    return snap;
+  }
+
   var BUSY = false;
   async function runPeriodic(force) {
     if (BUSY) return; var cfg = await kvGet("cfg"); if (!cfg || !cfg.enabled) return;
@@ -469,49 +612,41 @@
     showMode("fp"); pwErr("");
   }
   async function fpSend() {
-    var id = await ensureIdentity(); if (!id) return;
-    pwErr("Kod gönderiliyor...");
+    // Recovery Key akisi: e-posta OTP yok. APK'da kayitli anahtari otomatik getirir.
+    pwErr("Recovery anahtarı aranıyor...");
     try {
-      var c = window.P2PCloud.client();
-      var r = await c.auth.signInWithOtp({ email: id.mail, options: { shouldCreateUser: false } });
-      if (r && r.error) throw r.error;
-      pwErr("6 haneli kod e-postanıza gönderildi.");
-      var s2 = el("cbFpStep2"); if (s2) s2.style.display = "";
-    } catch (e) { pwErr("Kod gönderilemedi: " + String((e && e.message) || e)); }
+      var v = null;
+      if (window.NativeBridge && NativeBridge.secureGet) v = await NativeBridge.secureGet('p2p_backup_rk');
+      if (v) { var ce = el('cbFpCode'); if (ce) ce.value = v; pwErr('Recovery anahtarı bulundu. Yeni şifre belirleyin.'); }
+      else { pwErr('Recovery anahtarı yok. Eğer kaydetmediyseniz, daha önce size verilen anahtarı buraya yapıştırın.'); }
+      var s2 = el('cbFpStep2'); if (s2) s2.style.display = '';
+      var s3 = el('cbFpStep3'); if (s3) s3.style.display = '';
+    } catch (e) {
+      pwErr('Recovery anahtarı alınamadı. Anahtarı elle girin.');
+      var s2 = el('cbFpStep2'); if (s2) s2.style.display = '';
+      var s3 = el('cbFpStep3'); if (s3) s3.style.display = '';
+    }
   }
   async function fpVerify() {
-    var id = await ensureIdentity(); if (!id) return;
-    var code = ((el("cbFpCode") && el("cbFpCode").value) || "").replace(/\D/g, "");
-    if (code.length !== 6) { pwErr("6 haneli kodu girin."); return; }
-    try {
-      var c = window.P2PCloud.client();
-      var r = await c.auth.verifyOtp({ email: id.mail, token: code, type: "email" });
-      if (r && r.error) throw r.error;
-      pwErr("Doğrulandı. Yeni bulut şifresini belirleyin.");
-      var s3 = el("cbFpStep3"); if (s3) s3.style.display = "";
-    } catch (e) { pwErr("Kod hatalı veya süresi dolmuş."); }
+    // OTP dogrulama kaldirildi (Recovery Key kullanilir).
+    return;
   }
   async function fpSave() {
-    var p1 = (el("cbFpPw1") && el("cbFpPw1").value) || "", p2 = (el("cbFpPw2") && el("cbFpPw2").value) || "";
-    if (!p1 || p1.length < 8) { pwErr("Şifre en az 8 karakter olmalı."); return; }
-    if (p1 !== p2) { pwErr("Şifreler eşleşmiyor."); return; }
-    var oldParts = [];
-    try { var mr = await wreq("GET", "/backup/manifest"); if (mr) { var man = await mr.json(); oldParts = (man.parts || []).map(function (x) { return x.name; }); } } catch (e) {}
-    pwErr("Yeni şifre kaydediliyor...");
-    var salt = crypto.getRandomValues(new Uint8Array(16));
-    var key = await deriveKey(p1, salt, 600000);
-    await kvSet("key", key); await kvSet("keySalt", { salt: b64(salt), iters: 600000 });
-    await kvSet("cfg", { enabled: true, period: "daily", lastAt: 0, parts: {}, lastHash: "" });
-    await uploadWithKey();
     try {
-      var cfg = (await kvGet("cfg")) || {}, pm = cfg.parts || {};
-      for (var i = 0; i < oldParts.length; i++) {
-        if (oldParts[i] === REHBER_PART) continue;
-        if (!pm[oldParts[i]]) { try { await wreq("DELETE", "/backup/part?name=" + oldParts[i]); } catch (e2) {} }
-      }
-    } catch (e3) {}
-    pwErr("Yeni şifre kaydedildi. Eski yedek silindi, yeni yedek oluşturuldu.");
-    showMode("ready");
+      var rk = ((el('cbFpCode') && el('cbFpCode').value) || '').trim();
+      if (!rk || rk.length < 12) { pwErr('Recovery anahtarı boş veya çok kısa.'); return; }
+      var p1 = ((el('cbFpPw1') && el('cbFpPw1').value) || '');
+      var p2 = ((el('cbFpPw2') && el('cbFpPw2').value) || '');
+      // Yeni şifreyi ayarla
+      var key = await makeKey(p1, p2); if (!key) return;
+      await kvSet('rk', { rk: rk, savedAt: Date.now() });
+      // APK'da istenirse güvenli alana da yaz
+      if (window.NativeBridge && NativeBridge.secureSet) { try { await NativeBridge.secureSet('p2p_backup_rk', rk); } catch(e) {} }
+      pwErr('Şifre güncellendi. Buluta yüklenecek...');
+      await uploadWithKey();
+    } catch (e) {
+      pwErr('Hata: ' + String((e && e.message) || e));
+    }
   }
   async function refreshModal() {
     fillIdentity();
@@ -531,8 +666,6 @@
   }
 
   function addIcon() {
-    try { if (window.__P2P_QR_ONLY__ && document.documentElement && document.documentElement.classList.contains("p2p-qr-only")) return; } catch(e) {}
-
     if (document.getElementById("cloudBackupBtn")) return;
     var host = document.querySelector(".side-head .side-actions") || document.querySelector(".side-head");
     if (!host) return;
@@ -554,8 +687,6 @@
 
   /* Bulut hesabi zorunlu: giris var, telefon+e-posta var, cihazda anahtar yok -> pencereyi kendiliginden ac */
   async function autoPrompt() {
-    try { if (window.__P2P_QR_ONLY__ && document.documentElement && document.documentElement.classList.contains("p2p-qr-only")) return; } catch(e) {}
-
     try {
       if (sessionStorage.getItem("p2p_cloud_autoprompt") === "1") return;
       var tk = await jwt(); if (!tk) return;

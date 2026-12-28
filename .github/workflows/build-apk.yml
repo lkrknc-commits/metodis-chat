@@ -1074,6 +1074,79 @@ jobs:
         run: |
           python3 - <<'PY'
           import pathlib, re
+      - name: Inject SecureStorePlugin (Android Keystore)
+        run: |
+          set -e
+          PKG_DIR=apk-hazir/android/app/src/main/java/com/metodis/chat
+          mkdir -p $PKG_DIR
+          cat > $PKG_DIR/SecureStorePlugin.java <<'EOF'
+          package com.metodis.chat;
+
+          import android.content.Context;
+          import androidx.annotation.NonNull;
+          import androidx.security.crypto.EncryptedSharedPreferences;
+          import androidx.security.crypto.MasterKey;
+
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+
+          @CapacitorPlugin(name = "SecureStore")
+          public class SecureStorePlugin extends Plugin {
+
+            private EncryptedSharedPreferences prefs() throws Exception {
+              Context ctx = getContext();
+              MasterKey key = new MasterKey.Builder(ctx)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build();
+              return (EncryptedSharedPreferences) EncryptedSharedPreferences.create(
+                ctx,
+                "p2p_secure_store",
+                key,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+              );
+            }
+
+            @PluginMethod
+            public void get(PluginCall call) {
+              try {
+                String k = call.getString("key", "");
+                String v = prefs().getString(k, null);
+                JSObject ret = new JSObject();
+                ret.put("value", v);
+                call.resolve(ret);
+              } catch (Exception e) {
+                call.reject(e.getMessage());
+              }
+            }
+
+            @PluginMethod
+            public void set(PluginCall call) {
+              try {
+                String k = call.getString("key", "");
+                String v = call.getString("value", "");
+                prefs().edit().putString(k, v).apply();
+                call.resolve();
+              } catch (Exception e) {
+                call.reject(e.getMessage());
+              }
+            }
+
+            @PluginMethod
+            public void remove(PluginCall call) {
+              try {
+                String k = call.getString("key", "");
+                prefs().edit().remove(k).apply();
+                call.resolve();
+              } catch (Exception e) {
+                call.reject(e.getMessage());
+              }
+            }
+          }
+          EOF
           src = pathlib.Path("plugins/android/SpeechCaptionsPlugin.java")
           dst_dir = pathlib.Path("apk-hazir/android/app/src/main/java/com/metodis/chat")
           dst_dir.mkdir(parents=True, exist_ok=True)
@@ -1083,11 +1156,13 @@ jobs:
           if ma.exists():
               x = ma.read_text(encoding="utf-8")
               if "SpeechCaptionsPlugin" not in x:
-                  x = x.replace("super.onCreate(savedInstanceState);", "registerPlugin(SpeechCaptionsPlugin.class);\n        super.onCreate(savedInstanceState);", 1)
+                  x = x.replace("super.onCreate(savedInstanceState);", "registerPlugin(SpeechCaptionsPlugin.class);
+        registerPlugin(SecureStorePlugin.class);\n        super.onCreate(savedInstanceState);", 1)
                   ma.write_text(x, encoding="utf-8")
               print("MainActivity:", "OK" if "SpeechCaptionsPlugin" in ma.read_text(encoding="utf-8") else "EKSIK")
           else:
-              ma.write_text("package com.metodis.chat;\n\nimport android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;\n\npublic class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(SpeechCaptionsPlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n}\n", encoding="utf-8")
+              ma.write_text("package com.metodis.chat;\n\nimport android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;\n\npublic class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(SpeechCaptionsPlugin.class);
+        registerPlugin(SecureStorePlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n}\n", encoding="utf-8")
               print("MainActivity olusturuldu")
           print("SpeechCaptionsPlugin.java yazildi")
           PY
@@ -1105,14 +1180,21 @@ jobs:
           if ma.exists():
               x = ma.read_text(encoding="utf-8")
               if "DownloaderPlugin" not in x:
-                  if "registerPlugin(SpeechCaptionsPlugin.class);" in x:
-                      x = x.replace("registerPlugin(SpeechCaptionsPlugin.class);", "registerPlugin(SpeechCaptionsPlugin.class);\n        registerPlugin(DownloaderPlugin.class);", 1)
+                  if "registerPlugin(SpeechCaptionsPlugin.class);
+        registerPlugin(SecureStorePlugin.class);" in x:
+                      x = x.replace("registerPlugin(SpeechCaptionsPlugin.class);
+        registerPlugin(SecureStorePlugin.class);", "registerPlugin(SpeechCaptionsPlugin.class);
+        registerPlugin(SecureStorePlugin.class);\n        registerPlugin(DownloaderPlugin.class);
+        registerPlugin(SecureStorePlugin.class);", 1)
                   elif "registerPlugin(PhoneIdentityPlugin.class);" in x:
-                      x = x.replace("registerPlugin(PhoneIdentityPlugin.class);", "registerPlugin(PhoneIdentityPlugin.class);\n        registerPlugin(DownloaderPlugin.class);", 1)
+                      x = x.replace("registerPlugin(PhoneIdentityPlugin.class);", "registerPlugin(PhoneIdentityPlugin.class);\n        registerPlugin(DownloaderPlugin.class);
+        registerPlugin(SecureStorePlugin.class);", 1)
                   elif "registerPlugin(AppUpdaterPlugin.class);" in x:
-                      x = x.replace("registerPlugin(AppUpdaterPlugin.class);", "registerPlugin(AppUpdaterPlugin.class);\n        registerPlugin(DownloaderPlugin.class);", 1)
+                      x = x.replace("registerPlugin(AppUpdaterPlugin.class);", "registerPlugin(AppUpdaterPlugin.class);\n        registerPlugin(DownloaderPlugin.class);
+        registerPlugin(SecureStorePlugin.class);", 1)
                   else:
-                      x = x.replace("super.onCreate(savedInstanceState);", "registerPlugin(DownloaderPlugin.class);\n        super.onCreate(savedInstanceState);", 1)
+                      x = x.replace("super.onCreate(savedInstanceState);", "registerPlugin(DownloaderPlugin.class);
+        registerPlugin(SecureStorePlugin.class);\n        super.onCreate(savedInstanceState);", 1)
                   ma.write_text(x, encoding="utf-8")
           mp = pathlib.Path("apk-hazir/android/app/src/main/AndroidManifest.xml")
           m = mp.read_text(encoding="utf-8")
@@ -1180,8 +1262,11 @@ jobs:
           if ma.exists():
               x = ma.read_text(encoding="utf-8")
               if "DeepLinkPlugin" not in x:
-                  if "registerPlugin(SpeechCaptionsPlugin.class);" in x:
-                      x = x.replace("registerPlugin(SpeechCaptionsPlugin.class);", "registerPlugin(SpeechCaptionsPlugin.class);\n        registerPlugin(DeepLinkPlugin.class);", 1)
+                  if "registerPlugin(SpeechCaptionsPlugin.class);
+        registerPlugin(SecureStorePlugin.class);" in x:
+                      x = x.replace("registerPlugin(SpeechCaptionsPlugin.class);
+        registerPlugin(SecureStorePlugin.class);", "registerPlugin(SpeechCaptionsPlugin.class);
+        registerPlugin(SecureStorePlugin.class);\n        registerPlugin(DeepLinkPlugin.class);", 1)
                   else:
                       x = x.replace("super.onCreate(savedInstanceState);", "registerPlugin(DeepLinkPlugin.class);\n        super.onCreate(savedInstanceState);", 1)
                   ma.write_text(x, encoding="utf-8")

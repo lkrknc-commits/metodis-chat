@@ -61,4 +61,39 @@
   }
 
   window.P2PNative = { isNative, has, readContacts, initPush, localNotify, setBadge };
+
+
+  // SecureStore (APK only): Android Keystore / iOS Keychain via custom Capacitor plugin
+  // Web/PWA: plugin yoksa null döner, recovery key kullanıcının elle girmesi gerekir.
+  window.NativeBridge = window.NativeBridge || {};
+  window.NativeBridge.secureGet = async function(key){
+    try {
+      var C = window.Capacitor;
+      var P = C && C.Plugins;
+      var S = P && (P.SecureStore || P.SecureStorePlugin);
+      if (!S || !S.get) return null;
+      var r = await S.get({ key: String(key||'') });
+      return (r && (r.value||r.val)) || null;
+    } catch(e){ return null; }
+  };
+  window.NativeBridge.secureSet = async function(key, value){
+    try {
+      var C = window.Capacitor;
+      var P = C && C.Plugins;
+      var S = P && (P.SecureStore || P.SecureStorePlugin);
+      if (!S || !S.set) return false;
+      await S.set({ key: String(key||''), value: String(value||'') });
+      return true;
+    } catch(e){ return false; }
+  };
+  window.NativeBridge.secureRemove = async function(key){
+    try {
+      var C = window.Capacitor;
+      var P = C && C.Plugins;
+      var S = P && (P.SecureStore || P.SecureStorePlugin);
+      if (!S || !S.remove) return false;
+      await S.remove({ key: String(key||'') });
+      return true;
+    } catch(e){ return false; }
+  };
 })();

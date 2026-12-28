@@ -90,26 +90,26 @@ html body .sidebar.tab-communities .side-head > #myQrBtn { display: none !import
 </head>
 <body data-theme="dark">
 <script>
-// Desktop QR-only gate (pc: sadece QR ile giris)
+/* Desktop QR-only gate (t90)
+   Hedef: https://.../metodis-chat/ bilgisayarda acilinca login/kayit degil, QR ile giris ciksin.
+   Admin override: login_modes.desktop_qr_only === false ise desktop login serbest. */
 (function(){
-  try{
+  try {
     var ua = navigator.userAgent || "";
-    var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+    var isMobile = /Android|iPhone|iPad|iPod/i.test(ua);
     var fine = false;
-    try{ fine = !!(window.matchMedia && matchMedia('(pointer:fine)').matches); }catch(e){}
-    var w = Math.max(window.innerWidth||0, (window.screen&&screen.width)||0);
-    var isDesk = !isMobile && (fine || w >= 620);
+    try { fine = !!(window.matchMedia && matchMedia('(pointer:fine)').matches); } catch(e) {}
+    var isDesk = !isMobile && (fine || (window.innerWidth >= 820));
     window.__P2P_IS_DESKTOP = !!isDesk;
-    window.__P2P_QR_ONLY__  = !!isDesk;
+    window.__P2P_QR_ONLY__ = !!isDesk; // default
     if (isDesk) document.documentElement.classList.add('p2p-qr-only');
-  }catch(e){}
+  } catch(e) {}
 })();
 </script>
 <style id="p2pQrOnlyCss">
 html.p2p-qr-only #langScreen,
 html.p2p-qr-only #onboardScreen,
-html.p2p-qr-only #authOverlay,
-html.p2p-qr-only .auth-overlay { display:none !important; }
+html.p2p-qr-only #authOverlay { display:none !important; }
 </style>
 
 <script>(function(){try{var K=["p2p_lang","p2pLang","lang","i18n_lang","metodis_lang","dil","p2p_lang_saved"],L=null,S=false,i,v;
@@ -266,7 +266,7 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
 </section>
 
 <!-- ============ MODAL: PROFİL & AYARLAR ============ -->
-<div class="modal hidden" id="profileModal">
+<div class="modal hidden" id="profileModal" data-lock="1">
   <div class="sheet glass wide">
     <header class="sheet-head">
       <h2>Profil &amp; Ayarlar</h2>
@@ -668,33 +668,33 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
 <div class="toasts" id="toasts"></div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="vendor/qrcode.min.js?v=1"></script>
-<script src="vendor/jsQR.min.js?v=1"></script>
-<script src="vendor/supabase.min.js?v=1"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
 <script src="cloud.js?v=t78-1"></script>
-<script src="benzersiz_kontrol.js?v=1"></script>
+<script src="benzersiz_kontrol.js?v=2"></script>
 <script src="native_bridge.js"></script>
 <script src="dil_ui.js?v=2"></script>
 <script src="i18n.js?v=ui-4"></script>
-<script src="open_in_app.js?v=blk-5"></script>
+<script src="open_in_app.js?v=t84-1"></script>
 <script src="complaints.js"></script>
   <script src="admin_chat.js?v=2"></script>
 <script src="install_icons.js?v=2"></script>
-  <script src="app.js?v=t79-1"></script>
+  <script src="app.js?t90-1"></script>
 <script src="features_6_7_10.js?v=status-ref-24"></script>
 <script src="invite.js?v=2"></script>
-<script src="phone_verify.js?v=t78-1"></script>
+<script src="phone_verify.js?v=t84-1"></script>
 <script src="qr_phone_fix.js?v=1"></script>
-<script src="qr_login.js?v=7"></script>
-<script>(function(){try{if(!window.__P2P_QR_ONLY__)document.write('<script src="auth_pair.js?v=t75-1"><\/script>');}catch(e){}})();</script>
+<script src="auth_pair.js?t90-1"></script>
+<script src="discover.js?v=2"></script>
 <script src="translate.js?calltr-21" data-call-captions></script>
 <script src="speechCaptions.js?v=1"></script>
 <script src="captions.js?v=17"></script>
 <script src="share_msg.js"></script>
 <script src="notify_logout.js?v=notif-1"></script>
 <script src="rec_desc.js"></script>
-  <script src="ui_extras.js?v=wg-2"></script>
+  <script src="ui_extras.js?v2"></script>
   <script src="status_row.js?v=7"></script>
   <script src="notif_test.js?v=2"></script>
   <script src="notif_real.js?v=notif-1"></script>
@@ -709,51 +709,86 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
   <script src="call_grp.js?v=20261224-v4"></script>
 <script src="call_ui_v3.js?v=5"></script>
   <script src="usage_guard.js?v=1"></script>
-<script src="profil_ui.js?v=t80-1"></script>
+<script src="profil_ui.js?v=26"></script>
   <script src="rehber_tab.js?v=11"></script>
 <style id="grpIconCss">.call-row .call-back[data-gdel],.comm-row .call-back[data-gdel]{background:transparent!important;border-color:transparent!important;box-shadow:none!important;border-radius:0!important}.call-row .call-back,.comm-row .call-back{box-shadow:none!important}.call-row .call-back:has(svg){background:transparent!important;border-color:transparent!important;border-radius:0!important}</style>
 <script src="backup.js?v=3"></script>
-<script src="cloud_backup.js?v=7"></script>
-<script>(function(){try{if(!window.__P2P_QR_ONLY__)document.write('<script src="onboarding.js?v=t46-1"><\/script>');}catch(e){}})();</script>
+<script src="cloud_backup.js?v2"></script>
+<script src="qr_login.js?v9"></script>
+<script src="onboarding.js?v=t87-1"></script>
 <script src="duyuru_popup.js?v=3"></script>
+<script>
+// Service Worker registration (stable updates; avoids reload loop)
+(function(){
+  try{
+    if(!('serviceWorker' in navigator)) return;
+    var KEY = 'p2p_sw_reloaded_v1';
+    var did = false;
+    try { did = sessionStorage.getItem(KEY) === '1'; } catch(e) {}
 
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function(reg){
+      try{
+        // If an update is already waiting, activate it
+        if(reg && reg.waiting) reg.waiting.postMessage('SKIP_WAITING');
+        reg.addEventListener('updatefound', function(){
+          try{
+            var nw = reg.installing;
+            if(!nw) return;
+            nw.addEventListener('statechange', function(){
+              try{
+                if(nw.state === 'installed' && navigator.serviceWorker.controller) {
+                  if(reg.waiting) reg.waiting.postMessage('SKIP_WAITING');
+                }
+              }catch(e){}
+            });
+          }catch(e){}
+        });
+      }catch(e){}
+    }).catch(function(){});
+
+    navigator.serviceWorker.addEventListener('controllerchange', function(){
+      try{
+        if(did) return;
+        did = true;
+        try { sessionStorage.setItem(KEY, '1'); } catch(e) {}
+        location.reload();
+      }catch(e){}
+    });
+  }catch(e){}
+})();
+</script>
 <script>
 (function(){
-  if (!('serviceWorker' in navigator)) return;
-
-  // Ensure sw.js is fetched fresh (avoid sticky cache on Android)
-  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
-    .then(async function(reg){
-      try { await reg.update(); } catch(e) {}
-
-      function kickWaiting(){
-        try {
-          if (reg.waiting) reg.waiting.postMessage('SKIP_WAITING');
-        } catch(e) {}
-      }
-
+  if(!('serviceWorker' in navigator)) return;
+  var RELOAD_KEY = 'p2p_sw_reloaded_v1';
+  function onceReload(){
+    try{
+      if (sessionStorage.getItem(RELOAD_KEY)) return;
+      sessionStorage.setItem(RELOAD_KEY,'1');
+    }catch(e){}
+    location.reload();
+  }
+  window.addEventListener('load', function(){
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function(reg){
+      // If there's a waiting worker, ask it to activate
+      if (reg.waiting) { try { reg.waiting.postMessage({type:'SKIP_WAITING'}); } catch(e){} }
       reg.addEventListener('updatefound', function(){
         var nw = reg.installing;
-        if (!nw) return;
+        if(!nw) return;
         nw.addEventListener('statechange', function(){
           if (nw.state === 'installed' && navigator.serviceWorker.controller) {
-            kickWaiting();
+            // new SW installed; activation may require skipWaiting + controllerchange
+            try { nw.postMessage({type:'SKIP_WAITING'}); } catch(e){}
           }
         });
       });
+    }).catch(function(){});
 
-      navigator.serviceWorker.addEventListener('controllerchange', function(){
-        // New SW activated -> reload once to pick new cached assets (avoid reload loop)
-        try {
-          if (window.__P2P_SW_RELOADED__) return;
-          window.__P2P_SW_RELOADED__ = true;
-        } catch(e) {}
-        try { location.reload(); } catch(e) {}
-      });
-
-      kickWaiting();
-    })
-    .catch(function(){});
+    navigator.serviceWorker.addEventListener('controllerchange', function(){
+      // prevent infinite reload loops
+      onceReload();
+    });
+  });
 })();
 </script>
 </body>
