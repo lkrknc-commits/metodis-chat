@@ -1,45 +1,82 @@
-const CACHE = "p2p-smart-chat-v29";
-const CORE = ["./", "./index.html", "./manifest.json", "./style.css", "./qr_login.js", "./vendor/qrcode.min.js", "./vendor/jsQR.min.js", "./vendor/supabase.min.js"];
+/* sw.js — network-first (HTML) + cache-first (assets)
+   Amaç: telefonda güncellemenin takılmasını ve cache çakışmasını azaltmak.
+   Not: Yeni sürümde cache name değişirse eski cache otomatik silinir. */
 
-self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
+const CACHE_NAME = 'p2p-smart-chat-v5';
+const ASSETS = [
+  "./",
+  "./index.html",
+  "./style.css",
+  "./app.js",
+  "./config.js",
+  "./qr_login.js",
+  "./sw.js"
+];
+
+self.addEventListener('message', (e) => {
+  if (e && e.data === 'SKIP_WAITING') self.skipWaiting();
 });
-self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(keys =>
-    Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => {
+    try {
+      const cache = await caches.open(CACHE_NAME);
+      await cache.addAll(ASSETS);
+    } catch (e) {
+      // offline / first load failures should not block install
+    }
+    self.skipWaiting();
+  })());
 });
-self.addEventListener("fetch", e => {
-  const req = e.request;
-  if (req.method !== "GET") return;
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    // eski cache'leri sil
+    const keys = await caches.keys();
+    await Promise.all(keys.map(k => (k !== CACHE_NAME ? caches.delete(k) : Promise.resolve())));
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (!req || req.method !== 'GET') return;
+
   const url = new URL(req.url);
-  if (url.origin !== location.origin) return;
+  if (url.origin !== self.location.origin) return;
 
-  /* Sayfa istekleri: once ag (yeni surum hemen gorunsun), ag yoksa onbellek */
-  if (req.mode === "navigate" || (req.headers.get("accept") || "").includes("text/html")) {
-    e.respondWith(
-      fetch(req).then(res => {
-        const cp = res.clone();
-        caches.open(CACHE).then(c => c.put(req, cp)).catch(() => {});
-        return res;
-      }).catch(() => caches.match(req).then(r => r || caches.match("./index.html")).then(r => r || fetch(req)))
-    );
+  const accept = req.headers.get('accept') || '';
+  const isHTML = (req.mode === 'navigate') || accept.includes('text/html');
+
+  if (isHTML) {
+    // HTML: network-first
+    event.respondWith((async () => {
+      try {
+        const fresh = await fetch(req, { cache: 'no-store' });
+        const cache = await caches.open(CACHE_NAME);
+        cache.put(req, fresh.clone());
+        return fresh;
+      } catch (e) {
+        const cached = await caches.match(req);
+        return cached || (await caches.match('./index.html')) || Response.error();
+      }
+    })());
     return;
   }
 
-  /* Diger dosyalar: once ag (guncel kod hemen gelsin), ag yoksa onbellek */
-  e.respondWith(
-    fetch(req).then(res => {
-      const cp = res.clone();
-      caches.open(CACHE).then(c => c.put(req, cp)).catch(() => {});
+  // Assets: cache-first + background refresh
+  event.respondWith((async () => {
+    const cached = await caches.match(req);
+    const fetchPromise = fetch(req).then(async (res) => {
+      try {
+        if (res && res.ok && (res.type === 'basic' || res.type === 'cors')) {
+          const cache = await caches.open(CACHE_NAME);
+          cache.put(req, res.clone());
+        }
+      } catch (e) {}
       return res;
-    }).catch(() => caches.match(req))
-  );
-});
+    }).catch(() => null);
 
-self.addEventListener("notificationclick", e => {
-  e.notification.close();
-  e.waitUntil(clients.matchAll({ type: "window" }).then(cs => {
-    for (const c of cs) { if ("focus" in c) return c.focus(); }
-    if (clients.openWindow) return clients.openWindow("./index.html");
-  }));
+    return cached || (await fetchPromise) || cached || Response.error();
+  })());
 });

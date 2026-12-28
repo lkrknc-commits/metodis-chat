@@ -718,11 +718,39 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
 <script src="duyuru_popup.js?v=3"></script>
 
 <script>
-if("serviceWorker" in navigator){
-  window.addEventListener("load", function(){
-    navigator.serviceWorker.register("sw.js").catch(function(){});
-  });
-}
+(function(){
+  if (!('serviceWorker' in navigator)) return;
+
+  // Ensure sw.js is fetched fresh (avoid sticky cache on Android)
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+    .then(async function(reg){
+      try { await reg.update(); } catch(e) {}
+
+      function kickWaiting(){
+        try {
+          if (reg.waiting) reg.waiting.postMessage('SKIP_WAITING');
+        } catch(e) {}
+      }
+
+      reg.addEventListener('updatefound', function(){
+        var nw = reg.installing;
+        if (!nw) return;
+        nw.addEventListener('statechange', function(){
+          if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+            kickWaiting();
+          }
+        });
+      });
+
+      navigator.serviceWorker.addEventListener('controllerchange', function(){
+        // New SW activated -> reload to pick new cached assets
+        try { location.reload(); } catch(e) {}
+      });
+
+      kickWaiting();
+    })
+    .catch(function(){});
+})();
 </script>
 </body>
 </html>
