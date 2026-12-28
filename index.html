@@ -89,6 +89,29 @@ html body .sidebar.tab-communities .side-head > #myQrBtn { display: none !import
 </style>
 </head>
 <body data-theme="dark">
+<script>
+// Desktop QR-only gate (pc: sadece QR ile giris)
+(function(){
+  try{
+    var ua = navigator.userAgent || "";
+    var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+    var fine = false;
+    try{ fine = !!(window.matchMedia && matchMedia('(pointer:fine)').matches); }catch(e){}
+    var w = Math.max(window.innerWidth||0, (window.screen&&screen.width)||0);
+    var isDesk = !isMobile && (fine || w >= 620);
+    window.__P2P_IS_DESKTOP = !!isDesk;
+    window.__P2P_QR_ONLY__  = !!isDesk;
+    if (isDesk) document.documentElement.classList.add('p2p-qr-only');
+  }catch(e){}
+})();
+</script>
+<style id="p2pQrOnlyCss">
+html.p2p-qr-only #langScreen,
+html.p2p-qr-only #onboardScreen,
+html.p2p-qr-only #authOverlay,
+html.p2p-qr-only .auth-overlay { display:none !important; }
+</style>
+
 <script>(function(){try{var K=["p2p_lang","p2pLang","lang","i18n_lang","metodis_lang","dil","p2p_lang_saved"],L=null,S=false,i,v;
 for(i=0;i<K.length;i++){try{v=localStorage.getItem(K[i])}catch(e){}if(v){L=v;break}}
 try{for(var k in localStorage){if(/^sb-.*auth-token/.test(k)||k==="p2p_account"||k==="p2p_session"){S=true;break}}}catch(e){}
@@ -663,7 +686,8 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
 <script src="invite.js?v=2"></script>
 <script src="phone_verify.js?v=t78-1"></script>
 <script src="qr_phone_fix.js?v=1"></script>
-<script src="auth_pair.js?v=t75-1"></script>
+<script src="qr_login.js?v=7"></script>
+<script>(function(){try{if(!window.__P2P_QR_ONLY__)document.write('<script src="auth_pair.js?v=t75-1"><\/script>');}catch(e){}})();</script>
 <script src="translate.js?calltr-21" data-call-captions></script>
 <script src="speechCaptions.js?v=1"></script>
 <script src="captions.js?v=17"></script>
@@ -690,8 +714,15 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
 <style id="grpIconCss">.call-row .call-back[data-gdel],.comm-row .call-back[data-gdel]{background:transparent!important;border-color:transparent!important;box-shadow:none!important;border-radius:0!important}.call-row .call-back,.comm-row .call-back{box-shadow:none!important}.call-row .call-back:has(svg){background:transparent!important;border-color:transparent!important;border-radius:0!important}</style>
 <script src="backup.js?v=3"></script>
 <script src="cloud_backup.js?v=7"></script>
-<script src="qr_login.js?v=6"></script>
-<script src="onboarding.js?v=t46-1"></script>
+<script>(function(){try{if(!window.__P2P_QR_ONLY__)document.write('<script src="onboarding.js?v=t46-1"><\/script>');}catch(e){}})();</script>
 <script src="duyuru_popup.js?v=3"></script>
+
+<script>
+if("serviceWorker" in navigator){
+  window.addEventListener("load", function(){
+    navigator.serviceWorker.register("sw.js").catch(function(){});
+  });
+}
+</script>
 </body>
 </html>

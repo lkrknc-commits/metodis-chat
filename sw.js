@@ -1,5 +1,5 @@
-const CACHE = "p2p-smart-chat-v38";
-const CORE = ["./", "./index.html", "./manifest.json", "./style.css"];
+const CACHE = "p2p-smart-chat-v29";
+const CORE = ["./", "./index.html", "./manifest.json", "./style.css", "./qr_login.js", "./vendor/qrcode.min.js", "./vendor/jsQR.min.js", "./vendor/supabase.min.js"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));

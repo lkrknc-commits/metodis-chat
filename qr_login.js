@@ -123,17 +123,31 @@ function __p2pGetSupabaseCreateClient(){
     if (timer) { clearInterval(timer); timer = null; }
     deskReady = false;
     if (ch) { try { rtc().removeChannel(ch); } catch (e) {} ch = null; }
+    if (ch2) { try { rtc().removeChannel(ch2); } catch (e2) {} ch2 = null; }
   }
   function listenDesk() {
     var c = rtc();
     if (ch) { try { c.removeChannel(ch); } catch (e) {} }
+    if (ch2) { try { c.removeChannel(ch2); } catch (e2) {} }
+    var ch2 = null;
     ch = c.channel("p2p_qr_" + curCode, { config: { broadcast: { self: false } } });
+    // Legacy channel (eski surum uyumlulugu)
+    ch2 = c.channel("qr:" + curCode, { config: { broadcast: { self: false } } });
     ch.on("broadcast", { event: "sess" }, function (m) {
       var p = (m && m.payload) || {};
       if (p.code !== curCode || !p.access_token) return;
       setSt("Oturum alindi, aciliyor...");
       applySession(p);
     });
+    if (ch2) {
+      ch2.on("broadcast", { event: "sess" }, function (m) {
+      var p = (m && m.payload) || {};
+      if (p.code !== curCode || !p.access_token) return;
+      setSt("Oturum alindi, aciliyor...");
+      applySession(p);
+    });
+    }
+
     try {
       ch.subscribe(function (st) {
         var cur = (document.getElementById("qrDeskSt") || {}).textContent || "";
@@ -200,6 +214,7 @@ function __p2pGetSupabaseCreateClient(){
       document.body.appendChild(p);
       var rf = document.getElementById("qrDeskRef"); if (rf) rf.onclick = function () { startDesk(); };
       var ml = document.getElementById("qrDeskMail"); if (ml) ml.onclick = function () { hideDesk(); showMini(); };
+      try { var _qro = !!(window.__P2P_QR_ONLY__ || document.documentElement.classList.contains("p2p-qr-only")); if (_qro && ml) ml.style.display = "none"; } catch(e) {}
     }
     curCode = code8();
     var box = document.getElementById("qrDeskBox");
@@ -296,7 +311,8 @@ function __p2pGetSupabaseCreateClient(){
     if (!window.supabase || !SB_KEY) return;
     var ua = navigator.userAgent || "";
     var wide = (Math.max(window.innerWidth || 0, (window.screen && screen.width) || 0) >= 760) && !/Android|iPhone|iPad|iPod|Mobile/i.test(ua);
-    var need = wide && !hasSession();
+    var qro = !!(window.__P2P_QR_ONLY__ || document.documentElement.classList.contains("p2p-qr-only"));
+    var need = (qro ? !hasSession() : (wide && !hasSession()));
     if (need && !document.getElementById("qrDesk") && !document.getElementById("qrMini")) startDesk();
     if (!need && (document.getElementById("qrDesk") || document.getElementById("qrMini"))) hideDesk();
   }
@@ -525,7 +541,10 @@ function __p2pGetSupabaseCreateClient(){
       try { ph = await currentPhone(); } catch (e) {}
       var sid = "S" + code8();
       var c = rtc();
-      var chx = c.channel("p2p_qr_" + kod, { config: { broadcast: { self: false } } });
+      var chx2 = null;
+      chx = c.channel("p2p_qr_" + kod, { config: { broadcast: { self: false } } });
+      // Legacy channel (eski surum uyumlulugu)
+      chx2 = c.channel("qr:" + kod, { config: { broadcast: { self: false } } });
       var ackGot = false, ackOk = false, ackErr = "";
       chx.on("broadcast", { event: "ack" }, function (m) {
         var p = (m && m.payload) || {};
@@ -539,7 +558,8 @@ function __p2pGetSupabaseCreateClient(){
       });
       await new Promise(function (r) { setTimeout(r, 350); });
       var res = null;
-      try { res = await chx.send({ type: "broadcast", event: "sess", payload: { code: kod, access_token: s.access_token, refresh_token: s.refresh_token || "", phone: ph || "", sid: sid } }); } catch (e) { res = "err"; }
+      try { res = await chx.send({ type: "broadcast", event: "sess", payload: { code: kod, access_token: s.access_token, refresh_token: s.refresh_token || "", phone: ph || "", sid: sid } });
+      try { if (chx2) await chx2.send({ type: "broadcast", event: "sess", payload: { code: kod, access_token: s.access_token, refresh_token: s.refresh_token || "", phone: ph || "", sid: sid } }); } catch (_e2) {} } catch (e) { res = "err"; }
       if (res !== "ok") {
         set("Gonderilemedi (" + res + "). Tekrar deneyin.");
         if (sc) sc.busy = false;
