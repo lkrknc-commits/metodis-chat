@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "apk-hazir/**"
+      - "google-services.json"
       - ".github/workflows/build-apk.yml"
   workflow_dispatch:
 
@@ -32,6 +33,65 @@ jobs:
       - name: Android platformunu olustur
         working-directory: apk-hazir
         run: npx cap add android
+
+      # === FIREBASE / FCM (Push) FIX ===
+      # Bu adimlar, google-services.json + Gradle google-services eklentisini
+      # her build'de android projeye ekler. Android klasoru cap add ile her sefer
+      # olustugu icin burada otomatik yamalanir.
+      - name: Firebase config'i yerlestir (google-services.json)
+        run: |
+          set -e
+          mkdir -p apk-hazir/android/app
+          if [ -f google-services.json ]; then
+            cp -f google-services.json apk-hazir/android/app/google-services.json
+          elif [ -f apk-hazir/google-services.json ]; then
+            cp -f apk-hazir/google-services.json apk-hazir/android/app/google-services.json
+          else
+            echo "HATA: google-services.json bulunamadi. Repo kokune google-services.json koy." >&2
+            exit 1
+          fi
+          echo "OK: google-services.json -> apk-hazir/android/app/google-services.json"
+          ls -l apk-hazir/android/app/google-services.json
+
+      - name: Gradle'a google-services eklentisini ekle (FCM)
+        run: |
+          set -e
+          PROJ=apk-hazir/android
+          APP=apk-hazir/android/app
+
+          # 1) Project-level build.gradle (classpath)
+          if [ -f "$PROJ/build.gradle" ]; then
+            if ! grep -q "com.google.gms:google-services" "$PROJ/build.gradle"; then
+              # dependencies { ... } icine classpath ekle (varsa buildscript altinda)
+              sed -i '/buildscript[[:space:]]*{/,/}/ { /dependencies[[:space:]]*{/ a        classpath "com.google.gms:google-services:4.4.2"' "$PROJ/build.gradle" || true
+              # Eger yukaridaki insert tutmazsa en sona ekle (son çare)
+              if ! grep -q "com.google.gms:google-services" "$PROJ/build.gradle"; then
+                echo '' >> "$PROJ/build.gradle"
+                echo 'buildscript { dependencies { classpath "com.google.gms:google-services:4.4.2" } }' >> "$PROJ/build.gradle"
+              fi
+            fi
+          fi
+
+          # 2) App-level build.gradle (apply plugin)
+          if [ -f "$APP/build.gradle" ]; then
+            if ! grep -q "com.google.gms.google-services" "$APP/build.gradle"; then
+              if grep -q "^[[:space:]]*plugins[[:space:]]*{" "$APP/build.gradle"; then
+                # plugins { } bloğuna ekle
+                sed -i '0,/^[[:space:]]*plugins[[:space:]]*{/s//plugins {
+    id "com.google.gms.google-services"
+/' "$APP/build.gradle"
+              else
+                echo "apply plugin: 'com.google.gms.google-services'" >> "$APP/build.gradle"
+              fi
+            fi
+
+            # Firebase Messaging dependency (yalnizca yoksa)
+            if ! grep -q "firebase-bom" "$APP/build.gradle"; then
+              sed -i '/^[[:space:]]*dependencies[[:space:]]*{/a    implementation platform("com.google.firebase:firebase-bom:33.5.1")    implementation "com.google.firebase:firebase-messaging"' "$APP/build.gradle" || true
+            fi
+          fi
+
+          echo "OK: Gradle yamalari uygulandi."
 
       - name: Ses dosyasini res/raw icine koy
         run: |
