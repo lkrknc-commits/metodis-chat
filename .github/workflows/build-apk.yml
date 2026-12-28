@@ -77,9 +77,8 @@ jobs:
             if ! grep -q "com.google.gms.google-services" "$APP/build.gradle"; then
               if grep -q "^[[:space:]]*plugins[[:space:]]*{" "$APP/build.gradle"; then
                 # plugins { } bloğuna ekle
-                sed -i '0,/^[[:space:]]*plugins[[:space:]]*{/s//plugins {
-    id "com.google.gms.google-services"
-/' "$APP/build.gradle"
+                    # Güvenli yol: Groovy build.gradle için legacy apply plugin satırını ekle
+                    echo "apply plugin: 'com.google.gms.google-services'" >> "$APP/build.gradle"
               else
                 echo "apply plugin: 'com.google.gms.google-services'" >> "$APP/build.gradle"
               fi
