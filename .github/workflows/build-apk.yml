@@ -75,12 +75,12 @@ jobs:
             npx cap sync android
           fi
 
-      - name: Build debug APK
-        working-directory: apk-hazir/android
-        run: |
-          set -e
-          chmod +x gradlew
-          ./gradlew assembleDebug
+      - name: Build APK
+  working-directory: apk-hazir/android
+  run: |
+    set -e
+    chmod +x gradlew
+    ./gradlew --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
