@@ -464,59 +464,25 @@
       e.preventDefault(); e.stopPropagation();
       var tel = s.getAttribute("data-sms") || "";
       if (!tel) return;
-      var metin = "Metodis Smart Chat uygulamas\u0131na kat\u0131l.";
-      try { if (window.P2PInvite && window.P2PInvite.inviteText) metin = window.P2PInvite.inviteText() || metin; } catch (x) {}
-      var smsNo = String(tel).replace(/[^0-9+]/g, "");
-      var rakam = String(tel).replace(/\D/g, "");
-      if (rakam.length === 10 && rakam[0] === "5") rakam = "90" + rakam;
-      if (rakam.length === 11 && rakam[0] === "0") rakam = "90" + rakam.slice(1);
 
-      function acWhatsApp() {
-        var url = "https://wa.me/" + rakam + "?text=" + encodeURIComponent(metin);
-        try {
-          if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Browser) {
-            window.Capacitor.Plugins.Browser.open({ url: url });
-            return;
-          }
-        } catch (x) {}
-        window.open(url, "_blank");
-      }
-      function acSms() {
-        var href = "smsto:" + smsNo + "?body=" + encodeURIComponent(metin);
-        try { window.location.href = href; } catch (x) { try { window.open(href, "_system"); } catch (y) {} }
-      }
-      function acDiger() {
+      // Davet metni (tek kaynak: invite.js)
+      var txt = "Metodis Smart Chat uygulamasını indir: https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/app-release.apk";
+      try { if (window.P2PInvite && window.P2PInvite.inviteText) txt = String(window.P2PInvite.inviteText() || txt); } catch (x) {}
+
+      // 1) Sistem paylaşım seçicisi (WhatsApp/Telegram/SMS vb.)
+      try {
         if (navigator.share) {
-          navigator.share({ title: "Metodis Chat Davet", text: metin, url: "https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/app-release.apk" }).catch(function () {});
-        } else {
-          try {
-            navigator.clipboard.writeText(metin);
-            toast("Davet metni kopyaland\u0131", "ok");
-          } catch (x) { try { prompt("Davet metnini kopyala:", metin); } catch (y) {} }
+          navigator.share({ title: "Metodis Smart Chat", text: txt }).catch(function () {});
+          return;
         }
-      }
+      } catch (x) {}
 
-      var eski = document.getElementById("p2p-davet-menu");
-      if (eski) eski.remove();
-      var menu = document.createElement("div");
-      menu.id = "p2p-davet-menu";
-      menu.style.cssText = "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:99999;background:#1e1e1e;color:#fff;padding:16px;border-radius:12px;min-width:240px;box-shadow:0 8px 32px rgba(0,0,0,.5);font-family:sans-serif;";
-      menu.innerHTML =
-        "<div style='font-weight:600;margin-bottom:12px'>Davet g\u00f6nder</div>" +
-        "<button data-a='wa' style='display:block;width:100%;margin:6px 0;padding:10px;border:0;border-radius:8px;background:#25D366;color:#000;font-weight:600'>WhatsApp</button>" +
-        "<button data-a='sms' style='display:block;width:100%;margin:6px 0;padding:10px;border:0;border-radius:8px;background:#3b82f6;color:#fff;font-weight:600'>SMS</button>" +
-        "<button data-a='diger' style='display:block;width:100%;margin:6px 0;padding:10px;border:0;border-radius:8px;background:#374151;color:#fff'>Di\u011fer uygulamalar</button>" +
-        "<button data-a='kapat' style='display:block;width:100%;margin:10px 0 0;padding:8px;border:0;border-radius:8px;background:transparent;color:#aaa'>\u0130ptal</button>";
-      document.body.appendChild(menu);
-      menu.addEventListener("click", function (ev) {
-        var b = ev.target.closest ? ev.target.closest("button") : null;
-        if (!b) return;
-        var a = b.getAttribute("data-a");
-        menu.remove();
-        if (a === "wa") acWhatsApp();
-        else if (a === "sms") acSms();
-        else if (a === "diger") acDiger();
-      });
+      // 2) Fallback: SMS ekranını aç
+      try {
+        var smsNo = String(tel).replace(/[^0-9+]/g, "");
+        var href = "smsto:" + smsNo + "?body=" + encodeURIComponent(txt);
+        window.location.href = href;
+      } catch (x) {}
       return;
     }
   }

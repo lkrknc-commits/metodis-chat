@@ -789,6 +789,7 @@
   var G = window;
   var STORE_SEEN = "p2p_upd_seen";
   var LANGK = ["p2p_lang","p2pLang","lang","i18n_lang","metodis_lang","dil","p2p_lang_saved"];
+  var DISABLE_UPDATE_UI = true;
   var S = { rows: [], latest: null, cur: "", rel: "", update: false, count: 0, ok: false, busy: false, unknown: false };
 
   function ls(k, v) { try { if (arguments.length > 1) localStorage.setItem(k, v); else return localStorage.getItem(k); } catch (e) { return null; } }
@@ -1050,6 +1051,7 @@
   }
 
   function ensureBadge() {
+    if (DISABLE_UPDATE_UI) return null;
     var gb = document.getElementById("gearBtn");
     if (!gb) return null;
     var b = document.getElementById("gearUpd");
@@ -1083,6 +1085,7 @@
       '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4.5 19h15"/></svg>';
   }
   function ensureBtn() {
+    if (DISABLE_UPDATE_UI) return null;
     var m = document.getElementById("profileModal");
     if (!m) return null;
     var head = m.querySelector(".sheet-head");
@@ -1278,22 +1281,31 @@
     });
   }
 
+  
   function notify() {
-    if (!(S.ok && S.update && S.latest)) return;
+    if (!(S.ok && S.update && S.latest && S.latest.url)) return;
     var v = String(S.latest.version || "");
-    if (ss("p2p_upd_notified") === v) return;
-    ss("p2p_upd_notified", v);
-    var el = document.getElementById("pfUpdToast");
-    if (!el) {
-      el = document.createElement("div");
-      el.id = "pfUpdToast";
-      document.body.appendChild(el);
-    }
-    el.textContent = T("🔔 Yeni güncelleme: ", "🔔 New update: ") + v + T(" — Profil (⚙) > Güncelle", " — Profile (⚙) > Update");
-    el.classList.add("show");
-    clearTimeout(el.__t);
-    el.__t = setTimeout(function () { el.classList.remove("show"); }, 8000);
+    if (!v) v = "yeni";
+
+    // Aynı sürüm için tekrar sorma
+    if (ss("p2p_upd_prompted") === v) return;
+    ss("p2p_upd_prompted", v);
+
+    var msgTr = "Metodis Chat " + v + " sürümüne yükseltildi. Yeni sürümü şimdi indirmek/güncellemek ister misiniz?";
+    var msgEn = "Metodis Chat was updated to " + v + ". Do you want to download/update now?";
+
+    var ok = false;
+    try { ok = window.confirm(T(msgTr, msgEn)); } catch (e) { ok = false; }
+    if (!ok) return;
+
+    try { markSeen(); } catch (e) {}
+    try { if (native()) instSet(S.cur, S.latest.version); } catch (e) {}
+
+    // APK içi indir/kur (plugin varsa). Yoksa direkt APK indir.
+    try { if (nativeInstall(S.latest.url)) return; } catch (e) {}
+    try { openUrl(S.latest.url); } catch (e) { try { window.location.href = S.latest.url; } catch (_) {} }
   }
+
 
   function refreshView() { try { renderBadge(); renderBtn(); } catch (e) {} }
 
