@@ -1138,7 +1138,7 @@ window.__mkRec = window.__mkRec || function (stream) {
     requestConnect(target);
   }
   /* ---- Madde 11: rehber eşleştirme (SHA-256 hash) + SMS davet ---- */
-  const INVITE_URL = "https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/app-release.apk";
+  const INVITE_URL = "https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/metodis.apk/download/metodis.apk";
   async function hashPhone(phone) {
     const norm = String(phone || "").replace(/[^0-9]/g, "");
     const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("p2psmartchat:v2:" + norm));

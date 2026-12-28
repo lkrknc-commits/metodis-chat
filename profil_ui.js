@@ -961,7 +961,7 @@
       if (useRel) {
         var cmp0 = vcmp(curS, relS);
         S.ok = true;
-        S.latest = { id: "gh", version: relS, url: "https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/app-release.apk", notes: "", force_update: false, is_current: true };
+        S.latest = { id: "gh", version: relS, url: "https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/metodis.apk/download/metodis.apk", notes: "", force_update: false, is_current: true };
         if (cmp0 !== null && cmp0 < 0) { S.update = true; S.count = 1; } else { S.update = false; S.count = 0; }
         return;
       }

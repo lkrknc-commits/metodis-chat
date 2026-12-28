@@ -87,6 +87,10 @@ html body .sidebar.tab-communities .side-head > #myQrBtn { display: none !import
 .blkpf-sk i{width:30px;height:30px;border-radius:50%;background:#2b3547;display:block;flex:0 0 30px}
 .blkpf-sk span{flex:1;height:14px;border-radius:8px;background:#2b3547;display:block}
 </style>
+
+<style>
+#gearUpd, #pfUpdate, #pfUpdPop, #pfUpdToast { display:none !important; }
+</style>
 </head>
 <body data-theme="dark">
 <script>
@@ -184,6 +188,11 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
         </div>
           <button class="icon-btn" id="gearBtn" title="Profil &amp; Ayarlar"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41L9.25 5.35c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></button>
           <button class="icon-btn" id="myQrBtn" title="QR Kodum"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm8-2h8v8h-8v-8zm2 2v4h4v-4h-4z"/></svg></button>
+          <button class="icon-btn" id="deskInstallBtn" title="Bilgisayarda Kur" style="display:none;gap:6px;padding:0 10px;min-width:auto">
+            <span aria-hidden="true" style="font-size:18px;line-height:1">⬇️</span>
+            <span style="font-size:12px;font-weight:700;">Bilgisayarda kur</span>
+          </button>
+
       </header>
       <div class="search-wrap">
         <span class="search-ico">⌕</span>
@@ -791,5 +800,30 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
   });
 })();
 </script>
+
+<script>
+(function(){
+  try{
+    var b = document.getElementById('deskInstallBtn');
+    if(!b) return;
+    function isDesk(){
+      return !!(window.__P2P_IS_DESKTOP || (window.matchMedia && matchMedia('(pointer:fine)').matches && (window.innerWidth>=820)));
+    }
+    function upd(){
+      b.style.display = isDesk() ? 'inline-flex' : 'none';
+    }
+    window.addEventListener('resize', upd);
+    upd();
+    b.addEventListener('click', function(ev){
+      ev.preventDefault();
+      ev.stopPropagation();
+      try{ window.dispatchEvent(new CustomEvent('p2p-install-click')); }catch(e){
+        try{ window.dispatchEvent(new Event('p2p-install-click')); }catch(_){}
+      }
+    }, true);
+  }catch(e){}
+})();
+</script>
+
 </body>
 </html>

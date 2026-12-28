@@ -466,7 +466,7 @@
       if (!tel) return;
 
       // Davet metni (tek kaynak: invite.js)
-      var txt = "Metodis Smart Chat uygulamasını indir: https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/app-release.apk";
+      var txt = "Metodis Smart Chat uygulamasını indir: https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/metodis.apk/download/metodis.apk";
       try { if (window.P2PInvite && window.P2PInvite.inviteText) txt = String(window.P2PInvite.inviteText() || txt); } catch (x) {}
 
       // 1) Sistem paylaşım seçicisi (WhatsApp/Telegram/SMS vb.)

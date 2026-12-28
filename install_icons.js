@@ -155,3 +155,28 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { setInterval(tick, 900); tick(); });
   else { setInterval(tick, 900); tick(); }
 })();
+
+
+// Desktop install button bridge (Bilgisayarda kur)
+(function(){
+  try{
+    var deferredPrompt = null;
+    window.addEventListener('beforeinstallprompt', function(e){
+      try{ e.preventDefault(); }catch(_){}
+      deferredPrompt = e;
+    });
+    window.__p2pPromptInstall = async function(){
+      if(!deferredPrompt) return false;
+      try{
+        deferredPrompt.prompt();
+        var r = await deferredPrompt.userChoice;
+        deferredPrompt = null;
+        return !!(r && r.outcome === 'accepted');
+      }catch(e){ return false; }
+    };
+    window.addEventListener('p2p-install-click', function(){
+      // Try native prompt first
+      if (window.__p2pPromptInstall) { window.__p2pPromptInstall(); return; }
+    });
+  }catch(e){}
+})();
