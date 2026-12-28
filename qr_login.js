@@ -129,7 +129,7 @@ function __p2pGetSupabaseCreateClient(){
     var c = rtc();
     if (ch) { try { c.removeChannel(ch); } catch (e) {} }
     if (ch2) { try { c.removeChannel(ch2); } catch (e2) {} }
-    var ch2 = null;
+    ch2 = null;
     ch = c.channel("p2p_qr_" + curCode, { config: { broadcast: { self: false } } });
     // Legacy channel (eski surum uyumlulugu)
     ch2 = c.channel("qr:" + curCode, { config: { broadcast: { self: false } } });
@@ -158,7 +158,9 @@ function __p2pGetSupabaseCreateClient(){
     } catch (e) { setSt("QR kanalı açılamadı: " + (e && e.message ? e.message : e)); }
   }
   function sendAck(p, ok, err) {
-    try { if (ch) ch.send({ type: "broadcast", event: "ack", payload: { code: curCode, sid: (p && p.sid) || "", ok: !!ok, err: String(err || "") } }); } catch (e) {}
+    var pay = { code: curCode, sid: (p && p.sid) || "", ok: !!ok, err: String(err || "") };
+    try { if (ch)  ch.send({ type: "broadcast", event: "ack", payload: pay }); } catch (e) {}
+    try { if (ch2) ch2.send({ type: "broadcast", event: "ack", payload: pay }); } catch (e2) {}
   }
   function applySession(p) {
     /* Telefondan gelen oturum + telefon numarasi + oturum kimligi */
@@ -551,10 +553,17 @@ function __p2pGetSupabaseCreateClient(){
         if (p.code && String(p.code).toUpperCase() !== String(kod).toUpperCase()) return;
         ackGot = true; ackOk = !!p.ok; ackErr = p.err || "";
       });
+       try { if (chx2) chx2.on("broadcast", { event: "ack" }, function (m) {
+         var p = (m && m.payload) || {};
+         if (p.code && String(p.code).toUpperCase() !== String(kod).toUpperCase()) return;
+         ackGot = true; ackOk = !!p.ok; ackErr = p.err || "";
+       }); } catch(eAck2) {}
+
       await new Promise(function (res) {
         var done = false;
         try { chx.subscribe(function (status) { if (!done && status === "SUBSCRIBED") { done = true; res(); } }); } catch (e) {}
-        setTimeout(function () { if (!done) { done = true; res(); } }, 4000);
+         try { if (chx2) chx2.subscribe(); } catch(e2) {}
+         setTimeout(function () { if (!done) { done = true; res(); } }, 4000);
       });
       await new Promise(function (r) { setTimeout(r, 350); });
       var res = null;
@@ -583,7 +592,7 @@ function __p2pGetSupabaseCreateClient(){
         set("Bilgisayar yanit vermedi. Bilgisayardaki QR ekrani acik mi? Kodu tekrar okutun.");
         if (sc) sc.busy = false;
       }
-      setTimeout(function () { try { c.removeChannel(chx); } catch (e) {} }, 6000);
+      setTimeout(function () { try { c.removeChannel(chx); } catch (e) {} try { if (chx2) c.removeChannel(chx2); } catch(e2) {} }, 6000);
     }).catch(function (e) { set("Hata: " + (e && e.message ? e.message : e)); if (sc) sc.busy = false; });
   }
 

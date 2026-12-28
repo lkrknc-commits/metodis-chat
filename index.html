@@ -743,7 +743,11 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
       });
 
       navigator.serviceWorker.addEventListener('controllerchange', function(){
-        // New SW activated -> reload to pick new cached assets
+        // New SW activated -> reload once to pick new cached assets (avoid reload loop)
+        try {
+          if (window.__P2P_SW_RELOADED__) return;
+          window.__P2P_SW_RELOADED__ = true;
+        } catch(e) {}
         try { location.reload(); } catch(e) {}
       });
 
