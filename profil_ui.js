@@ -788,8 +788,10 @@
   "use strict";
   var G = window;
   var STORE_SEEN = "p2p_upd_seen";
+  var STORE_SNOOZE_DAY = "p2p_upd_snooze_day";
+  var STORE_SNOOZE_VER = "p2p_upd_snooze_ver";
   var LANGK = ["p2p_lang","p2pLang","lang","i18n_lang","metodis_lang","dil","p2p_lang_saved"];
-  var DISABLE_UPDATE_UI = true;
+  var DISABLE_UPDATE_UI = false;
   var S = { rows: [], latest: null, cur: "", rel: "", update: false, count: 0, ok: false, busy: false, unknown: false };
 
   function ls(k, v) { try { if (arguments.length > 1) localStorage.setItem(k, v); else return localStorage.getItem(k); } catch (e) { return null; } }
@@ -961,7 +963,7 @@
       if (useRel) {
         var cmp0 = vcmp(curS, relS);
         S.ok = true;
-        S.latest = { id: "gh", version: relS, url: "https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/metodis.apk/download/metodis.apk", notes: "", force_update: false, is_current: true };
+        S.latest = { id: "gh", version: relS, url: "https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/metodis.apk", notes: "", force_update: false, is_current: true };
         if (cmp0 !== null && cmp0 < 0) { S.update = true; S.count = 1; } else { S.update = false; S.count = 0; }
         return;
       }
@@ -1287,23 +1289,89 @@
     var v = String(S.latest.version || "");
     if (!v) v = "yeni";
 
-    // Aynı sürüm için tekrar sorma
-    if (ss("p2p_upd_prompted") === v) return;
-    ss("p2p_upd_prompted", v);
+    // Kullanıcı "Hayır" dediyse: aynı sürüm için günde 1 kez hatırlat
+    var sd = ls(STORE_SNOOZE_DAY) || "";
+    var sv = ls(STORE_SNOOZE_VER) || "";
+    var td = (function () {
+      try {
+        var d = new Date();
+        var mm = (d.getMonth() + 1); var dd = d.getDate();
+        var p2 = function (n) { return (n < 10 ? "0" : "") + n; };
+        return d.getFullYear() + "-" + p2(mm) + "-" + p2(dd);
+      } catch (e) { return ""; }
+    })();
+    if (sv === v && sd === td) return;
 
-    var msgTr = "Metodis Chat " + v + " sürümüne yükseltildi. Yeni sürümü şimdi indirmek/güncellemek ister misiniz?";
-    var msgEn = "Metodis Chat was updated to " + v + ". Do you want to download/update now?";
+    // Aynı oturumda çok sık tekrar açma (spam önlemi)
+    try { if (ss("p2p_upd_prompted") === v) return; ss("p2p_upd_prompted", v); } catch (e) {}
 
-    var ok = false;
-    try { ok = window.confirm(T(msgTr, msgEn)); } catch (e) { ok = false; }
-    if (!ok) return;
+    // Özel popup (Evet/Hayır). Kullanıcı link görmez, uygulama içinden indir/kur.
+    try {
+      var box = document.getElementById("pfUpdAsk");
+      if (!box) {
+        box = document.createElement("div");
+        box.id = "pfUpdAsk";
+        box.className = "hidden";
+        box.innerHTML = ''+
+          '<div class="u-ask-card">'+
+            '<div id="pfUpdAskMsg" class="u-ask-msg"></div>'+
+            '<div class="u-ask-actions">'+
+              '<button type="button" id="pfUpdAskYes" class="u-ask-yes"></button>'+
+              '<button type="button" id="pfUpdAskNo" class="u-ask-no"></button>'+
+            '</div>'+
+          '</div>';
+        document.body.appendChild(box);
 
-    try { markSeen(); } catch (e) {}
-    try { if (native()) instSet(S.cur, S.latest.version); } catch (e) {}
+        box.addEventListener("click", function (e) {
+          // Kutu dışına tıklanırsa: Hayır gibi davran
+          if (e.target === box) {
+            e.preventDefault(); e.stopPropagation();
+            try { doNo(); } catch (er) { try { box.classList.add("hidden"); } catch (_) {} }
+          }
+        }, true);
+      }
 
-    // APK içi indir/kur (plugin varsa). Yoksa direkt APK indir.
-    try { if (nativeInstall(S.latest.url)) return; } catch (e) {}
-    try { openUrl(S.latest.url); } catch (e) { try { window.location.href = S.latest.url; } catch (_) {} }
+      function doNo() {
+        try { ls(STORE_SNOOZE_DAY, td); ls(STORE_SNOOZE_VER, v); } catch (e) {}
+        try { box.classList.add("hidden"); } catch (e) {}
+        // Hayır denince: uyarıyı KAPATIR ama çarktaki kırmızı nokta KALIR (markSeen yok)
+        refreshView();
+      }
+
+      function doYes() {
+        try { box.classList.add("hidden"); } catch (e) {}
+        // Evet denince: güncelleme akışını başlat
+        try { markSeen(); } catch (e) {}
+        try { if (native()) instSet(S.cur, S.latest.version); } catch (e) {}
+        try { if (nativeInstall(S.latest.url)) return; } catch (e) {}
+        try { openUrl(S.latest.url); } catch (e) { try { window.location.href = S.latest.url; } catch (_) {} }
+      }
+
+      var msgTr = "Yeni sürüm var: " + v + ". Şimdi güncellensin mi?";
+      var msgEn = "Update available: " + v + ". Update now?";
+      var mEl = document.getElementById("pfUpdAskMsg");
+      if (mEl) mEl.textContent = T(msgTr, msgEn);
+
+      var yEl = document.getElementById("pfUpdAskYes");
+      if (yEl) { yEl.textContent = T("Evet, Güncelle", "Yes, Update"); yEl.onclick = function (e) { e.preventDefault(); e.stopPropagation(); doYes(); }; }
+
+      var nEl = document.getElementById("pfUpdAskNo");
+      if (nEl) { nEl.textContent = T("Hayır", "No"); nEl.onclick = function (e) { e.preventDefault(); e.stopPropagation(); doNo(); }; }
+
+      box.classList.remove("hidden");
+    } catch (e) {
+      // Son çare: eski confirm
+      var ok = false;
+      try { ok = window.confirm(T("Yeni sürüm var: " + v + ". Şimdi güncellensin mi?", "Update available: " + v + ". Update now?")); } catch (er) { ok = false; }
+      if (!ok) {
+        try { ls(STORE_SNOOZE_DAY, td); ls(STORE_SNOOZE_VER, v); } catch (er2) {}
+        return;
+      }
+      try { markSeen(); } catch (er3) {}
+      try { if (native()) instSet(S.cur, S.latest.version); } catch (er4) {}
+      try { if (nativeInstall(S.latest.url)) return; } catch (er5) {}
+      try { openUrl(S.latest.url); } catch (er6) { try { window.location.href = S.latest.url; } catch (_) {} }
+    }
   }
 
 
@@ -1416,4 +1484,57 @@
   window.addEventListener("offline", tick);
   if (document.readyState !== "loading") setTimeout(tick, 300);
   else document.addEventListener("DOMContentLoaded", function () { setTimeout(tick, 300); });
+})();
+
+
+// === Cloud wipe button (requires password re-entry) ===
+(function(){
+  try {
+    function addBtn(){
+      var modal = document.getElementById('profileModal');
+      if (!modal) return;
+      // avoid duplicates
+      if (document.getElementById('p2pWipeCloudBtn')) return;
+      // place inside Security tab (tabSec) near wipeBtn
+      var sec = document.getElementById('tabSec');
+      if (!sec) return;
+      var anchor = document.getElementById('wipeBtn');
+      var btn = document.createElement('button');
+      btn.id = 'p2pWipeCloudBtn';
+      btn.className = 'btn danger block';
+      btn.style.marginTop = '10px';
+      btn.textContent = 'Bulut depomu tamamen sil';
+      btn.onclick = async function(){
+        try {
+          if (!(window.P2PCloudBackup && typeof window.P2PCloudBackup.wipeCloudWithPassword === 'function')) {
+            alert('Bulut yedek modülü hazır değil');
+            return;
+          }
+          // Check whether cloud backup exists; if not, inform
+          try {
+            var st = await (window.P2PCloudBackup.status ? window.P2PCloudBackup.status() : null);
+          } catch(e){}
+          var pw = prompt('Bulut deponuz tamamen silinecek. Devam etmek için bulut şifrenizi girin:');
+          if (!pw) return;
+          await window.P2PCloudBackup.wipeCloudWithPassword(pw);
+          alert('Bulut deponuz silindi.');
+        } catch (e) {
+          var msg = (e && e.message) ? e.message : String(e);
+          if (msg === 'BAD_PASSWORD') alert('Şifre yanlış');
+          else alert('Silme hatası: ' + msg);
+        }
+      };
+      if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(btn, anchor.nextSibling);
+      else sec.appendChild(btn);
+    }
+    // try now and also later
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addBtn);
+    else addBtn();
+    // also add when profile modal is opened
+    document.addEventListener('click', function(ev){
+      var t = ev && ev.target;
+      if (!t) return;
+      if (t.id === 'gearBtn' || t.id === 'profileBtn') setTimeout(addBtn, 50);
+    }, true);
+  } catch(e){}
 })();
