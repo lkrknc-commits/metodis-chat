@@ -20,6 +20,19 @@
     if (/; wv\)/i.test(u)) return true;
     return false;
   }
+
+// Native APK (Capacitor/WebView): bu dosya PWA kurulum/indir butonlarini yonetmesin.
+// APK icinde bu akisin calismasi gereksiz ve bazi cihazlarda WebView kapanmasina sebep olabiliyor.
+if (isNativeApp()) {
+  try {
+    var b1 = document.getElementById('deskInstallBtn');
+    if (b1) b1.style.display = 'none';
+    var b2 = document.getElementById('qrApkDlBtn');
+    if (b2) b2.style.display = 'none';
+  } catch (e) {}
+  return;
+}
+
   function plat() { return isIOS() ? "ios" : isAndroid() ? "android" : "desktop"; }
   function indirHref() { return location.pathname.replace(/[^/]*$/, "") + "indir/index.html"; }
 
