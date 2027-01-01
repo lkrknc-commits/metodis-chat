@@ -1,8 +1,5 @@
 /* Giris ekrani sag ust: Android / Bilgisayar / iPhone kurulum simgeleri */
 (function () {
-  // QR-only mod (PC): kur/indir butonu gosterme
-  try{ if(window.__P2P_QR_ONLY__){ var b=document.getElementById('deskInstallBtn'); if(b) b.style.display='none'; } }catch(e){}
-
   "use strict";
   var ICONS = "instIcons", SHEET = "instSheet", STYLE = "instIconsStyle";
 
@@ -162,7 +159,7 @@
 
 // Desktop install button bridge (Bilgisayarda kur)
 (function(){
-  function __p2pIsQrOnly(){ try{ return !!(window.__P2P_QR_ONLY__ || document.documentElement.classList.contains('p2p-qr-only')); }catch(e){ return false; } }
+  if (document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('p2p-qr-only')) { try { var b=document.getElementById('deskInstallBtn'); if(b) b.style.display='none'; } catch(e){} return; }
 
   try{
     var deferredPrompt = null;
@@ -185,3 +182,105 @@
     });
   }catch(e){}
 })();
+
+
+/* === QR-only: Desktop = PWA install, Mobile = APK download === */
+(function(){
+  try {
+    var APK_URL = "https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/metodis.apk";
+
+    function isDesktop(){
+      if (window.__P2P_IS_DESKTOP === true) return true;
+      try {
+        var ua = navigator.userAgent || "";
+        var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+        var fine = false;
+        try { fine = !!(window.matchMedia && matchMedia('(pointer:fine)').matches); } catch(e) {}
+        var w = Math.max(window.innerWidth||0, (window.screen&&screen.width)||0);
+        return !isMobile && (fine || w >= 620);
+      } catch(e2) {
+        return false;
+      }
+    }
+
+    // Capture PWA install prompt
+    window.__P2P_BIP = null;
+    window.addEventListener('beforeinstallprompt', function(e){
+      try {
+        e.preventDefault();
+        window.__P2P_BIP = e;
+        // If our QR button exists, enable it
+        var b = document.getElementById('qrDlBtn') || document.getElementById('qrApkDlBtn');
+        if (b && b.dataset && b.dataset.mode === 'pwa') {
+          b.disabled = false;
+        }
+      } catch(_){}
+    });
+
+    function toastMsg(t){
+      try { if (typeof toast === 'function') { toast(t,'warn'); return; } } catch(e) {}
+      try { alert(t); } catch(e2) {}
+    }
+
+    function ensureQrButton(){
+      // If HTML already has a button, reuse it; otherwise create a small fixed one.
+      var btn = document.getElementById('qrApkDlBtn') || document.getElementById('qrDlBtn');
+
+      // Only show this helper in QR-only desktop mode
+      var qrOnly = document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('p2p-qr-only');
+      if (!qrOnly) return;
+
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.id = 'qrDlBtn';
+        btn.className = 'btn primary block';
+        btn.style.cssText = 'position:fixed;left:14px;right:14px;bottom:14px;z-index:99999;max-width:520px;margin:0 auto;';
+        document.body.appendChild(btn);
+      }
+
+      // Force-hide the top icon if present
+      var top = document.getElementById('deskInstallBtn');
+      if (top) { try { top.style.display = 'none'; } catch(e){} }
+
+      if (isDesktop()) {
+        // Desktop: PWA install
+        btn.textContent = 'Uygulamayı kur (Desktop)';
+        btn.dataset.mode = 'pwa';
+        // If no prompt captured yet, keep enabled but show instructions
+        btn.onclick = function(){
+          try {
+            var p = window.__P2P_BIP;
+            if (p && p.prompt) {
+              p.prompt();
+              // userChoice exists in modern chromium
+              if (p.userChoice) {
+                p.userChoice.finally(function(){ window.__P2P_BIP = null; });
+              } else {
+                window.__P2P_BIP = null;
+              }
+            } else {
+              toastMsg('Kurulum için Chrome menüsünden “Uygulamayı yükle / Install app” seçeneğini kullanın.');
+            }
+          } catch(e) {
+            toastMsg('Kurulum açılamadı. Chrome menüsünden “Uygulamayı yükle / Install app” deneyin.');
+          }
+        };
+      } else {
+        // Mobile/other: APK download
+        btn.textContent = 'Android APK indir';
+        btn.dataset.mode = 'apk';
+        btn.onclick = function(){
+          try { window.location.href = APK_URL; } catch(e){ try { window.open(APK_URL,'_blank'); } catch(_){} }
+        };
+      }
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', ensureQrButton);
+    } else {
+      ensureQrButton();
+    }
+
+  } catch (e) {}
+})();
+

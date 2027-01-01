@@ -1,15 +1,7 @@
+// t-report-v3-chatmenubtn
 
-// ---- location/profile migration (chat-only location sending) ----
-function __normalizeProfileLoc(P){
-  if(!P || typeof P !== 'object') return P;
-  // Remove any persistent profile-level location sharing flags.
-  P.shareLoc = false;
-  P.locUntil = 0;
-  P.locShareList = [];
-  P.liveLocChat = null;
-  return P;
-}
-// ---------------------------------------------------------------
+// t-disable-location: location sharing/UI removed
+window.__P2P_DISABLE_LOCATION__ = true;
 
 
 /* ses kaydı: dusuk bit hizli (Opus ~24 kbps) sıkıştırma; desteklenmezse varsayılan */
@@ -27,7 +19,13 @@ window.__mkRec = window.__mkRec || function (stream) {
 (function () {
   "use strict";
 
-  /* ---------------- sabitler ---------------- */
+  
+// t-relay-v1-realtime-debounce
+let _p2pRelayLastRealtimeAt = 0;
+function _p2pRelayMarkRealtime(){ _p2pRelayLastRealtimeAt = Date.now(); }
+function _p2pRelayRecentlyRealtime(ms=1500){ return (Date.now() - _p2pRelayLastRealtimeAt) < ms; }
+
+/* ---------------- sabitler ---------------- */
   const CHUNK = 64 * 1024;
   const PREFIX = "p2ptransfer-v1-";
   /* --- cihaz kimliği: aynı hesap birden çok cihazda açılabilsin diye --- */
@@ -195,15 +193,12 @@ window.__mkRec = window.__mkRec || function (stream) {
   }
 
   /* ---------------- durum ---------------- */
-  let P = load("p2p_profile_v2", null);
-P = __normalizeProfileLoc(P);
-try{ /* removed: profile-persisted live location */ }catch(e){}
-              // {id,nick,avatar,slogan,status,phone,shareLoc,pin,autoLock,sounds,theme}
+  let P = load("p2p_profile_v2", null);              // {id,nick,avatar,slogan,status,phone,shareLoc,pin,autoLock,sounds,theme}
   if (!P && load("p2p_profile_v1", null)) {
     const old = load("p2p_profile_v1", {});
     P = { id: old.id, nick: old.nick, avatar: "", slogan: "", status: "available", phone: "",
       shareLoc: false, pin: "", autoLock: false, sounds: { msg: "crystal", call: "corporate", video: "meeting" } };
-    /* removed: profile-persisted live location */
+    save("p2p_profile_v2", P);
   }
   /* telefon numarasi phone_verify.js tarafindan kaydedilince bellekteki P'yi de guncelle */
   window.addEventListener("p2p-phone-set", function (ev) {
@@ -211,57 +206,65 @@ try{ /* removed: profile-persisted live location */ }catch(e){}
       const ph = (ev && ev.detail && ev.detail.phone) || "";
       if (!ph || !P) return;
       P.phone = ph;
-      /* removed: profile-persisted live location */
+      save("p2p_profile_v2", P);
       const pe = $("profPhone");
       if (pe) { pe.value = ph; if (window.__p2pAdminRole) { pe.readOnly = false; pe.removeAttribute("readonly"); } else { pe.readOnly = true; pe.setAttribute("readonly", "readonly"); } }
       paintProfileUI();
     } catch (e) {}
   });
   let contacts = load("p2p_contacts", {});
+
+// __P2P_name_resolver_v1
+// Local rehber adı (contacts[id].nick) asla buluttan overwrite edilmesin.
+// Buluttan gelen profil adı/nick ikinci satır için contacts[id].pname alanına yazılır.
+function __setProfileName(cid, pname){
+  try{
+    if(!cid || !pname) return;
+    if(!contacts[cid]) contacts[cid] = { id: cid };
+    var v = String(pname||"").trim();
+    if(!v) return;
+    contacts[cid].pname = v;
+    try { save("p2p_contacts", contacts); } catch(e) {}
+  }catch(e){}
+}
+function __displayName(cid){
+  try{
+    var c = contacts[cid] || {};
+    var title = (c.nick && String(c.nick).trim()) ? String(c.nick).trim() : (c.pname && String(c.pname).trim()) ? String(c.pname).trim() : cid;
+    var sub = (c.pname && String(c.pname).trim()) ? String(c.pname).trim() : "";
+    if(sub && sub === title) sub = "";
+    return { title: title, sub: sub };
+  }catch(e){ return { title: cid, sub: "" }; }
+}
+
+
+// === t-block-v1-helpers ===
+async function blockStateWith(id){
+  try{
+    if (!window.P2PCloud || !P2PCloud.blockState) return { iBlock:false, theyBlock:false };
+    return await P2PCloud.blockState(id);
+  }catch(e){ return { iBlock:false, theyBlock:false }; }
+}
+function toastBlocked(msg){
+  try{ if (typeof toast === 'function') toast(msg || 'Engellendi', 'err'); else alert(msg || 'Engellendi'); }
+  catch(e){}
+}
+async function ensureNotBlocked(id, ctx){
+  var st = await blockStateWith(id);
+  if (st && (st.i_block || st.theyBlock || st.they_block)){
+    var tb = !!(st.theyBlock || st.they_block);
+    if (ctx === 'call') toastBlocked(st.iBlock || st.i_block ? 'Bu kişiyi engellediniz. Arama yapılamaz.' : 'Bu kişi sizi engelledi. Arama yapılamaz.');
+    else toastBlocked(st.iBlock || st.i_block ? 'Bu kişiyi engellediniz. Mesaj gönderilemez.' : 'Bu kişi sizi engelledi. Mesaj gönderilemez.');
+    return false;
+  }
+  return true;
+}
+// === /t-block-v1-helpers ===
+
   let groups = load("p2p_groups", {});
   window.__p2pReloadGroups = function () { try { var g = load("p2p_groups", {}) || {}; Object.keys(groups).forEach(function (k) { if (!g[k]) delete groups[k]; }); Object.keys(g).forEach(function (k) { groups[k] = g[k]; }); } catch (e) {} };
-  
-
-  /* ---------------- block helpers (pairwise) ---------------- */
-  async function getBlockState(otherId) {
-    try {
-      if (window.P2PCloud && P2PCloud.blockState) {
-        return await P2PCloud.blockState(otherId);
-      }
-    } catch (e) {}
-    // fallback to local-only
-    return { iBlock: !!blocked[otherId], theyBlock: false };
-  }
-  async function doBlock(otherId) {
-    if (!otherId) return false;
-    try { if (window.P2PCloud && P2PCloud.blockUser) await P2PCloud.blockUser(otherId); } catch (e) {}
-    blocked[otherId] = 1; save("p2p_blocked", blocked);
-    toast(I18N.t("blocked"));
-    return true;
-  }
-  async function doUnblock(otherId) {
-    if (!otherId) return false;
-    try { if (window.P2PCloud && P2PCloud.unblockUser) await P2PCloud.unblockUser(otherId); } catch (e) {}
-    delete blocked[otherId]; save("p2p_blocked", blocked);
-    toast(I18N.t("unblock"));
-    return true;
-  }
-  async function blockChat(otherId) {
-    const nm = contactName(otherId);
-    const st = await getBlockState(otherId);
-    if (st.iBlock) {
-      if (!confirm(nm + " engeli kaldırılsın mı?")) return;
-      await doUnblock(otherId);
-    } else {
-      if (!confirm(nm + " engellensin mi?\n\nEngelleyince bu kişiyle arama ve sohbet bloklanır. Bu kişi sizin numaranızı uygulamada göremez.")) return;
-      await doBlock(otherId);
-      // this-device chat cleanup (optional)
-      try { msgs[otherId] = []; unread[otherId] = 0; save("p2p_messages", msgs); save("p2p_unread", unread); } catch (e) {}
-    }
-    // re-render info/chat header
-    try { paintChat(); } catch (e) {}
-  }
-let blocked = load("p2p_blocked", {});
+  let blocked = load("p2p_blocked", {});
+  let blockedRemote = load("p2p_blocked_remote", {});
   let msgs = load("p2p_messages", {});
   let sched = load("p2p_scheduled", {});
   let unread = load("p2p_unread", {});
@@ -284,7 +287,28 @@ let blocked = load("p2p_blocked", {});
   /* --- SOHBET SILME (yalniz sohbet; kisi kaydi contacts korunur) --- */
   function chatClearKey(){ return 'metodis_chatclear_v1:' + String(P && P.id || ''); }
   function chatClearedAt(cid){ try { const b = load(chatClearKey(), {}); return Number(b[String(cid)] || 0) || 0; } catch (e) { return 0; } }
-  function chatClearedCut(cid){ try { var c = chatClearedAt(cid); var cc = contacts[cid] || {}; if (cc.profileId) c = Math.max(c, chatClearedAt(String(cc.profileId))); return c; } catch (e) { return 0; } }
+  
+
+// === t-clear-v1-helper ===
+function clearChatMenuAction(cid){
+  try {
+    // mark cleared timestamp so UI hides old messages
+    const cut = Date.now();
+    const k = "p2p_chat_cleared_v1";
+    let mp = {};
+    try { mp = JSON.parse(localStorage.getItem(k) || "{}"); } catch(e) {}
+    mp[cid] = cut;
+    try { localStorage.setItem(k, JSON.stringify(mp)); } catch(e) {}
+    // also drop local msgs array if exists
+    try { if (typeof msgs === 'object' && msgs && msgs[cid]) { msgs[cid] = []; save('p2p_msgs', msgs); } } catch(e) {}
+    try { if (typeof unread === 'object' && unread) { unread[cid] = 0; save('p2p_unread', unread); } } catch(e) {}
+    try { if (typeof paintChatList === 'function') paintChatList(); } catch(e) {}
+    try { if (S && S.activeChat === cid) { try{ $('messages').innerHTML=''; }catch(e){} } } catch(e) {}
+  } catch(e) {}
+}
+// === /t-clear-v1-helper ===
+
+function chatClearedCut(cid){ try { var c = chatClearedAt(cid); var cc = contacts[cid] || {}; if (cc.profileId) c = Math.max(c, chatClearedAt(String(cc.profileId))); return c; } catch (e) { return 0; } }
   function markChatCleared(cid){ try { const k = chatClearKey(), b = load(k, {}); var now = Date.now();
       try { var l = msgs[cid] || []; for (var i = 0; i < l.length; i++) { var t = Number(l[i] && l[i].ts) || 0; if (t > now && t < now + 86400000) now = t; } } catch (e1) {}
       b[String(cid)] = now; var cc = contacts[cid] || {}; if (cc.profileId) b[String(cc.profileId)] = now;
@@ -358,7 +382,28 @@ let blocked = load("p2p_blocked", {});
     for(const id of ids){if(!id)continue;const tag='$'+id;for(const k in book){const e=book[k];if(e&&e.ids&&e.ids[tag])return true;}}
     return false;}
   for(const [cid,list] of Object.entries(msgs))if(Array.isArray(list))msgs[cid]=list.filter(m=>!suppressed(cid,m.ts,m.id,m.cloudId));
-  function isBlocked(...ids){
+  
+
+  async function ensureBlockState(cid){
+    try{
+      const id = String(cid||'');
+      if(!id || id.indexOf('g:')===0) return { iBlock:false, theyBlock:false };
+      const now = Date.now();
+      const cur = blockedRemote[id] || {};
+      if(cur && cur.ts && (now-cur.ts) < 60*1000) return { iBlock:!!cur.iBlock, theyBlock:!!cur.theyBlock };
+      if(window.P2PCloud && typeof window.P2PCloud.blockState==='function'){
+        const st = await window.P2PCloud.blockState(id);
+        blockedRemote[id] = { iBlock: !!(st&&st.iBlock), theyBlock: !!(st&&st.theyBlock), ts: now };
+        save('p2p_blocked_remote', blockedRemote);
+        return { iBlock: blockedRemote[id].iBlock, theyBlock: blockedRemote[id].theyBlock };
+      }
+    }catch(e){}
+    return { iBlock:false, theyBlock:false };
+  }
+  function isTheyBlockedMe(cid){
+    try{ const v = blockedRemote[String(cid||'')]||{}; return !!v.theyBlock; }catch(e){ return false; }
+  }
+function isBlocked(...ids){
     try{
       for(const v of ids){ if(!v) continue; const s=String(v);
         if(blocked[s]) return true;
@@ -374,13 +419,46 @@ let blocked = load("p2p_blocked", {});
   const saveAll = () => { save("p2p_messages", msgs); save("p2p_contacts", contacts); save("p2p_groups", groups); save("p2p_unread", unread); };
 
   /* ---------------- bildirim ---------------- */
-  function toast(text, kind) {
+  function __p2pLocDisabled(){ try{ return !!window.__P2P_DISABLE_LOCATION__; }catch(e){ return true; } }
+
+function toast(text, kind) {
     const el = document.createElement("div");
     el.className = "toast " + (kind || "");
     el.textContent = text;
     $("toasts").appendChild(el);
     setTimeout(() => { el.style.opacity = "0"; el.style.transition = ".3s"; setTimeout(() => el.remove(), 320); }, 3200);
   }
+
+// t-online-popup-v1: in-app popup when a recipient becomes online AND there are pending relay rows
+const __p2pOnlineSeen = {};
+async function checkOnlinePopupsOnce() {
+  try {
+    if (!(window.P2PCloud && window.P2PCloud.configured && window.P2PCloud.configured())) return;
+    const pm = (window.P2PCloud.presenceMap && window.P2PCloud.presenceMap()) || {};
+    const ids = Object.keys(pm || {});
+    for (const uid of ids) {
+      const nowOnline = !!pm[uid];
+      const prev = __p2pOnlineSeen[uid];
+      __p2pOnlineSeen[uid] = nowOnline;
+      if (!nowOnline || prev === true) continue; // only on transition offline->online
+      const cnt = await (window.P2PCloud.pendingCountFor ? window.P2PCloud.pendingCountFor(uid) : Promise.resolve(0));
+      if (cnt > 0) {
+        // try to resolve display name
+        let nm = '';
+        try { nm = (contacts && contacts[uid] && (contacts[uid].name || contacts[uid].nick || contacts[uid].username)) || ''; } catch(e) {}
+        toast((nm ? (nm + ' ') : '') + 'çevrimiçi (bekleyen: ' + cnt + ')');
+      }
+    }
+  } catch (e) {}
+}
+  function copyText(s) {
+    const ok = () => toast(T("copied"), "ok");
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(s).then(ok, () => fb());
+    else fb();
+    function fb() { const ta = document.createElement("textarea"); ta.value = s; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); ok(); } catch (e) {} ta.remove(); }
+  }
+
+
   function copyText(s) {
     const ok = () => toast(T("copied"), "ok");
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(s).then(ok, () => fb());
@@ -747,7 +825,6 @@ let blocked = load("p2p_blocked", {});
       S.conns[rid] = conn;
       if (contacts[rid]) {
         try { conn.send(helloPacket()); } catch (e) {}
-        if (P.shareLoc) sendLoc(rid);
       }
       renderAll();
     });
@@ -1060,7 +1137,7 @@ let blocked = load("p2p_blocked", {});
       case "hello": case "prof": {
         if (isBlocked(rid)) break;
         if (!contacts[rid]) break;
-        if (d.nick) contacts[rid].nick = d.nick;
+        if (d.nick) __setProfileName(rid, d.nick);
         contacts[rid].avatar = d.avatar || "";
         contacts[rid].slogan = d.slogan || "";
         contacts[rid].status = d.status || contacts[rid].status || "available";
@@ -1195,7 +1272,7 @@ let blocked = load("p2p_blocked", {});
     requestConnect(target);
   }
   /* ---- Madde 11: rehber eşleştirme (SHA-256 hash) + SMS davet ---- */
-  const'https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/metodis.apk';
+  const INVITE_URL = "https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/metodis.apk";
   async function hashPhone(phone) {
     const norm = String(phone || "").replace(/[^0-9]/g, "");
     const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("p2psmartchat:v2:" + norm));
@@ -1299,7 +1376,7 @@ let blocked = load("p2p_blocked", {});
     /* Engellenen kişiler: "Blocked user" satırı olarak listede kalır */
     Object.keys(blocked).forEach(id => {
       const b = blocked[id] || {};
-      out.push({ chatId: id, name: "Blocked user", avatar: "icons/deleted.png", isGroup: false, ts: b.ts || 0,
+      out.push({ chatId: id, name: (blocked[id] && (blocked[id].nick || blocked[id].id)) || id, avatar: "icons/deleted.png", isGroup: false, ts: b.ts || 0,
         preview: "Engellendi", unread: 0, online: false, status: "available", blocked: true });
     });
     /* Gruplar yalnızca Topluluklar sekmesinde görünür (Sohbetler listesine eklenmez). */
@@ -1659,9 +1736,9 @@ let blocked = load("p2p_blocked", {});
     if (!contacts[cid]) {
       contacts[cid] = { id: cid, nick: __okName(who) ? who : "", username: "", avatar: "" };
       try { save("p2p_contacts", contacts); } catch (e) {}
-    } else if (__okName(who) && (!__okName(contacts[cid].nick) || contacts[cid].nick === contacts[cid].id)) {
-      contacts[cid].nick = who; try { save("p2p_contacts", contacts); } catch (e) {}
-    } else if (!__okName(contacts[cid].nick)) {
+    } else if (__okName(who) && (!__okName((contacts[cid]&&contacts[cid].pname)||'') || (contacts[cid]&&contacts[cid].pname) === contacts[cid].id)) {
+    __setProfileName(cid, who);
+  } else if (!__okName(contacts[cid].nick)) {
       try { delete contacts[cid].nick; save("p2p_contacts", contacts); } catch (e) {}
     }
     if (!contacts[cid].full) {
@@ -1672,7 +1749,7 @@ let blocked = load("p2p_blocked", {});
             var p = map && map[cid];
             if (!p) return;
             const ct=contacts[cid] || (contacts[cid]={id:cid});
-            if(p.full_name || p.username) ct.nick=p.full_name || '@'+p.username;
+            if(p.full_name || p.username) __setProfileName(ct.id||cid, p.full_name || ('@'+p.username));
             if(p.username) ct.username=p.username;
             if(p.avatar_url) ct.avatar=p.avatar_url;
             save("p2p_contacts", contacts);
@@ -1853,13 +1930,13 @@ let blocked = load("p2p_blocked", {});
       const [p,s]=await Promise.all([
         db.from('profiles').select('id,full_name,username,avatar_url').eq('id',profile).maybeSingle(),
         (!rec.sc.path && !rec.sc.url && uuid.test(q.sid)) ? db.from('statuses').select('id,media_type,media_path,caption,expires_at').eq('id',q.sid).maybeSingle():Promise.resolve({data:null})]);
-      if(p.data){q.nick=p.data.full_name||q.nick||p.data.username;q.username=p.data.username||q.username;q.avatar=p.data.avatar_url||q.avatar;}
+      if(p.data){__setProfileName(sender, p.data.full_name || (p.data.username?('@'+p.data.username):''));q.username=p.data.username||q.username;q.avatar=p.data.avatar_url||q.avatar;}
       if(s.data){rec.sc.path=s.data.media_path;rec.sc.kind=s.data.media_type||rec.sc.kind;rec.sc.text=s.data.caption||rec.sc.text;rec.sc.exp=Date.parse(s.data.expires_at)||rec.sc.exp;}
     }catch(_){} }
     if(epoch!==statusTapEpoch || suppressed(sender,q.ts,key,ref,d._rowId))return;
     window.__metodisTapStage='Kayıt bulundu';
-    if(!q.nick && q.username)q.nick='@'+q.username;
-    if(q.nick && contacts[sender] && /^(bilinmeyen|unknown|metodis(?: chat)?$)/i.test(contacts[sender].nick||''))contacts[sender].nick=q.nick;
+    if(q.username) __setProfileName(sender, '@'+q.username);
+    if(q.nick && contacts[sender] && /^(bilinmeyen|unknown|metodis(?: chat)?$)/i.test(contacts[sender].nick||''))__setProfileName(sender, q.nick);
     scContactName(sender,q,null);saveAll();jumpToStatusMsg(sender,key,q.nick||q.username||'');scSign(sender,rec);
     // Re-sign expiring storage links without discarding a working URL on failure.
     if(rec.sc.path && rec.sc.url && cl && (!rec.sc.exp || rec.sc.exp>Date.now()))try {const signed=await cl.signedUrl(rec.sc.path);if(signed && signed!==rec.sc.url){rec.sc.url=signed;saveAll();if(S.activeChat===sender)renderMessages();}} catch(_){}
@@ -1895,7 +1972,7 @@ let blocked = load("p2p_blocked", {});
     try {
       if (nick || d.avatar || d.username || d.profileId) {
         contacts[cid] = contacts[cid] || { id: cid };
-        if (nick && (!contacts[cid].nick || contacts[cid].nick === cid || contacts[cid].nick === "Kişi" || contacts[cid].nick === "Bir kişi")) contacts[cid].nick = nick;
+        if (nick && (!contacts[cid].pname || contacts[cid].pname === cid || contacts[cid].pname === "Kişi" || contacts[cid].pname === "Bir kişi")) __setProfileName(cid, nick);
         if (d.username) contacts[cid].username = d.username;
         if (d.avatar) contacts[cid].avatar = d.avatar;
         if (d.profileId) contacts[cid].profileId = d.profileId;
@@ -1942,6 +2019,19 @@ let blocked = load("p2p_blocked", {});
     const sm = st(m.status || "available");
     paintPfp($("chatAvatar"), m.avatar, m.name);
     $("chatName").textContent = m.name;
+
+// __P2P_chatSubProfileNick_v2
+try{
+  var di = __displayName(cid);
+  if(di && di.sub){
+    var elSub = $("chatSub");
+    if(elSub){
+      var cur = String(elSub.textContent||"").trim();
+      elSub.textContent = cur ? (di.sub + " · " + cur) : di.sub;
+    }
+  }
+}catch(e){}
+
     let sub = "";
     if (m.isGroup) {
       sub = m.members.length + " üye · " + m.members.filter(online).length + " çevrimiçi";
@@ -2315,8 +2405,18 @@ let blocked = load("p2p_blocked", {});
     } catch (e) {}
   }
 
-  function sendText() {
+  async function sendText(){
+
+// t-block-v1-send-guard
+try {
+  var _cid = (S && S.activeChat) ? S.activeChat : (window.curChatId || window.activeChatId || '');
+  if (_cid) { var ok = await ensureNotBlocked(_cid, 'msg'); if(!ok) return; }
+} catch(e) {}
+
+
     const cid = S.activeChat; if (!cid) return;
+    if (isBlocked(cid)) { toast(t('blocked')); return; }
+    if (isTheyBlockedMe(cid)) { toast('Bu kişi sizi engelledi'); return; }
     const ta = $("msgInput");
     const text = ta.value.trim(); if (!text) return;
     const gm = cid.indexOf("g:") === 0;
@@ -2587,16 +2687,7 @@ let blocked = load("p2p_blocked", {});
       const c = profOf(cid), s = st(c.status);
       h += '<div class="info-row"><span class="k">Durum</span><span class="info-badge"><i class="dot ' + s.color + '"></i>' + T(s.label) + "</span></div>";
       h += '<div class="info-row"><span class="k">Bağlantı</span><span>' + (online(cid) ? "● çevrimiçi" : "○ çevrimdışı") + "</span></div>";
-      if (c.loc && Date.now() - (c.loc.ts || 0) < 24 * 3600e3) {
-        h += '<div class="loc-card"><div class="loc-addr">📍 ' + esc(c.loc.addr || (c.loc.lat.toFixed(5) + ", " + c.loc.lng.toFixed(5))) + "</div>" +
-          '<div class="hint" style="margin-bottom:8px">Son güncelleme: ' + hhmm(c.loc.ts) + "</div>" +
-          '<div class="loc-btns"><button class="btn ghost sm" id="mapToggleBtn">🗺 ' + T("mapOpen") + "</button>" +
-          '<a class="btn ghost sm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' + c.loc.lat + "," + c.loc.lng + '">Google</a>' +
-          '<a class="btn ghost sm" target="_blank" rel="noopener" href="https://yandex.com/maps/?pt=' + c.loc.lng + "," + c.loc.lat + "&z=16&l=map\">Yandex</a></div>" +
-          '<div class="map-wrap" id="mapWrap"><div id="mapEl"></div></div></div>';
-      } else {
-        h += '<div class="info-row"><span class="k">Konum</span><span class="muted">' + T("locNone") + "</span></div>";
-      }
+      // t-loc-v2-removed: location UI disabled
     } else {
       h += '<div class="info-row"><span class="k">Üyeler</span><span>' + m.members.length + "</span></div><div style=\"margin-top:8px\">";
       m.members.forEach(id => {
@@ -2614,6 +2705,22 @@ let blocked = load("p2p_blocked", {});
     else h += '<div class="label-mini">Grup</div><button class="btn danger block" id="leaveGroup">' + T("leave") + "</button>";
     body.innerHTML = h;
 
+// === t-block-v2-hide-phone-run ===
+(async function(){
+  try {
+    if (!(window.P2PCloud && P2PCloud.blockState)) return;
+    const stt = await P2PCloud.blockState(cid);
+    const bl = document.getElementById('blockFromInfo');
+    if (bl) bl.textContent = (stt && stt.iBlock) ? 'Engeli kaldır' : 'Engelle';
+    // If they blocked me, hide any phone/number fields (if present)
+    if (stt && stt.theyBlock) {
+      $$('#infoBody [data-phone], #infoBody .phone-row, #infoBody .phone').forEach(function(el){ try{ el.remove(); }catch(e){} });
+    }
+  } catch(e) {}
+})();
+// === /t-block-v2-hide-phone-run ===
+
+
     $$("#infoBody [data-mt]").forEach(b => b.onclick = () => {
       $$("#infoBody [data-mt]").forEach(x => x.classList.remove("active"));
       b.classList.add("active"); renderMediaArea(cid, b.dataset.mt);
@@ -2621,16 +2728,9 @@ let blocked = load("p2p_blocked", {});
     renderMediaArea(cid, "image");
     const mt = $("mapToggleBtn");
     if (mt) mt.onclick = () => toggleMap(c.loc);
-        const bl = $("blockFromInfo"); if (bl) bl.onclick = () => { blockChat(cid); closeModal("infoModal"); };
+    const bl = $("blockFromInfo"); if (bl) bl.onclick = () => { blockChat(cid); closeModal("infoModal"); };
     const lv = $("leaveGroup"); if (lv) lv.onclick = () => { leaveGroup(cid); closeModal("infoModal"); };
     const gm = $("openGroupMgr"); if (gm) gm.onclick = () => { closeModal("infoModal"); renderGroupMgr(cid); };
-    /* block button label */
-    try {
-      const blb = $("blockFromInfo");
-      if (blb) {
-        getBlockState(cid).then(function(st){ blb.textContent = st.iBlock ? I18N.t("unblock") : "Engelle"; });
-      }
-    } catch(e){}
     openModal("infoModal");
   }
   async function renderMediaArea(cid, kind) {
@@ -2699,51 +2799,78 @@ let blocked = load("p2p_blocked", {});
     } catch (e) { return null; }
     finally { if (to) clearTimeout(to); }
   }
-  function sendLoc(toId) {
-    if (!P.loc) return;
-    const pkt = { t: "loc", lat: P.loc.lat, lng: P.loc.lng, addr: P.loc.addr, ts: P.loc.ts };
-    // Gizlilik: profil/genel konum yayını kaldırıldı. (Konum sadece sohbet içinden istenince gönderilir.)
-    if (toId) { try { if (contacts[toId]) sendTo(toId, pkt); } catch (e) {} }
+
+  // ===== Konum (chat içinden, kullanıcı isteğiyle) =====
+  // Profilde sürekli paylaşım YOK. Kullanıcı yalnızca sohbette "Konum Gönder" veya "Canlı Konum" seçerse izin istenir.
+  function sendLoc(toId, loc) {
+    if (!loc || !toId) return;
+    const pkt = { t: "loc", lat: loc.lat, lng: loc.lng, addr: loc.addr || (loc.lat.toFixed(5) + ", " + loc.lng.toFixed(5)), ts: loc.ts || Date.now(), live: !!loc.live };
+    try { sendTo(toId, pkt); } catch (e) {}
   }
 
-function startLoc() {
-    stopLoc();
+  async function getLocOnce() {
+    return await new Promise((resolve, reject) => {
+      try {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, ts: Date.now() }),
+          (err) => reject(err),
+          { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 }
+        );
+      } catch (e) { reject(e); }
+    });
+  }
+
+  async function sendLocOnceToActiveChat() {
+    const cid = S.activeChat;
+    if (!cid) return;
+    try {
+      const base = await getLocOnce();
+      const addr = await reverseGeo(base.lat, base.lng);
+      const loc = { ...base, addr: addr || (base.lat.toFixed(5) + ", " + base.lng.toFixed(5)), live: false };
+      sendLoc(cid, loc);
+      toast(T("locSent") || "Konum gönderildi", "ok");
+    } catch (err) {
+      toast(T("locDenied") || "Konum izni verilmedi", "err");
+    }
+  }
+
+  function stopLiveLoc() { if (S.locTimer) clearInterval(S.locTimer); S.locTimer = null; S.liveLocCid = null; }
+
+  function startLiveLocFor(cid) {
+    stopLiveLoc();
+    if (!cid) return;
+    S.liveLocCid = cid;
     const tick = async () => {
-      if (!P.shareLoc) return;
-      navigator.geolocation.getCurrentPosition(pos => {
-        const lat = pos.coords.latitude, lng = pos.coords.longitude;
-        const fallback = lat.toFixed(5) + ", " + lng.toFixed(5);
-        P.loc = { lat, lng, addr: (P.loc && P.loc.lat === lat && P.loc.lng === lng && P.loc.addr) || fallback, ts: Date.now() };
-try { if (S._live && S._live.card && S._live.card.live) pushLiveLocation(S._live.card, S._live.cid); } catch (e) {}
-        reverseGeo(lat, lng).then(addr => {
-          try {
-            if (!addr || !P.shareLoc || !P.loc || P.loc.lat !== lat || P.loc.lng !== lng) return;
-            P.loc.addr = addr; P.loc.ts = Date.now();
-if (S._live && S._live.card && S._live.card.live) pushLiveLocation(S._live.card, S._live.cid);
-          } catch (e) {}
-        });
-      }, err => {
-        if (err && err.code === 1) {
-          stopLoc();
-          P.shareLoc = false; try { delete P.locUntil; } catch (e) {}
-          /* removed: profile-persisted live location */
-          if (!S._locDeniedShown) { S._locDeniedShown = true; toast(T("locDenied"), "err"); }
-        } else if (!S._locDeniedShown) { S._locDeniedShown = true; toast(T("locDenied"), "err"); }
-      }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 });
+      if (!S.liveLocCid) return;
+      try {
+        const base = await getLocOnce();
+        const addr = await reverseGeo(base.lat, base.lng);
+        const loc = { ...base, addr: addr || (base.lat.toFixed(5) + ", " + base.lng.toFixed(5)), live: true };
+        sendLoc(S.liveLocCid, loc);
+      } catch (err) {
+        stopLiveLoc();
+        toast(T("locDenied") || "Konum izni verilmedi", "err");
+      }
     };
     tick();
     S.locTimer = setInterval(tick, 17000);
   }
-  function stopLoc() { if (S.locTimer) clearInterval(S.locTimer); S.locTimer = null; }
 
-  /* ---- Madde 13: canlı konum kartı ---- */
-  function mapLinks(lat, lng) {
-    return {
-      osm: "https://www.openstreetmap.org/?mlat=" + lat + "&mlon=" + lng + "#map=17/" + lat + "/" + lng,
-      google: "https://www.google.com/maps?q=" + lat + "," + lng,
-      yandex: "https://yandex.com/maps/?pt=" + lng + "," + lat + "&z=17"
-    };
+  async function toggleLiveLocToActiveChat() {
+    const cid = S.activeChat;
+    if (!cid) return;
+    if (S.liveLocCid === cid) {
+      stopLiveLoc();
+      toast("Canlı konum durduruldu", "ok");
+      return;
+    }
+    // Kullanıcı isteği
+    if (!confirm("Canlı konum bu sohbette 15–20 saniyede bir güncellenerek gönderilecek. Başlatılsın mı?")) return;
+    startLiveLocFor(cid);
+    toast("Canlı konum başladı", "ok");
   }
+  // ===== Konum bitiş =====
+
   /* ---- Madde 5: süre seçimli, durdurulabilir canlı konum ---- */
   const LOC_KEY = "p2p_live_loc";
   function fmtLeft(ms) {
@@ -2789,7 +2916,7 @@ if (S._live && S._live.card && S._live.card.live) pushLiveLocation(S._live.card,
     const cid = S.activeChat; if (!cid) return;
     const expiresAt = Date.now() + minutes * 60000;
     S._locDeniedShown = false;
-    P.shareLoc = true; P.locUntil = expiresAt; /* Konum sadece sohbet içinden başlatılır; profil içinde kalıcı toggle yok. */
+    P.shareLoc = true; P.locUntil = expiresAt; save("p2p_profile_v2", P);
     const card = { id: uid(), me: true, type: "loc", live: true, mine: true, ts: Date.now(),
       lat: (P.loc && P.loc.lat) || null, lng: (P.loc && P.loc.lng) || null,
       addr: (P.loc && P.loc.addr) || "Konum alınıyor…", liveUntil: expiresAt, expiresAt: expiresAt };
@@ -2827,8 +2954,7 @@ if (S._live && S._live.card && S._live.card.live) pushLiveLocation(S._live.card,
     if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
     if (S._live && S._live.card === card) S._live = null;
     stopLoc();
-    P.shareLoc = false; try { delete P.locUntil; } catch (e) {}
-    /* removed: profile-persisted live location */
+        save("p2p_profile_v2", P);
     card.live = false; card.stoppedAt = Date.now();
     saveAll();
     try { localStorage.removeItem(LOC_KEY); } catch (e) {}
@@ -2894,6 +3020,7 @@ if (S._live && S._live.card && S._live.card.live) pushLiveLocation(S._live.card,
     }
   }
   function sendMapLocation() {
+  if (__p2pLocDisabled()) return toast('Konum devre dışı', 'warn');
     const cid = S.activeChat; if (!cid) return;
     if (!navigator.geolocation) return toast("Konum desteklenmiyor", "err");
     toast("Konum alınıyor…");
@@ -3314,6 +3441,14 @@ if (S._live && S._live.card && S._live.card.live) pushLiveLocation(S._live.card,
     Promise.resolve(startCall(kind === "video" ? "video" : "audio")).finally(() => { if (!CALL.on) S.activeChat = prev; });
   };
   async function startCall(kind) {
+
+// t-block-v1-call-guard
+try {
+  var _cid = (S && S.activeChat) ? S.activeChat : (window.curChatId || window.activeChatId || '');
+  if (_cid) { var ok = await ensureNotBlocked(_cid, 'call'); if(!ok) return; }
+} catch(e) {}
+
+
     const cid = S.activeChat; if (!cid) return;
     const recips = chatRecipients(cid).filter(reachable);
     if (!recips.length) return toast(T("onlineOnly"), "err");
@@ -3350,7 +3485,7 @@ if (S._live && S._live.card && S._live.card.live) pushLiveLocation(S._live.card,
     if (CALL.kind === "audio") $("selfTile").style.display = "none"; else $("selfTile").style.display = "";
   }
 
-  function onIncomingCall(rid, d) {
+  async function onIncomingCall(rid, d) {
     if (CALL.on) { sendTo(rid, { t: "call-no", cid: d.cid }); return; }
     CALL.pending = { rid, d };
     CALL.logDir = "in"; CALL.logPeer = rid; CALL.logKind = d.kind === "video" ? "video" : "audio";
@@ -3358,7 +3493,20 @@ if (S._live && S._live.card && S._live.card.live) pushLiveLocation(S._live.card,
     $("incName").textContent = c.nick || d.fromNick || "Arama";
     paintAvatar($("incAvatar"), c.avatar, c.nick);
     $("incKind").textContent = (d.kind === "video" ? "📹 Görüntülü toplantı daveti" : "📞 Sesli arama") + (d.gname ? " · " + d.gname : "");
-    $("incomingCallModal").classList.remove("hidden");
+    
+    // t-block-v1-incoming-guard
+    try {
+      var _rid = rid;
+      if (_rid) {
+        var _bs = (window.P2PCloud && P2PCloud.blockState) ? await P2PCloud.blockState(_rid) : null;
+        if (_bs && (_bs.i_block || _bs.they_block)) {
+          try { sendTo(_rid, { t: 'call-no', cid: d.cid }); } catch(e) {}
+          SND.ring('audio', false);
+          return;
+        }
+      }
+    } catch(e) {}
+$("incomingCallModal").classList.remove("hidden");
     SND.ring(d.kind, true);
   }
 
@@ -3779,7 +3927,7 @@ if (S._live && S._live.card && S._live.card.live) pushLiveLocation(S._live.card,
         P2PCloud.myPhone().then(function (cp) {
           if (!cp) return;
           try { if (window.__p2pNormPhone) cp = window.__p2pNormPhone(cp) || cp; } catch (e0) {}
-          if (!P.phone || P.phone !== cp) { P.phone = cp; /* removed: profile-persisted live location */ }
+          if (!P.phone || P.phone !== cp) { P.phone = cp; save("p2p_profile_v2", P); }
           const el = $("profPhone");
           if (el && document.activeElement !== el) el.value = cp;
           try { localStorage.setItem("p2p_qr_phone", cp); } catch (e1) {}
@@ -3802,7 +3950,8 @@ if (S._live && S._live.card && S._live.card.live) pushLiveLocation(S._live.card,
     $$("#profStatusPicker .st-opt").forEach(b => b.classList.toggle("on", b.dataset.status === P.status));
     $$("#themeSeg button").forEach(b => b.classList.toggle("on", b.dataset.themeVal === meta.theme));
     $("profLang").value = I18N.getLang() || "tr";
-$("sndMsg").value = (P.sounds && P.sounds.msg) || "crystal";
+    /* location ui removed */
+    $("sndMsg").value = (P.sounds && P.sounds.msg) || "crystal";
     $("sndCall").value = (P.sounds && P.sounds.call) || "corporate";
     $("sndVideo").value = (P.sounds && P.sounds.video) || "meeting";
     $("pinToggle").checked = !!P.pin;
@@ -3939,7 +4088,7 @@ async function saveProfile() {
         setTimeout(() => { startPeer(); }, 350);
       }
     } else if (phone) { P.phone = phone; }
-    /* removed: profile-persisted live location */
+    save("p2p_profile_v2", P);
     if (phone && (!hadPhone || __phoneChg)) {
       try { localStorage.setItem("p2p_qr_phone", phone); } catch (e1) {}
       try { window.dispatchEvent(new CustomEvent("p2p-phone-save", { detail: { phone: phone } })); } catch (e) {}
@@ -3950,7 +4099,7 @@ async function saveProfile() {
       try {
         if (window.P2PCloud && window.P2PCloud.saveAvatar) {
           P2PCloud.saveAvatar(P.avatar).then(function (url) {
-            if (url) { P.avatarUrl = url; /* removed: profile-persisted live location */ }
+            if (url) { P.avatarUrl = url; save("p2p_profile_v2", P); }
           }).catch(function (e) { console.warn("avatar upload", e && e.message); });
         }
       } catch (e) {}
@@ -3959,32 +4108,51 @@ async function saveProfile() {
     toast("Profil kaydedildi", "ok");
   }
   function setStatus(k) {
-    P.status = k; /* removed: profile-persisted live location */
+    P.status = k; save("p2p_profile_v2", P);
     paintProfileUI();
     broadcast({ t: "prof", nick: P.nick, avatar: P.avatar, slogan: P.slogan, status: P.status });
   }
-  async function setLocation(on){
-  try { toast('Konum paylaşımı profil ayarından kaldırıldı. Konumu sadece sohbetten gönder.'); } catch(e) {}
-  return;
-}
-
+  async function setLocation(on) {
+    if (on) {
+      if (!confirm(T("locConfirm"))) { /* location ui removed */ return; }
+      S._locDeniedShown = false;
+      P.shareLoc = true; try { delete P.locUntil; } catch (e) {}
+    } else {     save("p2p_profile_v2", P);
+    if (P.shareLoc) { startLoc(); toast(T("locOn"), "ok"); } else { stopLoc(); toast(T("locOff")); }
+  }
 
   /* ---------------- engelle / sil ---------------- */
-  function blockChat(cid) {
+  function blockChat(cid, opts) {
     if (cid.indexOf("g:") === 0) return leaveGroup(cid);
-    forgetEvents(cid,msgs[cid],true);
     const _bc = contacts[cid] || {};
     const _pid = String(_bc.profileId || delAlias(cid) || "");
-    blocked[cid] = { id: cid, nick: _bc.nick || cid, profileId: _pid, ts: Date.now() };
+    const nm = _bc.nick || cid;
+
+    // === t-block-v2-toggle ===
+    opts = opts || {};
+    const already = !!(blocked && blocked[cid]);
+    if (already && !opts.forceBlock) {
+      if (!confirm(nm + " engeli kaldırılsın mı?")) return;
+      try { delete blocked[cid]; save("p2p_blocked", blocked); } catch(e) {}
+      try { if (window.P2PCloud && P2PCloud.unblockUser && _pid) P2PCloud.unblockUser(_pid); } catch(e) {}
+      toast(nm + " için engel kaldırıldı", "ok");
+      return;
+    }
+    if (!already) {
+      }
+    // === /t-block-v2-toggle ===
+
+    if (!confirm(nm + " engellensin mi?\n\nEngelleyince bu kisi size mesaj/arama yapamaz ve siz de onunla mesaj/arama yapamazsiniz.")) return;
+    // local mark
+    blocked[cid] = { id: cid, nick: nm, profileId: _pid, ts: Date.now() };
     save("p2p_blocked", blocked);
-    delete contacts[cid]; save("p2p_contacts", contacts);
-    /* Sohbet geçmişi silinir */
+    // do NOT delete contact (so blocker still sees name/phone)
+    // clear chat locally (optional): keep minimal - clear messages and unread
     try { msgs[cid] = []; unread[cid] = 0; save("p2p_msgs", msgs); save("p2p_unread", unread); } catch (e) {}
-    /* Bulut verisi (mesajlar, arkadaşlık, medya) silinir */
-    try { if (window.P2PCloud && window.P2PCloud.deleteConversation && _pid) window.P2PCloud.deleteConversation(_pid).catch(function(){}); } catch (e) {}
-    if (S.conns[cid]) { try { S.conns[cid].send({ t: "blocked" }); S.conns[cid].close(); } catch (e) {} delete S.conns[cid]; }
-    closeChat(); toast(T("blocked"), "ok"); renderAll();
-  }
+    // cloud block (server-side)
+    try { if (window.P2PCloud && window.P2PCloud.blockUser) window.P2PCloud.blockUser(_pid || cid).catch(function(){}); } catch(e) {}
+    renderAll();
+}
   function blockedAvatarHTML() {
     return '<span class="blk-b">B</span>' +
       '<svg class="blk-ban" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#e11d2a"/>' +
@@ -4004,13 +4172,6 @@ async function saveProfile() {
           '<div class="blkpf-sk"><i></i><span></span></div>' +
         '</div>' +
       '</div>';
-    /* block button label */
-    try {
-      const blb = $("blockFromInfo");
-      if (blb) {
-        getBlockState(cid).then(function(st){ blb.textContent = st.iBlock ? I18N.t("unblock") : "Engelle"; });
-      }
-    } catch(e){}
     openModal("infoModal");
   }
   function openDeletedProfile() {
@@ -4027,13 +4188,6 @@ async function saveProfile() {
           '<div class="blkpf-sk"><i></i><span></span></div>' +
         '</div>' +
       '</div>';
-    /* block button label */
-    try {
-      const blb = $("blockFromInfo");
-      if (blb) {
-        getBlockState(cid).then(function(st){ blb.textContent = st.iBlock ? I18N.t("unblock") : "Engelle"; });
-      }
-    } catch(e){}
     openModal("infoModal");
   }
   let delTarget = null;
@@ -4045,8 +4199,12 @@ async function saveProfile() {
   }
   function deleteContactConfirm(alsoBlock) {
     const cid = delTarget; delTarget = null;
+    const cb = document.getElementById("cmpAlso");
+    const alsoReport = !!(cb && cb.checked);
+    if (cb) cb.checked = false;
     closeModal("deleteContactModal");
     if (!cid) return;
+    if (alsoReport && window.P2PComplaint) { try { window.P2PComplaint.open(cid); } catch (e) {} }
     if (alsoBlock) { blockChat(cid); return; }   // blockChat: kişiyi siler + engeller
     removeChat(cid);                             // sadece sil (tekrar istek atılabilir)
   }
@@ -4172,7 +4330,7 @@ async function saveProfile() {
       const id = (await phoneToId(phone)) || randId(10);
       P = { id, nick, email: mail, avatar: S.avatarTemp || "", slogan: "", status: "available", phone,
         shareLoc: false, pin: "", autoLock: false, sounds: { msg: "crystal", call: "corporate", video: "meeting" } };
-      /* removed: profile-persisted live location */
+      save("p2p_profile_v2", P);
       enterApp();
     };
 
@@ -4185,7 +4343,7 @@ async function saveProfile() {
     $("profAvatarPick").onclick = () => pickImage(src => { P.avatarTemp = src; setAvatar($("profAvatar"), src, P.nick); });
     $("profSave").onclick = saveProfile;
     $$("#profStatusPicker .st-opt").forEach(b => b.onclick = () => {
-      P.status = b.dataset.status; /* removed: profile-persisted live location */
+      P.status = b.dataset.status; save("p2p_profile_v2", P);
       $$("#profStatusPicker .st-opt").forEach(x => x.classList.toggle("on", x === b));
       paintProfileUI(); broadcast({ t: "prof", nick: P.nick, avatar: P.avatar, slogan: P.slogan, status: P.status });
     });
@@ -4194,22 +4352,23 @@ async function saveProfile() {
     $("profLang").onchange = e => { I18N.setLang(e.target.value); renderAll(); };
     $("copyIdBtn").onclick = () => copyText(P.id);
     $("shareQrBtn").onclick = () => { renderQR(); openModal("qrModal"); };
-$("sndMsg").onchange = e => { P.sounds.msg = e.target.value; /* removed: profile-persisted live location */ SND.msg(e.target.value); };
-    $("sndCall").onchange = e => { P.sounds.call = e.target.value; /* removed: profile-persisted live location */ };
-    $("sndVideo").onchange = e => { P.sounds.video = e.target.value; /* removed: profile-persisted live location */ };
+    /* location ui removed */
+    $("sndMsg").onchange = e => { P.sounds.msg = e.target.value; save("p2p_profile_v2", P); SND.msg(e.target.value); };
+    $("sndCall").onchange = e => { P.sounds.call = e.target.value; save("p2p_profile_v2", P); };
+    $("sndVideo").onchange = e => { P.sounds.video = e.target.value; save("p2p_profile_v2", P); };
     $$("[data-preview]").forEach(b => b.onclick = () => {
       const k = b.dataset.preview;
       if (k === "msg") SND.msg(P.sounds.msg);
       else { SND.ring(k, true); setTimeout(() => SND.ring(k, false), 3600); }
     });
-    $("pinToggle").onchange = e => { if (!e.target.checked) { P.pin = ""; /* removed: profile-persisted live location */ } else { $("pinInput").focus(); } };
+    $("pinToggle").onchange = e => { if (!e.target.checked) { P.pin = ""; save("p2p_profile_v2", P); } else { $("pinInput").focus(); } };
     $("pinSaveBtn").onclick = () => {
       const v = $("pinInput").value.replace(/\D/g, "");
       if (v.length !== 4) return toast(T("pinBad"), "err");
-      P.pin = v; /* removed: profile-persisted live location */ $("pinToggle").checked = true; $("pinInput").value = "";
+      P.pin = v; save("p2p_profile_v2", P); $("pinToggle").checked = true; $("pinInput").value = "";
       toast(T("pinSaved"), "ok");
     };
-    $("autoLockToggle").onchange = e => { P.autoLock = e.target.checked; /* removed: profile-persisted live location */ };
+    $("autoLockToggle").onchange = e => { P.autoLock = e.target.checked; save("p2p_profile_v2", P); };
     $("wipeBtn").onclick = () => { if (confirm(T("wipe"))) { localStorage.clear(); indexedDB.deleteDatabase("p2p_files_v1"); location.reload(); } };
     $("lockBtn").onclick = () => lockScreen();
 
@@ -4267,7 +4426,19 @@ $("sndMsg").onchange = e => { P.sounds.msg = e.target.value; /* removed: profile
       const _mcItems = [
         { label: "🔍 Sohbette ara", fn: () => { try { openChatSearch(); } catch (e) {} } },
         { label: (isChatMuted(S.activeChat) ? "🔔 Bildirimlerin sesini aç" : "🔕 Bildirimleri sessize al"), fn: () => { const _mc = S.activeChat; if (!_mc) return; const _mon = toggleChatMuted(_mc); toast(_mon ? "Bu sohbetin bildirimleri sessize alındı" : "Bu sohbetin bildirimleri açıldı", "ok"); } },
-        { label: "🧹 Sohbeti temizle", fn: () => { const c = S.activeChat; if (c) { forgetEvents(c, msgs[c], true); msgs[c] = []; try{ markChatCleared(c); unread[c]=0; save('p2p_unread', unread); }catch(e){} saveAll(); renderMessages(); renderChatList(); toast(T("cleared"), "ok"); } } },
+        { label: "🧹 Sohbeti temizle", fn: () => { const c = S.activeChat; if (c) { forgetEvents(c, msgs[c], true); msgs[c] = [
+
+,{ label: "🚫 Şikayet et (Engelle)", fn: async () => {
+    try {
+      const cid = S.activeChat;
+      if (!cid) return;
+      // best-effort complaint
+      try { if (window.P2PCloud && P2PCloud.sendComplaint) await P2PCloud.sendComplaint({ target_id: cid, reason: 'user_report' }); } catch(e) {}
+      try { if (typeof blockChat === 'function') blockChat(cid, { forceBlock: true }); } catch(e) {}
+      try { if (typeof clearChatMenuAction === 'function') clearChatMenuAction(cid); else { forgetEvents(cid, msgs[cid], true); msgs[cid]=[]; saveAll(); renderMsgs(cid); } } catch(e) {}
+      toast('Şikayet alındı. Kişi engellendi.', 'ok');
+    } catch(e) { try{ toast('İşlem yapılamadı','err'); }catch(_){} }
+}}]; try{ markChatCleared(c); unread[c]=0; save('p2p_unread', unread); }catch(e){} saveAll(); renderMessages(); renderChatList(); toast(T("cleared"), "ok"); } } },
         { label: "🔒 Ekranı kilitle", fn: lockScreen },
         { label: "🗑 Sohbeti sil", cls: "danger", fn: () => openDeleteContact(S.activeChat) },
         { label: "🚫 Engelle", cls: "danger", fn: () => blockChat(S.activeChat) }
@@ -4282,7 +4453,7 @@ $("sndMsg").onchange = e => { P.sounds.msg = e.target.value; /* removed: profile
       openMenu($("chatMenuBtn"), _mcItems);
     };
 
-    if ($("locPinBtn")) $("locPinBtn").onclick = () => openLocationDuration();
+    if ($("$1/*loc-disabled*/")) $("$1/*loc-disabled*/").onclick = () => openLocationDuration();
     if ($("importContactsBtn")) $("importContactsBtn").onclick = () => importContacts();
     if ($("manualPhoneBtn")) $("manualPhoneBtn").onclick = () => runManualPhones();
     $("delOnlyBtn").onclick = () => deleteContactConfirm(false);
@@ -4325,9 +4496,9 @@ $("sndMsg").onchange = e => { P.sounds.msg = e.target.value; /* removed: profile
       document.addEventListener("click", e => { if (!e.target.closest(".plus-wrap")) closePlusMenu(); });
     })();
     $("attachBtn").onclick = () => { closePlusMenu(); $("fileInput").click(); };
-    if ($("locPinBtn")) $("locPinBtn").onclick = () => { closePlusMenu(); openLocationDuration(); };
+    if ($("$1/*loc-disabled*/")) $("$1/*loc-disabled*/").onclick = () => { closePlusMenu(); openLocationDuration(); };
     if ($("scheduleBtn")) $("scheduleBtn").onclick = () => { closePlusMenu(); openScheduleModal(); };
-    if ($("mapLocBtn")) $("mapLocBtn").onclick = () => { closePlusMenu(); sendMapLocation(); };
+    if ($("$1/*loc-disabled*/")) $("$1/*loc-disabled*/").onclick = () => { closePlusMenu(); sendMapLocation(); };
     $("fileInput").onchange = e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) sendFiles(f); };
     $("replyCancel").onclick = hideReply;
 
@@ -4669,7 +4840,38 @@ $("sndMsg").onchange = e => { P.sounds.msg = e.target.value; /* removed: profile
     setInterval(function () { try { var s = myStateNow(); if (s !== _lastStateSent) { _lastStateSent = s; if (window.P2PCloud && window.P2PCloud.touchPresence) window.P2PCloud.touchPresence(s); } } catch (e) {} }, 4000);
     try { window.addEventListener("pagehide", function () { /* varlik duzeltmesi: sayfa gizlenince "off" YAZILMAZ; uygulamaya donunce cevrimici kalir */ }); } catch (e) {}
     try {
-      var _refreshPresence = function () { try { _lastStateSent = ""; var _s = myStateNow(); _lastStateSent = _s; if (window.P2PCloud && window.P2PCloud.touchPresence) window.P2PCloud.touchPresence(_s); } catch (e) {} };
+      var _refreshPresence = function () { try { _lastStateSent = ""; var _s = myStateNow(); _lastStateSent = _s; if (window.P2PCloud && window.P2PCloud.touchPresence) window.P2PCloud.touchPresence(_s)
+// t-relay-v1-online-popup
+try {
+  if (document.hidden) return;
+  window.__p2p_online_prev = window.__p2p_online_prev || {};
+  var prev = window.__p2p_online_prev;
+  var pm = null;
+  try { pm = (window.P2PCloud && typeof window.P2PCloud.presenceMap === 'function') ? window.P2PCloud.presenceMap() : null; } catch(e) { pm = null; }
+  if (pm && window.P2PCloud && typeof window.P2PCloud.pendingCountFor === 'function') {
+    Object.keys(pm).forEach(function(pid) {
+      try {
+        if (!pid || (typeof P !== 'undefined' && pid === P.id)) return;
+        var v = pm[pid];
+        var online = false;
+        if (typeof v === 'boolean') online = v;
+        else if (v && typeof v === 'object') online = !!(v.online || v.is_online || v.on);
+        var was = !!prev[pid];
+        prev[pid] = online;
+        if (!was && online) {
+          window.P2PCloud.pendingCountFor(pid).then(function(n) {
+            if (n && n > 0) {
+              var name = (typeof contacts !== 'undefined' && contacts && contacts[pid] && (contacts[pid].nick||contacts[pid].name)) || pid;
+              if (typeof toast === 'function') toast(name + ' online (bekleyen ' + n + ' mesaj)', 'info');
+              else console.log('online pending', pid, n);
+            }
+          }).catch(function(){});
+        }
+      } catch(e) {}
+    });
+  }
+} catch(e) {}
+; } catch (e) {} };
       window.addEventListener("pageshow", function () { _refreshPresence(); });
       document.addEventListener("visibilitychange", function () { if (!document.hidden) _refreshPresence(); });
       window.addEventListener("focus", function () { _refreshPresence(); });
@@ -4717,6 +4919,24 @@ $("sndMsg").onchange = e => { P.sounds.msg = e.target.value; /* removed: profile
   }
   function enterApp() {
     showScreen("appScreen");
+
+  try { setInterval(checkOnlinePopupsOnce, 15000); } catch(e) {}
+
+
+// t-relay-v1-expired-sweep: app acilinca 24 saati gecen gonderileri temizle ve popup goster
+try {
+  setTimeout(async function(){
+    try {
+      var n = await (window.P2PCloud && P2PCloud.sweepExpiredSent ? P2PCloud.sweepExpiredSent() : 0);
+      if (n && n > 0) {
+        if (typeof toast === 'function') toast(n + ' mesaj teslim edilemedi (24 saat geçti)', 'warn');
+        else alert(n + ' mesaj teslim edilemedi (24 saat geçti)');
+      }
+    } catch(e) {}
+  }, 2500);
+} catch(e) {}
+
+
     applyTheme(meta.theme || "dark");
     startCloudSync();
     paintProfileUI();
@@ -4727,8 +4947,7 @@ $("sndMsg").onchange = e => { P.sounds.msg = e.target.value; /* removed: profile
     renderAll();
     if (P.shareLoc) {
       if (P.locUntil && Date.now() >= P.locUntil) {
-        P.shareLoc = false; try { delete P.locUntil; } catch (e) {} /* removed: profile-persisted live location */ stopLoc();
-      } else startLoc();
+              } else startLoc();
     }
   }
 
@@ -4988,4 +5207,15 @@ $("sndMsg").onchange = e => { P.sounds.msg = e.target.value; /* removed: profile
   setInterval(sync, 60000);
   try { document.addEventListener("visibilitychange", function () { if (!document.hidden) sync(); }); } catch (e) {}
   try { window.addEventListener("online", sync); } catch (e) {}
+})();
+
+// t-relay-v1-subscribe-hook
+(function(){
+  if (!window.P2PCloud || typeof window.P2PCloud.subscribe !== 'function') return;
+  try {
+    window.P2PCloud.subscribe(function(evt){
+      try { _p2pRelayMarkRealtime(); } catch(e){}
+      try { if (window.P2PCloud && typeof window.P2PCloud.pullQueue === 'function') if (_p2pRelayRecentlyRealtime()) { /* skip poll right after realtime */ } else { if (window.P2PCloud && typeof window.P2PCloud.pullQueue === "function") window.P2PCloud.pullQueue(); } } catch(e){}
+    });
+  } catch(e){}
 })();
