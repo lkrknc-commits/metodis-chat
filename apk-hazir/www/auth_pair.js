@@ -158,7 +158,7 @@
       var b = document.createElement("button");
       b.id = "p2pLoginEntry"; b.type = "button"; b.className = "btn ghost block";
       b.style.cssText = "margin-top:10px";
-      b.textContent = "Zaten üyeyim — Giriş Yap";
+      b.textContent = "Zaten şifrem var";
       b.onclick = function () {
         try {
           window.__p2pPwdPinned = Date.now();
@@ -168,7 +168,7 @@
           var em = document.getElementById("pwdEmail"); if (em) { try { em.focus(); } catch (e) {} }
         } catch (e) {}
       };
-      pp.parentNode.insertBefore(b, pp.nextSibling);
+      pp.appendChild(b);
     } catch (e) {}
   }
   window.__p2pShowComplete = function (phone) {
@@ -213,8 +213,23 @@
     else { buildLocalOverlay(); setMode("register"); }
     const o = $("authOverlay"); if (o) o.classList.remove("hidden");
     try { ensureLoginEntry(); } catch (e) {}
-    if (typeof window.__p2pSimpleLogin === "function") window.__p2pSimpleLogin();
-    returningUserPane();
+    // Şifre formu yalnızca mevcut hesap düğmesine tıklanınca açılır.
+  }
+  function showAfterLanguage() {
+    const lang = $("langScreen");
+    if (lang && window.I18N && !window.I18N.hasLang()) {
+      const onChoice = function (e) {
+        if (!e.target.closest(".lang-btn")) return;
+        setTimeout(function () {
+          if (!window.I18N.hasLang()) return;
+          lang.removeEventListener("click", onChoice);
+          showOverlay();
+        }, 0);
+      };
+      lang.addEventListener("click", onChoice);
+      return;
+    }
+    showOverlay();
   }
   function hideOverlay() { const o = $("authOverlay"); if (o) o.classList.add("hidden"); }
   function err(id, msg) { const e = $(id); if (!e) return; e.textContent = msg; e.classList.toggle("hidden", !msg); }
@@ -533,7 +548,7 @@
     $("btnPwdGo").onclick = async () => {
       pErr(""); cErr("");
       const modes = window.__p2pLoginModes;
-      if (typeof modes === "function" && (await modes(false)).email === false) return pErr("E-posta ile giriş şu anda kapalı.");
+      if (PWD_REG && typeof modes === "function" && (await modes(false)).email === false) return pErr("E-posta ile giriş şu anda kapalı.");
       const em = ($("pwdEmail").value||"").trim(), pw = $("pwdPass").value||"";
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return pErr("Geçerli bir e-posta adresi girin.");
       if (pw.length < 6) return pErr("Şifre en az 6 karakter olmalı.");
@@ -1078,7 +1093,7 @@
     if (window.P2PCloud && window.P2PCloud.configured()) {
       try {
         const u = await window.P2PCloud.currentUser();
-        if (!u) { showOverlay(); return; }
+        if (!u) { showAfterLanguage(); return; }
         const cp = await window.P2PCloud.myProfile();
         if (!cp && window.P2PCloud.lastNetError && window.P2PCloud.lastNetError()) {
           /* Ağ yok: yerel oturumla devam et; kullanıcı kendiliğinden çıkmasın. */
@@ -1116,7 +1131,7 @@
         phone: p.phone || "", at: Date.now() });
       return;
     }
-    if (!acc) showOverlay();
+    if (!acc) showAfterLanguage();
     profileButton(); privacyInstall();
     const q = new URLSearchParams(location.search);
     if (q.get("pair")) desktopListen(q.get("pair").toUpperCase());
@@ -1344,9 +1359,9 @@
     setBtn("btnLinkedin", m.linkedin);
     setBtn("btnTelegram", m.telegram);
     setBtn("btnEmail", m.email);
-    setBtn("btnPwd", m.email);
-    setBtn("p2pLoginEntry", m.email);
-    setBtn("btnLoginNow", m.email);
+    setBtn("btnPwd", false);
+    setBtn("p2pLoginEntry", true);
+    setBtn("btnLoginNow", false);
     setBtn("btnRegisterNow", m.email);
     setBtn("btnForgotNow", m.email);
     setBtn("webPairBtn", m.qr);
@@ -1363,21 +1378,8 @@
         note.textContent = "Yönetici tüm giriş yöntemlerini kapatmış. Lütfen daha sonra tekrar deneyin.";
       } else if (note) note.parentNode && note.parentNode.removeChild(note);
     }
-    var pwdNotice = document.getElementById("lmPwdDisabled");
-    var pwd = document.getElementById("pwdPane");
-    if (pwd) {
-      var blocked = !m.email;
-      if (blocked && !pwd.classList.contains("hidden")) {
-        if (!pwdNotice) {
-          pwdNotice = document.createElement("p");
-          pwdNotice.id = "lmPwdDisabled";
-          pwdNotice.className = "auth-err";
-          pwdNotice.setAttribute("role", "status");
-          pwd.appendChild(pwdNotice);
-        }
-        pwdNotice.textContent = "E-posta ile giriş şu anda kapalı. Geri dönerek başka bir yöntem seçebilirsiniz.";
-      } else if (pwdNotice) pwdNotice.remove();
-    }
+    var entry = document.getElementById("p2pLoginEntry");
+    if (pp && entry && pp.lastElementChild !== entry) pp.appendChild(entry);
     var map = { emailPane: m.email, tgPane: m.telegram, forgotPane: m.email, newPassPane: m.email, phonePane: m.phone, telPane: m.phone, smsPane: m.phone };
     Object.keys(map).forEach(function (id) {
       if (map[id]) return;

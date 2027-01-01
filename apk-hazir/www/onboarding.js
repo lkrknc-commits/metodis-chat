@@ -535,22 +535,7 @@
   }
 
   function init() {
-    if (loggedIn()) { watchStoredPhone(); return; }
-    var _em0 = ""; try { _em0 = localStorage.getItem("p2p_last_email") || ""; } catch (e) {}
-    if (_em0 && g(K.done, "") === "1") { openLoginEmail(); return; }
-    if (g(K.done, "") === "1") { watchStoredPhone(); return; }
-    /* Giriş Modları: SMS (telefon) kapalıysa SMS/profil ekranı hiç çizilmeden e-posta/şifre formuna geç */
-    function _start() { build(); show(1); }
-    try {
-      if (typeof window.__p2pLoginModes === "function") {
-        window.__p2pLoginModes(false).then(function (m) {
-          if (m && m.phone === false) { fallback("sms_kapali"); return; }
-          _start();
-        }).catch(function () { _start(); });
-        return;
-      }
-    } catch (e) {}
-    _start();
+    if (loggedIn()) watchStoredPhone();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
