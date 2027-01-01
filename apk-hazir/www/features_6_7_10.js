@@ -166,7 +166,16 @@
     /* eski sekme icerigi yeni sekmede gorunmesin: paneli hemen temizle, gec gelen render yoksayilir */
     window.__p2pTabSeq = (window.__p2pTabSeq || 0) + 1;
     if (!isChats && panel) { panel.innerHTML = '<div class="empty-list">Yükleniyor…</div>'; panel.dataset.tab = t; }
-    if (t === "status") renderStatusTab();
+    if (t === "status") {
+      const seq = window.__p2pTabSeq;
+      const showUnavailable = () => {
+        if (seq !== window.__p2pTabSeq || panel.dataset.tab !== "status" || !panel.querySelector("[data-status-loading]")) return;
+        panel.innerHTML = '<div class="empty-list">Durumlar şu anda yüklenemedi. Yeniden denemek için başka bir sekmeye geçip Durum’u açın.</div>';
+      };
+      panel.firstElementChild.setAttribute("data-status-loading", "");
+      const timer = setTimeout(showUnavailable, 12000);
+      renderStatusTab().catch(showUnavailable).finally(() => clearTimeout(timer));
+    }
     if (t === "calls") renderCallsTab();
     if (t === "communities") { renderCommunitiesTab(); try { gvSync(true); } catch (e) {} }
   }

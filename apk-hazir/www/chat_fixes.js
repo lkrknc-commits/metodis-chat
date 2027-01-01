@@ -60,13 +60,7 @@
   /* app.js listeyi bosalttigi ANDA geri koyar (mikro gorev = boyamadan once) */
   function adminTut() {
     var mevcut = document.getElementById("admChatEntry");
-    if (gizliMi()) { if (mevcut && mevcut.parentNode) mevcut.parentNode.removeChild(mevcut); return; }
-    var ul = document.getElementById("chatList");
-    if (!ul) return;
-    if (mevcut && mevcut.parentNode === ul) { silBtn(mevcut, adminSil); return; }
-    if (mevcut && mevcut.parentNode) mevcut.parentNode.removeChild(mevcut);
-    var li = yeniAdminSatiri();
-    ul.insertBefore(li, ul.firstChild || null);
+    if (mevcut) mevcut.remove();
   }
 
   function normalTara() {

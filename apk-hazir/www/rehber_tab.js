@@ -253,7 +253,10 @@
     } catch (e) { izHata = (e && e.message ? e.message : String(e)); }
     if (izinVar) { try { localStorage.removeItem("metodis_izin_red_v1"); } catch (e) {} }
     else if (izinSoruldu && !zorla) { try { localStorage.setItem("metodis_izin_red_v1", "1"); } catch (e) {} }
-    if (!izinVar && !zorla) { yukleniyor = false; ciz(); return; }
+    if (!izinVar) {
+      durum(izHata ? "Rehber izni alınamadı: " + izHata : "Kişiler izni verilmedi. Android Ayarları → Uygulamalar → Metodis Chat → İzinler → Kişiler.");
+      yukleniyor = false; ciz(); return;
+    }
 
     durum("Rehber okunuyor\u2026");
     var ham = [];
