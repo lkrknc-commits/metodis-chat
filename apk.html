@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b1220" />
+  <title>Metodis Chat - APK indir</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0b1220;color:#e6edf7;margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:16px}
+    .card{max-width:520px;width:100%;background:#131c2e;border:1px solid #233149;border-radius:14px;padding:18px}
+    h1{font-size:18px;margin:0 0 8px}
+    p{margin:6px 0;color:#9ab0cf;font-size:14px;line-height:1.5}
+    a.btn{display:inline-block;margin-top:12px;background:#2563eb;color:#fff;text-decoration:none;font-weight:700;padding:10px 14px;border-radius:10px}
+    code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#c7d2fe}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>APK indiriliyor…</h1>
+    <p>İndirme otomatik başlamazsa aşağıdaki düğmeye basın.</p>
+    <a class="btn" id="dl" href="#">APK İndir</a>
+    <p style="margin-top:12px;font-size:12px;color:#6b7f9d">Kaynak: GitHub Release (latest) · Dosya: <code>app-release.apk</code></p>
+  </div>
+  <script>
+  (function(){
+    var fallback = 'https://github.com/lkrknc-commits/metodis-chat/releases/latest';
+    var api = 'https://api.github.com/repos/lkrknc-commits/metodis-chat/releases/latest';
+    var wantName = 'app-release.apk';
+    function go(url){
+      try { location.replace(url); } catch(e){ location.href = url; }
+    }
+    function setBtn(url){
+      var a=document.getElementById('dl');
+      a.href=url;
+    }
+    fetch(api, { headers: { 'Accept': 'application/vnd.github+json' } })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        var url=null;
+        if (j && Array.isArray(j.assets)){
+          for (var i=0;i<j.assets.length;i++){
+            var a=j.assets[i];
+            if (a && a.name===wantName && a.browser_download_url){ url=a.browser_download_url; break; }
+          }
+        }
+        if (!url && j && j.assets && j.assets[0] && j.assets[0].browser_download_url){
+          url = j.assets[0].browser_download_url;
+        }
+        if (!url){ setBtn(fallback); return; }
+        setBtn(url);
+        setTimeout(function(){ go(url); }, 80);
+      })
+      .catch(function(){ setBtn(fallback); });
+  })();
+  </script>
+</body>
+</html>

@@ -1,5 +1,8 @@
 /* Giris ekrani sag ust: Android / Bilgisayar / iPhone kurulum simgeleri */
 (function () {
+  // QR-only mod (PC): kur/indir butonu gosterme
+  try{ if(window.__P2P_QR_ONLY__){ var b=document.getElementById('deskInstallBtn'); if(b) b.style.display='none'; } }catch(e){}
+
   "use strict";
   var ICONS = "instIcons", SHEET = "instSheet", STYLE = "instIconsStyle";
 
@@ -159,8 +162,6 @@
 
 // Desktop install button bridge (Bilgisayarda kur)
 (function(){
-  if (document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('p2p-qr-only')) { try { var b=document.getElementById('deskInstallBtn'); if(b) b.style.display='none'; } catch(e){} return; }
-
   try{
     var deferredPrompt = null;
     window.addEventListener('beforeinstallprompt', function(e){

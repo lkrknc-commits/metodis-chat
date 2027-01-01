@@ -11,9 +11,6 @@
 <title>Metodis Smart Chat</title>
 
 <style>
-/* desktop install button: show ONLY on QR screen */
-#deskInstallBtn{display:none!important}
-
 /* profil ust barindan kaldirilan ikonlar: grup kur, yeni kisi ekle, davet */
 #profQuick #newGroupBtn,#profQuick #addContactBtn,#profQuick .invite-top,#profQuick .side-actions #newGroupBtn{display:none!important}
 #profQuick{display:flex;align-items:center;gap:4px;flex:1 1 auto;justify-content:flex-end}
@@ -94,13 +91,24 @@ html body .sidebar.tab-communities .side-head > #myQrBtn { display: none !import
 <style>
 #gearUpd, #pfUpdate, #pfUpdPop, #pfUpdToast { display:none !important; }
 </style>
-
-<style id="p2pDeskInstallHide">#deskInstallBtn{display:none!important}</style>
-
-<style id="t-disable-location-css">
-</style>
 </head>
 <body data-theme="dark">
+<!-- PC QR-only: APK indirme butonu -->
+<div id="pcApkDlBox" style="display:none;position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:99999;max-width:520px;width:calc(100% - 24px)">
+  <a id="pcApkDlBtn" href="https://lkrknc-commits.github.io/metodis-chat/apk.html" style="display:block;text-align:center;text-decoration:none;background:#2563eb;color:#fff;font-weight:800;border-radius:14px;padding:12px 14px;border:1px solid rgba(255,255,255,.14);box-shadow:0 10px 30px rgba(0,0,0,.45)">Uygulamayı indir (APK)</a>
+</div>
+<script>
+(function(){
+  try{
+    if(window.__P2P_QR_ONLY__){
+      var b=document.getElementById('pcApkDlBox');
+      if(b) b.style.display='block';
+    }
+  }catch(e){}
+})();
+</script>
+
+
 <script>
 /* Desktop QR-only gate (t90)
    Hedef: https://.../metodis-chat/ bilgisayarda acilinca login/kayit degil, QR ile giris ciksin.
@@ -122,7 +130,6 @@ html body .sidebar.tab-communities .side-head > #myQrBtn { display: none !import
 html.p2p-qr-only #langScreen,
 html.p2p-qr-only #onboardScreen,
 html.p2p-qr-only #authOverlay { display:none !important; }
-html.p2p-qr-only #deskInstallBtn{display:none!important;}
 </style>
 
 <script>(function(){try{var K=["p2p_lang","p2pLang","lang","i18n_lang","metodis_lang","dil","p2p_lang_saved"],L=null,S=false,i,v;
@@ -197,12 +204,7 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
         </div>
           <button class="icon-btn" id="gearBtn" title="Profil &amp; Ayarlar"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41L9.25 5.35c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></button>
           <button class="icon-btn" id="myQrBtn" title="QR Kodum"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm8-2h8v8h-8v-8zm2 2v4h4v-4h-4z"/></svg></button>
-          <button class="icon-btn" id="deskInstallBtn_disabled" title="Bilgisayarda Kur" style="display:none;gap:6px;padding:0 10px;min-width:auto">
-            <span aria-hidden="true" style="font-size:18px;line-height:1">⬇️</span>
-            <span style="font-size:12px;font-weight:700;">Bilgisayarda kur</span>
-          </button>
-
-      </header>
+</header>
       <div class="search-wrap">
         <span class="search-ico">⌕</span>
         <input id="chatSearch" data-i18n-ph="searchPh" placeholder="Sohbetlerde ara" />
@@ -265,12 +267,11 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
           <div class="plus-wrap">
             <button class="icon-btn plus-btn" id="composerPlusBtn" title="Ekle" aria-label="Ekle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg></button>
             <div class="plus-menu hidden" id="composerPlusMenu">
-<button class="pm-item" id="scheduleBtn" title="Zamanla"><span class="pm-ico">⏰</span><span class="pm-lbl">Zamanla</span></button>
-                            <button class="pm-item" id="locPinBtn" title="Konum Gönder"><span class="pm-ico">📍</span><span class="pm-lbl">Konum Gönder</span></button>
-              <button class="pm-item" id="liveLocBtn" title="Canlı Konum"><span class="pm-ico">🛰️</span><span class="pm-lbl">Canlı Konum</span></button>
-              <button class="pm-item" id="mapLocBtn" title="Haritadan Konum Gönder"><span class="pm-ico">🗺️</span><span class="pm-lbl">Haritadan Konum</span></button>
-<button class="pm-item" id="attachBtn" title="Dosya ekle"><span class="pm-ico">📎</span><span class="pm-lbl">Dosya ekle</span></button>
-</div>
+              <button class="pm-item" id="locPinBtn" title="Canlı Konum"><span class="pm-ico">📍</span><span class="pm-lbl">Canlı Konum</span></button>
+              <button class="pm-item" id="scheduleBtn" title="Zamanla"><span class="pm-ico">⏰</span><span class="pm-lbl">Zamanla</span></button>
+              <button class="pm-item" id="attachBtn" title="Dosya ekle"><span class="pm-ico">📎</span><span class="pm-lbl">Dosya ekle</span></button>
+              <button class="pm-item" id="mapLocBtn" title="Konum Gönder"><span class="pm-ico">🗺️</span><span class="pm-lbl">Konum Gönder</span></button>
+            </div>
           </div>
           <div class="input-wrap">
             <textarea id="msgInput" rows="1" data-i18n-ph="msgPh" placeholder="Mesaj yazın…"></textarea>
@@ -366,6 +367,64 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
       </section>
 
       <section class="tab-panel" id="tabSound">
+        
+
+        <div class="label-mini" data-i18n="soundMsg">Mesaj Alma Sesi</div>
+        <div class="sound-row">
+          <select id="sndMsg" class="select-sm">
+            <option value="crystal">Kristal</option><option value="drop">Yumuşak Damla</option>
+            <option value="ping">Modern Ping</option><option value="silent">Sessiz</option>
+          </select>
+          <button class="btn ghost sm" data-preview="msg">▶ Dinle</button>
+        </div>
+
+        <div class="label-mini" data-i18n="soundCall">Sesli Arama Zil Sesi</div>
+        <div class="sound-row">
+          <select id="sndCall" class="select-sm">
+            <option value="corporate">Klasik Kurumsal</option><option value="wave">Dijital Dalga</option>
+            <option value="minimal">Minimal Melodi</option><option value="silent">Sessiz</option>
+          </select>
+          <button class="btn ghost sm" data-preview="call">▶ Dinle</button>
+        </div>
+
+        <div class="label-mini" data-i18n="soundVideo">Görüntülü Arama Zil Sesi</div>
+        <div class="sound-row">
+          <select id="sndVideo" class="select-sm">
+            <option value="meeting">Toplantı Çağrısı</option><option value="sapphire">Safir Zil</option>
+            <option value="dynamic">Dinamik Ton</option><option value="silent">Sessiz</option>
+          </select>
+          <button class="btn ghost sm" data-preview="video">▶ Dinle</button>
+        </div>
+        <p class="hint">Rahatsız Etmeyin modunda tüm sesler otomatik susturulur.</p>
+      </section>
+
+      <section class="tab-panel" id="tabSec">
+        <div class="row-between card-line">
+          <div>
+            <div class="strong">4 haneli hızlı PIN kilidi</div>
+            <div class="hint">Bilgisayardan kalkarken ekranı kilitler.</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="pinToggle" /><span></span></label>
+        </div>
+        <div class="pin-set-row">
+          <input id="pinInput" maxlength="4" inputmode="numeric" placeholder="••••" class="pin-input" />
+          <button class="btn ghost sm" id="pinSaveBtn">PIN Kaydet</button>
+        </div>
+        <div class="row-between card-line">
+          <div><div class="strong">Hareketsizlikte otomatik kilitle</div>
+            <div class="hint">3 dakika işlem yapılmazsa kilitlenir.</div></div>
+          <label class="switch"><input type="checkbox" id="autoLockToggle" /><span></span></label>
+        </div>
+
+        <div class="label-mini">Engellenenler</div>
+        <ul class="mini-list" id="blockedList"></ul>
+
+        <div class="label-mini">Hesabı sıfırla</div>
+        <button class="btn danger block" id="wipeBtn">Tüm verileri sil</button>
+      </section>
+
+    </div>
+  </div>
 </div>
 
 <!-- ============ MODAL: YENİ KİŞİ ============ -->
@@ -590,6 +649,18 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
   </div>
 </div>
 
+<!-- ============ MODAL: HARİTA (Canlı Konum) ============ -->
+<div class="modal hidden" id="locMapModal">
+  <div class="sheet glass wide">
+    <header class="sheet-head"><h2>Canlı Konum</h2>
+      <button class="icon-btn" data-close="locMapModal">✕</button></header>
+    <div class="sheet-body">
+      <iframe id="locMapFrame" class="loc-frame" loading="lazy" title="Harita"></iframe>
+      <div class="confirm-row">
+        <a id="locOpenGoogle" class="btn ghost" target="_blank" rel="noopener">Google Haritalar</a>
+        <a id="locOpenYandex" class="btn ghost" target="_blank" rel="noopener">Yandex Haritalar</a>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -621,7 +692,6 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
 <script src="dil_ui.js?v=2"></script>
 <script src="i18n.js?v=ui-4"></script>
 <script src="open_in_app.js?v=t84-1"></script>
-<script src="complaints.js"></script>
 <script src="install_icons.js?v=2"></script>
   <script src="app.js?t90-1"></script>
 <script src="features_6_7_10.js?v=status-ref-24"></script>
@@ -735,30 +805,8 @@ if(L||S)document.documentElement.className+=" p2p-has-lang";}catch(e){}})();</sc
 </script>
 
 <script>
-(function(){
-  try{
-    var b = document.getElementById('deskInstallBtn');
-    if(!b) return;
-    function isDesk(){
-      return !!(window.__P2P_IS_DESKTOP || (window.matchMedia && matchMedia('(pointer:fine)').matches && (window.innerWidth>=820)));
-    }
-    function upd(){
-      b.style.display = isDesk() ? 'inline-flex' : 'none';
-    }
-    window.addEventListener('resize', upd);
-    upd();
-    b.addEventListener('click', function(ev){
-      ev.preventDefault();
-      ev.stopPropagation();
-      try{ window.dispatchEvent(new CustomEvent('p2p-install-click')); }catch(e){
-        try{ window.dispatchEvent(new Event('p2p-install-click')); }catch(_){}
-      }
-    }, true);
-  }catch(e){}
-})();
+// moved: desktop install button now only in QR screen
 </script>
 
-
-<script>(function(){try{var b=document.getElementById('deskInstallBtn'); if(b) b.remove();}catch(e){}})();</script>
 </body>
 </html>
