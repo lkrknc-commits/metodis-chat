@@ -532,6 +532,8 @@
 
     $("btnPwdGo").onclick = async () => {
       pErr(""); cErr("");
+      const modes = window.__p2pLoginModes;
+      if (typeof modes === "function" && (await modes(false)).email === false) return pErr("E-posta ile giriş şu anda kapalı.");
       const em = ($("pwdEmail").value||"").trim(), pw = $("pwdPass").value||"";
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return pErr("Geçerli bir e-posta adresi girin.");
       if (pw.length < 6) return pErr("Şifre en az 6 karakter olmalı.");
@@ -1343,6 +1345,7 @@
     setBtn("btnTelegram", m.telegram);
     setBtn("btnEmail", m.email);
     setBtn("btnPwd", m.email);
+    setBtn("p2pLoginEntry", m.email);
     setBtn("btnLoginNow", m.email);
     setBtn("btnRegisterNow", m.email);
     setBtn("btnForgotNow", m.email);
@@ -1361,8 +1364,21 @@
       } else if (note) note.parentNode && note.parentNode.removeChild(note);
     }
     var pwdNotice = document.getElementById("lmPwdDisabled");
-    if (m.email && pwdNotice) pwdNotice.remove();
-    var map = { emailPane: m.email, tgPane: m.telegram, pwdPane: m.email, forgotPane: m.email, newPassPane: m.email, phonePane: m.phone, telPane: m.phone, smsPane: m.phone };
+    var pwd = document.getElementById("pwdPane");
+    if (pwd) {
+      var blocked = !m.email;
+      if (blocked && !pwd.classList.contains("hidden")) {
+        if (!pwdNotice) {
+          pwdNotice = document.createElement("p");
+          pwdNotice.id = "lmPwdDisabled";
+          pwdNotice.className = "auth-err";
+          pwdNotice.setAttribute("role", "status");
+          pwd.appendChild(pwdNotice);
+        }
+        pwdNotice.textContent = "E-posta ile giriş şu anda kapalı. Geri dönerek başka bir yöntem seçebilirsiniz.";
+      } else if (pwdNotice) pwdNotice.remove();
+    }
+    var map = { emailPane: m.email, tgPane: m.telegram, forgotPane: m.email, newPassPane: m.email, phonePane: m.phone, telPane: m.phone, smsPane: m.phone };
     Object.keys(map).forEach(function (id) {
       if (map[id]) return;
       var p = document.getElementById(id);
@@ -1370,14 +1386,7 @@
         p.classList.add("hidden");
         if (pp) {
           pp.classList.remove("hidden");
-          if (id === "pwdPane") {
-            var msg = document.getElementById("lmPwdDisabled");
-            if (!msg) {
-              msg = document.createElement("p"); msg.id = "lmPwdDisabled";
-              msg.className = "auth-err"; msg.setAttribute("role", "status"); pp.appendChild(msg);
-            }
-            msg.textContent = "E-posta ve şifreyle giriş yönetici ayarlarında kapalı. Açık olan başka bir giriş yöntemini seçin.";
-          }
+
         }
       }
     });
