@@ -1306,18 +1306,25 @@
     if (!force && modes && Date.now() - at < 20000) return modes;
     try {
       var C = window.P2PCloud, st = null;
-      if (C && typeof C.getSettings === "function") st = await C.getSettings(true);
-      else if (C && typeof C.client === "function") {
-        var r = await C.client().from("app_settings").select("key,value").eq("key", "login_modes").maybeSingle();
-        st = {}; if (r && r.data) st.login_modes = r.data.value;
+      if (C && typeof C.client === "function") {
+        var client = C.client();
+        if (client) {
+          var r = await client.from("app_settings").select("key,value").eq("key", "login_modes").maybeSingle();
+          if (!r || r.error) throw new Error("login_modes unavailable");
+          if (r.data) st = r.data.value;
+        }
       }
-      if (st && st.login_modes) {
-        modes = norm(st.login_modes); at = Date.now();
+      if (st && typeof st === "object" && !Array.isArray(st)) {
+        modes = norm(st);
         try { localStorage.setItem("p2p_login_modes", JSON.stringify(modes)); } catch (e0) {}
-      } else if (!modes) {
-        modes = cachedModes() || D; at = Date.now();
+      } else {
+        modes = modes || Object.assign({}, cachedModes() || D, { email: D.email });
       }
-    } catch (e) { if (!modes) modes = cachedModes() || D; }
+    } catch (e) {
+      // Disk önbelleği e-posta girişini kapatmak için yetkili kaynak değildir.
+      modes = modes || Object.assign({}, cachedModes() || D, { email: D.email });
+    }
+    at = Date.now();
     return modes;
   }
   window.__p2pLoginModes = load;
