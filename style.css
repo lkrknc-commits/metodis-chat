@@ -327,7 +327,7 @@ select { cursor: pointer; appearance: none; padding-right: 30px;
   border: 1px solid var(--stroke); border-radius: 10px; padding: 2px; box-shadow: var(--shadow-sm); z-index: 4; }
 .msg-row.me .msg-actions { right: 0; }
 .msg-row:not(.me) .msg-actions { left: 0; }
-.bubble.menu-open .msg-actions { display: flex; }
+.bubble:hover .msg-actions { display: flex; }
 .msg-actions button { border: 0; background: transparent; cursor: pointer; font-size: 12.5px; padding: 4px 6px; border-radius: 7px; color: var(--fg-dim); }
 .msg-actions button:hover { background: var(--surface-3); color: var(--fg); }
 .msg-actions button.danger:hover { color: var(--bad); }
@@ -1122,12 +1122,6 @@ body { height: 100%; min-height: 100%; margin: 0; overflow: hidden; overscroll-b
 /* sohbet satiri: saat/dakika cop ikonunun altina girmesin */
 .chat-item .body{padding-right:64px}
 
-/* --- Update prompt popup (pfUpdAsk) --- */
-#pfUpdAsk{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);z-index:99999;}
-#pfUpdAsk.hidden{display:none;}
-#pfUpdAsk .u-ask-card{width:min(420px,92vw);background:#111827;color:#fff;border-radius:14px;padding:14px 14px 12px;box-shadow:0 10px 30px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.10);} 
-#pfUpdAsk .u-ask-msg{font-size:14px;line-height:1.35;margin:2px 2px 12px;}
-#pfUpdAsk .u-ask-actions{display:flex;gap:10px;justify-content:flex-end;}
-#pfUpdAsk button{border:0;border-radius:10px;padding:10px 12px;font-weight:600;font-size:14px;}
-#pfUpdAsk .u-ask-yes{background:#16a34a;color:#fff;}
-#pfUpdAsk .u-ask-no{background:rgba(255,255,255,.12);color:#fff;}
+
+/* Desktop QR-only: hide PWA install/download button */
+html.p2p-qr-only #deskInstallBtn{display:none!important}
