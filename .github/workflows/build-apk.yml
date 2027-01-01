@@ -89,16 +89,25 @@ jobs:
           fi
           chmod +x gradlew
           ./gradlew --no-daemon :app:processDebugGoogleServices :app:assembleDebug
-          # An APK without these resources crashes when Capacitor registers FCM.
-          values=app/build/generated/res/google-services/debug/values/values.xml
-          python3 - "$values" <<'PY'
-          import sys
-          import xml.etree.ElementTree as ET
-          resources = ET.parse(sys.argv[1]).getroot()
-          app_id = resources.find("string[@name='google_app_id']")
-          if app_id is None or not (app_id.text or '').strip():
-              raise SystemExit('Firebase google_app_id missing; APK will not be uploaded')
-          PY
+          # Check the packaged resources, independent of Gradle intermediate paths.
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK not configured}}"
+          aapt2=$(find "$sdk/build-tools" -type f -name aapt2 | sort -V | tail -n 1)
+          if [ ! -x "$aapt2" ]; then
+            echo "ERROR: Android SDK aapt2 not found" >&2
+            exit 1
+          fi
+          "$aapt2" dump resources "$apk" | python3 -c '
+          import re, sys
+          dump = sys.stdin.read()
+          found = re.search(r"(?m)^\s*resource\s+0x[0-9a-fA-F]+\s+(?:[\w.]+:)?string/google_app_id[ \t]*$", dump)
+          if not found:
+              raise SystemExit("ERROR: google_app_id resource missing from assembled APK")
+          block = re.split(r"(?m)^\s*(?:resource|type)\s", dump[found.end():], maxsplit=1)[0]
+          if not re.search(r"1:\d+:android:[0-9a-fA-F]+", block):
+              raise SystemExit("ERROR: Invalid Firebase google_app_id in assembled APK")
+          print("OK: Firebase google_app_id verified in assembled APK")
+          '
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
