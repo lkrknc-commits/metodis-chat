@@ -16,7 +16,7 @@
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icons/icon-192.png" />
 <link rel="apple-touch-icon" href="icons/icon-192.png" />
-<link rel="stylesheet" href="style.css?v=5" />
+<link rel="stylesheet" href="style.css?v=16" />
 <title>Metodis Smart Chat</title>
 
 <style>
@@ -102,6 +102,8 @@ html body .sidebar.tab-communities .side-head > #myQrBtn { display: none !import
 </style>
 </head>
 <body data-theme="dark">
+<a id="qrApkDlBtn" href="https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/metodis.apk" target="_blank" rel="noopener">Uygulamayı indir (APK)</a>
+
 <!-- PC QR-only: APK indirme butonu -->
 <div id="pcApkDlBox" style="display:none;position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:99999;max-width:520px;width:calc(100% - 24px)">
   <a id="pcApkDlBtn" href="https://lkrknc-commits.github.io/metodis-chat/apk.html" style="display:block;text-align:center;text-decoration:none;background:#2563eb;color:#fff;font-weight:800;border-radius:14px;padding:12px 14px;border:1px solid rgba(255,255,255,.14);box-shadow:0 10px 30px rgba(0,0,0,.45)">Uygulamayı indir (APK)</a>
@@ -139,6 +141,11 @@ html body .sidebar.tab-communities .side-head > #myQrBtn { display: none !import
 html.p2p-qr-only #langScreen,
 html.p2p-qr-only #onboardScreen,
 html.p2p-qr-only #authOverlay { display:none !important; }
+
+/* QR-only (desktop) ekraninda APK indirme butonu */
+#qrApkDlBtn{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:999999;display:none;align-items:center;justify-content:center;padding:12px 16px;border-radius:14px;background:#2563eb;color:#fff;font:700 13px/1.2 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;text-decoration:none;border:1px solid rgba(255,255,255,.16);box-shadow:0 10px 30px rgba(0,0,0,.45)}
+#qrApkDlBtn:active{transform:translateX(-50%) scale(.97)}
+html.p2p-qr-only #qrApkDlBtn{display:inline-flex}
 </style>
 
 <script>(function(){try{var K=["p2p_lang","p2pLang","lang","i18n_lang","metodis_lang","dil","p2p_lang_saved"],L=null,S=false,i,v;

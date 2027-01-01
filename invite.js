@@ -10,7 +10,7 @@
   "use strict";
   const $ = id => document.getElementById(id);
   
-  const INVITE_URL = "https://lkrknc-commits.github.io/metodis-chat/apk.html";
+  const'https://github.com/lkrknc-commits/metodis-chat/releases/latest/download/metodis.apk';
   function myUsername() {
     try { const p = JSON.parse(localStorage.getItem("p2p_profile_v2") || "{}"); return p.username || (JSON.parse(localStorage.getItem("p2p_account") || "{}")).username || ""; }
     catch (e) { return ""; }

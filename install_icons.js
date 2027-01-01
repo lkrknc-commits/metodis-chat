@@ -162,6 +162,8 @@
 
 // Desktop install button bridge (Bilgisayarda kur)
 (function(){
+  function __p2pIsQrOnly(){ try{ return !!(window.__P2P_QR_ONLY__ || document.documentElement.classList.contains('p2p-qr-only')); }catch(e){ return false; } }
+
   try{
     var deferredPrompt = null;
     window.addEventListener('beforeinstallprompt', function(e){
