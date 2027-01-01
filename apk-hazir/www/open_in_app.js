@@ -1,6 +1,5 @@
 (function(){
   try { if (window.Capacitor) return; } catch(e) {}
-\1if (typeof window !== 'undefined' && window.Capacitor) { /* in-app: disable open_in_app */ }
 (function () {
   "use strict";
   var PKG  = "com.metodis.chat";
