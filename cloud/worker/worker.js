@@ -145,31 +145,17 @@ function partName(req) {
 
 function bearer(req){ const a=req.headers.get("Authorization")||""; return a.startsWith("Bearer ")?a.slice(7):""; }
 /* Numara gercekten JWT sahibine mi ait? match_contacts RPC'si numarayi baska bir kullaniciya eslestiriyorsa reddet. */
-async function phoneNotOwned(env, jwt, user, phone, strict) {
+async function phoneNotOwned(env, jwt, user, phone) {
+  if (!jwt || !user || !user.id || !phone) return true;
   try {
     const base = env.SUPABASE_URL.replace(/\/$/, "");
-    const r = await fetch(base + "/rest/v1/rpc/match_contacts", {
+    const r = await fetch(base + "/rest/v1/rpc/backup_owns_phone", {
       method: "POST",
       headers: { apikey: env.SUPABASE_ANON_KEY, Authorization: "Bearer " + jwt, "Content-Type": "application/json" },
-      body: JSON.stringify({ p_phones: [phone] }),
+      body: JSON.stringify({ p_phone: phone }),
     });
-    if (r.ok) {
-      const rows = await r.json().catch(() => null);
-      if (Array.isArray(rows) && rows.length) {
-        const mine = rows.some((x) => (x.user_id || x.id) === user.id);
-        return !mine;
-      }
-    }
-  } catch (e) {}
-  if (strict) return true;
-  try {
-    if (env.MEDIA) {
-      const id0 = (await hmacHex(env.GH_PEPPER, phone)).slice(0, 32);
-      const o = await env.MEDIA.get("identity/" + id0 + ".json");
-      if (o) { let j = null; try { j = JSON.parse(await o.text()); } catch (e) {} if (j && j.uid && j.uid !== user.id) return true; }
-    }
-  } catch (e) {}
-  return false;
+    return !r.ok || (await r.json()) !== true;
+  } catch (_) { return true; }
 }
 
 async function mediaRoute(req, env, u) {
@@ -311,7 +297,7 @@ export default {
     if (!/^\+[1-9]\d{7,14}$/.test(phone)) return json({ ok: false, error: "phone_required" }, 400);
     const id = (await hmacHex(env.GH_PEPPER, phone)).slice(0, 32);
     const ownedDelete = p === "/backup/owned" && req.method === "DELETE";
-    if (await phoneNotOwned(env, bearer(req), user, phone, ownedDelete)) return json({ ok: false, error: "phone_forbidden" }, 403);
+    if (await phoneNotOwned(env, bearer(req), user, phone)) return json({ ok: false, error: "phone_forbidden" }, 403);
     try {
       if (p === "/backup/manifest" && req.method === "GET") {
         const f = await findBlob(env, "backups/" + id + ".json");
