@@ -15,6 +15,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
@@ -41,6 +43,19 @@ jobs:
             npm install
           fi
 
+      - name: Add/Sync Android platform
+        working-directory: apk-hazir
+        run: |
+          set -e
+          if [ -d android ]; then
+            echo "Android exists -> cap sync"
+            npx cap sync android
+          else
+            echo "Android missing -> cap add + sync"
+            npx cap add android
+            npx cap sync android
+          fi
+
       - name: Ensure google-services.json is in android/app
         run: |
           set -e
@@ -65,19 +80,6 @@ jobs:
           echo "ERROR: google-services.json bulunamadi (apk-hazir/android/app/ veya apk-hazir/ veya kok dizinde olmali)" >&2
           exit 1
 
-      - name: Add/Sync Android platform
-        working-directory: apk-hazir
-        run: |
-          set -e
-          if [ -d android ]; then
-            echo "Android exists -> cap sync"
-            npx cap sync android
-          else
-            echo "Android missing -> cap add + sync"
-            npx cap add android
-            npx cap sync android
-          fi
-
       - name: Build APK (debug)
         working-directory: apk-hazir/android
         run: |
@@ -98,13 +100,15 @@ jobs:
             exit 1
           fi
           "$aapt2" dump resources "$apk" | python3 -c '
-          import re, sys
+          import json, re, sys
           dump = sys.stdin.read()
           found = re.search(r"(?m)^\s*resource\s+0x[0-9a-fA-F]+\s+(?:[\w.]+:)?string/google_app_id[ \t]*$", dump)
           if not found:
               raise SystemExit("ERROR: google_app_id resource missing from assembled APK")
           block = re.split(r"(?m)^\s*(?:resource|type)\s", dump[found.end():], maxsplit=1)[0]
-          if not re.search(r"1:\d+:android:[0-9a-fA-F]+", block):
+          clients = json.load(open("app/google-services.json"))["client"]
+          expected, = [c["client_info"]["mobilesdk_app_id"] for c in clients if c["client_info"]["android_client_info"]["package_name"] == "com.metodis.chat"]
+          if not re.fullmatch(r"1:\d+:android:[0-9a-fA-F]+", expected) or expected not in block:
               raise SystemExit("ERROR: Invalid Firebase google_app_id in assembled APK")
           print("OK: Firebase google_app_id verified in assembled APK")
           '
@@ -114,3 +118,13 @@ jobs:
         with:
           name: app-debug-apk
           path: apk-hazir/android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish verified APK
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cp apk-hazir/android/app/build/outputs/apk/debug/app-debug.apk metodis.apk
+          tag="apk-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" metodis.apk --target "$GITHUB_SHA" --latest             --title "Metodis APK ${GITHUB_RUN_NUMBER}" --notes "Commit: ${GITHUB_SHA}"
