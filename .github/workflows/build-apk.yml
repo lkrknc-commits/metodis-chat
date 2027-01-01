@@ -88,7 +88,17 @@ jobs:
             exit 1
           fi
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon :app:processDebugGoogleServices :app:assembleDebug
+          # An APK without these resources crashes when Capacitor registers FCM.
+          values=app/build/generated/res/google-services/debug/values/values.xml
+          python3 - "$values" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          resources = ET.parse(sys.argv[1]).getroot()
+          app_id = resources.find("string[@name='google_app_id']")
+          if app_id is None or not (app_id.text or '').strip():
+              raise SystemExit('Firebase google_app_id missing; APK will not be uploaded')
+          PY
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
