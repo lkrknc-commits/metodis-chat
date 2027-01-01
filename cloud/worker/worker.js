@@ -145,7 +145,7 @@ function partName(req) {
 
 function bearer(req){ const a=req.headers.get("Authorization")||""; return a.startsWith("Bearer ")?a.slice(7):""; }
 /* Numara gercekten JWT sahibine mi ait? match_contacts RPC'si numarayi baska bir kullaniciya eslestiriyorsa reddet. */
-async function phoneNotOwned(env, jwt, user, phone) {
+async function phoneNotOwned(env, jwt, user, phone, strict) {
   try {
     const base = env.SUPABASE_URL.replace(/\/$/, "");
     const r = await fetch(base + "/rest/v1/rpc/match_contacts", {
@@ -161,6 +161,7 @@ async function phoneNotOwned(env, jwt, user, phone) {
       }
     }
   } catch (e) {}
+  if (strict) return true;
   try {
     if (env.MEDIA) {
       const id0 = (await hmacHex(env.GH_PEPPER, phone)).slice(0, 32);
@@ -309,7 +310,8 @@ export default {
     const phone = normPhone(req.headers.get("x-p2p-phone") || "");
     if (!/^\+[1-9]\d{7,14}$/.test(phone)) return json({ ok: false, error: "phone_required" }, 400);
     const id = (await hmacHex(env.GH_PEPPER, phone)).slice(0, 32);
-    if (await phoneNotOwned(env, bearer(req), user, phone)) return json({ ok: false, error: "phone_forbidden" }, 403);
+    const ownedDelete = p === "/backup/owned" && req.method === "DELETE";
+    if (await phoneNotOwned(env, bearer(req), user, phone, ownedDelete)) return json({ ok: false, error: "phone_forbidden" }, 403);
     try {
       if (p === "/backup/manifest" && req.method === "GET") {
         const f = await findBlob(env, "backups/" + id + ".json");
@@ -356,10 +358,11 @@ export default {
         await commitTree(env, [{ path: "backups/" + id + ".p2pb." + n, mode: "100644", type: "blob", sha: null }], "del " + n);
         return json({ ok: true, deleted: true });
       }
-      if (p === "/backup/manifest" && req.method === "DELETE") {
+      if (ownedDelete || (p === "/backup/manifest" && req.method === "DELETE")) {
         const base = await baseRef(env);
         const tr = await gh(env, "GET", "/git/trees/" + base.treeSha + "?recursive=1");
         if (!tr.ok) return json({ ok: false, error: "tree:" + tr.status }, 502);
+        if (tr.data.truncated) return json({ ok: false, error: "tree_truncated" }, 502);
         const manPath = "backups/" + id + ".json";
         const pref = "backups/" + id + ".p2pb.";
         const entries = [];

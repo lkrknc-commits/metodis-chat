@@ -451,7 +451,7 @@
     var key = await kvGet("key"); if (!key) return;
     var per = { hourly: 3600e3, daily: 86400e3, weekly: 7 * 86400e3, yearly: 365 * 86400e3 }[cfg.period] || 86400e3;
     if (!force && Date.now() - (cfg.lastAt || 0) < per) return;
-    if (navigator.onLine === false) return;
+    if (BUSY || navigator.onLine === false) return;
     BUSY = true; try { await doBackup("", key); } catch (e) { } finally { BUSY = false; }
   }
 
@@ -474,7 +474,7 @@
   function pwErr(t) { var s = el("cbState"); if (s) s.textContent = t || ""; }
   async function checkCloud() {
     CLOUD_HAS = null;
-    try { var mr = await wreq("GET", "/backup/manifest"); CLOUD_HAS = !!mr; } catch (e) { CLOUD_HAS = false; }
+    try { var mr = await wreq("GET", "/backup/manifest"); CLOUD_HAS = !!mr; } catch (e) { throw e; }
     return CLOUD_HAS;
   }
   function buildModal() {
@@ -509,11 +509,28 @@
       B("cbFpSave", "#2563eb", "Şifreyi Kaydet", 8) + '</div>' +
       '<button id="cbFpBack" style="margin-top:8px;width:100%;padding:9px;border:0;border-radius:10px;background:transparent;color:#9aa9c2">← Geri</button></div>' +
       '<p id="cbState" style="font-size:12px;color:#9aa9c2;margin:10px 0 0"></p>' +
+      '<button type="button" id="cbDeleteOwned" hidden style="margin-top:10px;color:#fca5a5;background:#44202a;padding:10px;border:0;border-radius:8px;width:100%">Bulut yedeklerimi sil</button>' +
       '<button id="cbCancel" style="margin-top:10px;width:100%;padding:10px;border:0;border-radius:10px;background:#334155;color:#fff">Kapat</button>';
     try { if (!(window.CSS && CSS.supports && CSS.supports("-webkit-text-security", "disc"))) { ["cbPw1","cbPw2","cbPw3","cbFpPw1","cbFpPw2"].forEach(function (id) { var e = el(id); if (e) e.type = "password"; }); } } catch (e) {}
     modal.appendChild(box);
     document.body.appendChild(modal);
     modal.addEventListener("click", function (e) { if (e.target === modal) modal.style.display = "none"; });
+    el("cbDeleteOwned").onclick = async function () {
+      if (BUSY || !confirm("Bulut yedeğiniz ve parçaları aktif depodan silinsin mi? Telefonunuzdaki veriler ve hesabınız kalır. Git geçmişindeki kopyalar silinmez.")) return;
+      BUSY = true;
+      showMode(null);
+      el("cbDeleteOwned").hidden = true;
+      try {
+        var cfg = await kvGet("cfg") || {};
+        await kvSet("cfg", Object.assign({}, cfg, { enabled: false }));
+        var response = await wreq("DELETE", "/backup/owned");
+        if (!response || !(await response.json()).ok) throw new Error("Silme doğrulanamadı.");
+        await kvSet("last", null);
+        pwErr("Aktif bulut yedeği kaldırıldı. Bu cihazda zamanlanmış yedek kapatıldı.");
+      } catch (e) {
+        pwErr("Silme doğrulanamadı: " + e.message);
+      } finally { BUSY = false; }
+    };
     el("cbX").onclick = el("cbCancel").onclick = function () { modal.style.display = "none"; };
     el("cbCreateBtn").onclick = createCloud;
     el("cbSave").onclick = uploadWithPw;
@@ -650,14 +667,20 @@
   }
   async function refreshModal() {
     fillIdentity();
+    el("cbDeleteOwned").hidden = true;
     var k = null; try { k = await kvGet("key"); } catch (e) {}
-    if (k) { showMode("ready"); paintState(); return; }
-    showMode("login"); pwErr("Kontrol ediliyor...");
+    showMode(null); pwErr("Kontrol ediliyor...");
     var ph = await phone(), mail = await appEmail();
     if (!ph) { pwErr("Telefon numarası uygulamadaki profilinizde yok. Önce profilinize telefon ekleyin."); return; }
     if (!mail) { pwErr("Hesabınızda e-posta yok. Profilinize e-posta ekleyin."); return; }
-    var has = await checkCloud();
-    showMode(has ? "login" : "create"); pwErr("");
+    try {
+      var has = await checkCloud();
+      showMode(has ? (k ? "ready" : "login") : (k ? "ready" : "create"));
+      el("cbDeleteOwned").hidden = !has;
+      pwErr(has ? "" : "Bulutta yedek bulunamadı.");
+    } catch (e) {
+      pwErr(String(e.message).indexOf("HTTP_403") === 0 ? "Yedeğe erişim reddedildi. Doğrulanmış numaranızın bağlı olduğu hesapla giriş yapın." : "Yedek kontrol edilemedi: " + e.message);
+    }
   }
   function openModal() {
     if (!modal) buildModal();
