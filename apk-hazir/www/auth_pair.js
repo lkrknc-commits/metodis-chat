@@ -1353,12 +1353,26 @@
         note.textContent = "Yönetici tüm giriş yöntemlerini kapatmış. Lütfen daha sonra tekrar deneyin.";
       } else if (note) note.parentNode && note.parentNode.removeChild(note);
     }
+    var pwdNotice = document.getElementById("lmPwdDisabled");
+    if (m.email && pwdNotice) pwdNotice.remove();
     var map = { emailPane: m.email, tgPane: m.telegram, pwdPane: m.email, forgotPane: m.email, newPassPane: m.email, phonePane: m.phone, telPane: m.phone, smsPane: m.phone };
     Object.keys(map).forEach(function (id) {
       if (map[id]) return;
-      if (id === "pwdPane" && window.__p2pPwdPinned && (Date.now() - window.__p2pPwdPinned) < 60000) return;
       var p = document.getElementById(id);
-      if (p && !p.classList.contains("hidden")) { p.classList.add("hidden"); if (pp) pp.classList.remove("hidden"); }
+      if (p && !p.classList.contains("hidden")) {
+        p.classList.add("hidden");
+        if (pp) {
+          pp.classList.remove("hidden");
+          if (id === "pwdPane") {
+            var msg = document.getElementById("lmPwdDisabled");
+            if (!msg) {
+              msg = document.createElement("p"); msg.id = "lmPwdDisabled";
+              msg.className = "auth-err"; msg.setAttribute("role", "status"); pp.appendChild(msg);
+            }
+            msg.textContent = "E-posta ve şifreyle giriş yönetici ayarlarında kapalı. Açık olan başka bir giriş yöntemini seçin.";
+          }
+        }
+      }
     });
   }
   async function tick() {
